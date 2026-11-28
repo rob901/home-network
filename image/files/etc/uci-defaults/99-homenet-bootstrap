@@ -1,0 +1,26 @@
+#!/bin/sh
+# First-boot bootstrap baked into the image. Runs once, then OpenWrt deletes it.
+# Keep this MINIMAL: just enough to reach the box on our subnet over SSH.
+# Everything else (firewall zones, servers network, DHCP, WAN, etc.) is Ansible's job.
+
+# Interface layout (Proxmox VM NIC order):
+#   eth0 = net0 -> vmbr0  LAN     (OpenWrt x86 default)
+#   eth1 = net1 -> vmbr1  WAN     (OpenWrt x86 default)
+#   eth2 = net2 -> vmbr2  servers (configured later by Ansible)
+
+uci set system.@system[0].hostname='router'
+uci set system.@system[0].timezone='UTC'
+uci set system.@system[0].zonename='UTC'
+
+uci set network.lan.ipaddr='192.168.109.1'
+uci set network.lan.netmask='255.255.255.0'
+
+# SSH: keys only. The authorized key is injected at build time.
+uci set dropbear.@dropbear[0].PasswordAuth='off'
+uci set dropbear.@dropbear[0].RootPasswordAuth='off'
+
+uci commit system
+uci commit network
+uci commit dropbear
+
+exit 0

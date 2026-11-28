@@ -1,0 +1,29 @@
+# OpenTofu
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+*.auto.tfvars
+terraform.tfvars
+
+# Secrets: NOTHING secret is committed (public repo). Includes SOPS/age material.
+.env
+.env.*
+!.env.example
+.envrc
+*.token
+secrets/
+*.age
+keys.txt
+*.pem
+*.key
+id_*
+!id_*.pub.example
+
+# Build output
+build/
+
+# OS / editor
+.DS_Store
