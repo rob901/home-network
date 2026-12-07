@@ -1,0 +1,65 @@
+# {{ ansible_managed }}
+# Source: ansible/inventory/group_vars/all/network.yml (+ private networks)
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	list ipaddr '127.0.0.1/8'
+
+config globals 'globals'
+	option dhcp_default_duid '{{ router_dhcp_duid }}'
+	option ula_prefix '{{ router_ula_prefix }}'
+
+# Management: untagged traffic on eth0 (net0 -> vmbr0 -> nic0).
+# VLAN-tagged networks below ride the same cable as 802.1q sub-interfaces.
+config device
+	option name '{{ mgmt.device }}'
+	option type 'bridge'
+	list ports 'eth0'
+
+config interface '{{ mgmt.name }}'
+	option device '{{ mgmt.device }}'
+	option proto 'static'
+	option ipaddr '{{ mgmt.ipaddr }}'
+	option netmask '{{ mgmt.netmask }}'
+	option ip6assign '60'
+{% for n in all_networks %}
+
+# {{ n.name }}{{ ' - VLAN ' ~ n.vlan if n.vlan is defined else '' }} - {{ n.description }}
+{% if n.vlan is defined %}
+config device
+	option name '{{ mgmt.device }}.{{ n.vlan }}'
+	option type '8021q'
+	option ifname '{{ mgmt.device }}'
+	option vid '{{ n.vlan }}'
+
+{% endif %}
+{% if n.vlan is defined and n.device is defined %}
+config device
+	option name 'br-{{ n.name }}'
+	option type 'bridge'
+	list ports '{{ n.device }}'
+	list ports '{{ mgmt.device }}.{{ n.vlan }}'
+
+{% set n_dev = 'br-' ~ n.name %}
+{% elif n.device is defined %}
+{% set n_dev = n.device %}
+{% else %}
+{% set n_dev = mgmt.device ~ '.' ~ n.vlan %}
+{% endif %}
+config interface '{{ n.name }}'
+	option device '{{ n_dev }}'
+	option proto 'static'
+	option ipaddr '{{ n.subnet }}.1'
+	option netmask '255.255.255.0'
+	option ip6assign '64'
+{% endfor %}
+
+# WAN: Comcast modem (net1 -> vmbr1 -> nic1)
+config interface 'wan'
+	option device 'eth1'
+	option proto 'dhcp'
+
+config interface 'wan6'
+	option device 'eth1'
+	option proto 'dhcpv6'

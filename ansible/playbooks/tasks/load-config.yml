@@ -1,0 +1,18 @@
+# Shared by all playbooks: secrets + private config (both outside the repo),
+# merged with the public inventory.
+- name: Load secrets (encrypted file outside the repo)
+  community.sops.load_vars:
+    file: "{{ lookup('ansible.builtin.env', 'HOMENET_SECRETS') }}"
+  delegate_to: localhost
+  no_log: true
+
+- name: Load private network config (outside the repo)
+  ansible.builtin.include_vars:
+    file: "{{ lookup('ansible.builtin.env', 'HOMENET_PRIVATE') }}"
+  when: lookup('ansible.builtin.env', 'HOMENET_PRIVATE') is file
+
+- name: Merge public + private network definitions
+  ansible.builtin.set_fact:
+    all_networks: "{{ networks + (private_networks | default([])) }}"
+    all_firewall_zones: "{{ (firewall_zones | default({})) | combine(private_firewall_zones | default({})) }}"
+    all_firewall_forwardings: "{{ (firewall_forwardings | default([])) + (private_firewall_forwardings | default([])) }}"

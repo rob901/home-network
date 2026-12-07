@@ -1,0 +1,126 @@
+# OpenWrt access point: root password + network (bridge VLANs), Wi-Fi, system.
+# Config files are rendered whole from inventory data (declarative). Changes are
+# applied under an automatic rollback timer, like the router.
+
+- name: Read values OpenWrt generated on first boot
+  ansible.builtin.command: "uci -q get {{ item }}"
+  loop:
+    - network.globals.ula_prefix
+    - network.globals.dhcp_default_duid
+    - wireless.radio0.path
+    - wireless.radio0.band
+    - wireless.radio1.path
+    - wireless.radio1.band
+  register: uci_generated
+  changed_when: false
+  check_mode: false
+
+- name: Remember generated values
+  ansible.builtin.set_fact:
+    ap_ula_prefix: "{{ uci_generated.results[0].stdout }}"
+    ap_dhcp_duid: "{{ uci_generated.results[1].stdout }}"
+    ap_radios:
+      - { name: radio0, path: "{{ uci_generated.results[2].stdout }}", band: "{{ uci_generated.results[3].stdout }}" }
+      - { name: radio1, path: "{{ uci_generated.results[4].stdout }}", band: "{{ uci_generated.results[5].stdout }}" }
+
+- name: Check Wi-Fi inputs (SSID names and passphrases present and safe to template)
+  ansible.builtin.assert:
+    that:
+      - ssid | length > 0
+      - ssid != 'CHANGE_ME'
+      - "\"'\" not in ssid"
+      - key | length >= 8
+      - key != 'CHANGE_ME'
+      - "\"'\" not in key"
+    quiet: true
+  vars:
+    ssid: "{{ lookup('vars', item.ssid_secret ~ '_ssid') if item.ssid_secret is defined else (wifi_ssids | default({}))[item.name] | default('') }}"
+    key: "{{ lookup('vars', (item.ssid_secret | default(item.name)) ~ '_wifi_password', default='') }}"
+  loop: "{{ all_networks | selectattr('ssid', 'defined') | selectattr('ssid') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: State directory
+  ansible.builtin.file:
+    path: /etc/homenet/rollback
+    state: directory
+    mode: "0700"
+
+# ---- root password (see openwrt_router for why passwd + marker) ----
+- name: Read root password marker
+  ansible.builtin.slurp:
+    src: /etc/homenet/rootpw.sha256
+  register: rootpw_marker
+  failed_when: false
+  check_mode: false
+
+- name: Set root password
+  ansible.builtin.shell: printf '%s\n%s\n' "$PW" "$PW" | passwd root >/dev/null
+  environment:
+    PW: "{{ ap_root_password }}"
+  when: (rootpw_marker.content | default('') | b64decode | trim) != (ap_root_password | hash('sha256'))
+  register: rootpw_set
+  no_log: true
+
+- name: Record root password marker
+  ansible.builtin.copy:
+    content: "{{ ap_root_password | hash('sha256') }}\n"
+    dest: /etc/homenet/rootpw.sha256
+    mode: "0600"
+  when: rootpw_set is changed
+  no_log: true
+
+# ---- config files, applied with automatic rollback ----
+- name: Install rollback helper
+  ansible.builtin.copy:
+    src: rollback.sh
+    dest: /etc/homenet/rollback.sh
+    mode: "0700"
+
+- name: Snapshot current config for rollback
+  ansible.builtin.shell: cp /etc/config/network /etc/config/wireless /etc/config/system /etc/homenet/rollback/
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Render network and system config
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/config/{{ item }}"
+    mode: "0644"
+  loop: [network, system]
+  register: ap_config
+
+# Contains Wi-Fi passphrases: never print a diff.
+- name: Render Wi-Fi config (diff hidden - contains passphrases)
+  ansible.builtin.template:
+    src: wireless.j2
+    dest: /etc/config/wireless
+    mode: "0600"
+  diff: false
+  register: ap_wireless
+
+- name: Apply config under rollback timer
+  when: (ap_config is changed or ap_wireless is changed) and not ansible_check_mode
+  block:
+    - name: Arm rollback (restores previous config in {{ rollback_seconds }}s unless cancelled)
+      ansible.builtin.command: >-
+        start-stop-daemon -S -b -m -p /var/run/homenet-rollback.pid
+        -x /etc/homenet/rollback.sh -- {{ rollback_seconds }}
+      changed_when: false
+
+    - name: Reload services
+      ansible.builtin.shell: |
+        /etc/init.d/system reload
+        /etc/init.d/network reload
+        wifi reload
+
+    - name: Confirm AP still reachable
+      ansible.builtin.wait_for_connection:
+        delay: 10
+        timeout: "{{ rollback_seconds - 20 }}"
+
+    - name: Confirm (cancel rollback)
+      ansible.builtin.command: start-stop-daemon -K -p /var/run/homenet-rollback.pid
+      changed_when: false
+      failed_when: false

@@ -1,42 +1,75 @@
 #!/usr/bin/env bash
-# Build the custom OpenWrt router image with the official Image Builder (Docker).
-# Usage: image/build.sh            (or: make image)
-# Env:   SSH_PUBKEY  public key to authorize for root (default: ${SSH_KEY}.pub, from .env)
+# Build a custom OpenWrt image with the official Image Builder (Docker).
+#
+# Usage: image/build.sh <image> [host]
+#   image/build.sh router          (make image)      -> router VM disk
+#   image/build.sh ap ap1          (make ap-image AP=ap1)
+#
+# Each image is a directory image/<image>/ with:
+#   image.conf   OPENWRT_VERSION, IB_IMAGE, PROFILE, PACKAGES, OUT_DIR, ...
+#   files/       overlay copied into the image (uci-defaults first-boot scripts)
+#
+# Per-host images (APs): image.conf defines HOSTS="name=ip ...". Placeholders
+# @HOSTNAME@ and @MGMT_IP@ in files/etc/uci-defaults/* are filled in per host.
+#
+# Env: SSH_PUBKEY  public key to authorize for root (default: ${SSH_KEY}.pub, from .env)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=openwrt-router.conf
-source "$ROOT/image/openwrt-router.conf"
+NAME="${1:?usage: image/build.sh <image> [host]}"
+HOST="${2:-}"
+DIR="$ROOT/image/$NAME"
+[ -f "$DIR/image.conf" ] || { echo "no such image: $DIR/image.conf" >&2; exit 1; }
+
+ROOTFS_PARTSIZE="" POST_BUILD="" HOSTS=""
+# shellcheck source=router/image.conf
+source "$DIR/image.conf"
 
 SSH_PUBKEY="${SSH_PUBKEY:-${SSH_KEY:-$HOME/.ssh/id_ed25519}.pub}"
-OUT="$ROOT/build/openwrt"
-STAGE="$ROOT/build/stage/files"
-
 [ -f "$SSH_PUBKEY" ] || { echo "missing $SSH_PUBKEY" >&2; exit 1; }
 
+# Resolve per-host values
+EXTRA_NAME=homenet
+if [ -n "$HOSTS" ]; then
+  [ -n "$HOST" ] || { echo "image '$NAME' is per-host; pass one of: $HOSTS" >&2; exit 1; }
+  MGMT_IP=""
+  for h in $HOSTS; do [ "${h%%=*}" = "$HOST" ] && MGMT_IP="${h#*=}"; done
+  [ -n "$MGMT_IP" ] || { echo "unknown host '$HOST' (known: $HOSTS)" >&2; exit 1; }
+  EXTRA_NAME="homenet-$HOST"
+fi
+
+OUT="$ROOT/$OUT_DIR"
+STAGE="$ROOT/build/stage/$NAME${HOST:+-$HOST}"
+LOG="$ROOT/build/image-$NAME${HOST:+-$HOST}.log"
+
 # Stage overlay files: repo files + build-time SSH key (not committed).
-rm -rf "$ROOT/build/stage" && mkdir -p "$STAGE" "$OUT"
-cp -R "$ROOT/image/files/." "$STAGE/"
+rm -rf "$STAGE" && mkdir -p "$STAGE" "$OUT"
+cp -R "$DIR/files/." "$STAGE/"
 mkdir -p "$STAGE/etc/dropbear"
 cp "$SSH_PUBKEY" "$STAGE/etc/dropbear/authorized_keys"
 chmod 700 "$STAGE/etc/dropbear"
 chmod 600 "$STAGE/etc/dropbear/authorized_keys"
+if [ -n "$HOST" ]; then
+  sed -i.bak -e "s/@HOSTNAME@/$HOST/g" -e "s/@MGMT_IP@/$MGMT_IP/g" "$STAGE"/etc/uci-defaults/*
+  rm -f "$STAGE"/etc/uci-defaults/*.bak
+fi
+if grep -q '@[A-Z_]*@' "$STAGE"/etc/uci-defaults/*; then
+  echo "unfilled placeholder in uci-defaults" >&2; exit 1
+fi
 chmod 755 "$STAGE/etc/uci-defaults/"*
 
 PKGS="$(echo "$PACKAGES" | tr -s '[:space:]' ' ')"
-echo "Building OpenWrt $OPENWRT_VERSION ($PROFILE), rootfs ${ROOTFS_PARTSIZE}MB"
+echo "Building $NAME${HOST:+ ($HOST, $MGMT_IP)}: OpenWrt $OPENWRT_VERSION, profile $PROFILE"
 echo "Packages: $PKGS"
+echo "Full log: $LOG   (follow with: tail -f ${LOG#"$ROOT"/})"
 
 # The container runs as 'buildbot'; let it write to the output dir.
 chmod 777 "$OUT"
 
-LOG="$ROOT/build/image.log"
-echo "Full log: $LOG   (follow with: tail -f build/image.log)"
-
 # --init reaps child processes so the container exits promptly when make finishes
 set +e
 docker run --rm --init --platform linux/amd64 \
-  -v "$ROOT/build/stage/files:/files:ro" \
+  -v "$STAGE:/files:ro" \
   -v "$OUT:/out" \
   "$IB_IMAGE" \
   make image \
@@ -44,15 +77,15 @@ docker run --rm --init --platform linux/amd64 \
     PACKAGES="$PKGS" \
     FILES=/files \
     BIN_DIR=/out \
-    ROOTFS_PARTSIZE="$ROOTFS_PARTSIZE" \
-    EXTRA_IMAGE_NAME=homenet \
-  2>&1 | tee "$LOG" | grep --line-buffered -iE "^(Building images|Calculating|Downloading|Installing|Configuring)|error"
+    ${ROOTFS_PARTSIZE:+ROOTFS_PARTSIZE="$ROOTFS_PARTSIZE"} \
+    EXTRA_IMAGE_NAME="$EXTRA_NAME" \
+  2>&1 | tee "$LOG" | grep --line-buffered -iE "^(Building images|Calculating|Downloading|Installing|Configuring)|error|too big"
 rc=${PIPESTATUS[0]}
 set -e
 [ "$rc" -eq 0 ] || { echo "Image Builder failed (exit $rc) — see $LOG" >&2; exit 1; }
 
 echo
-echo "Output:"
-ls -lh "$OUT"/*combined-efi* 2>/dev/null || ls -lh "$OUT"
+echo "Output ($OUT_DIR):"
+ls -lh "$OUT" | grep -- "$EXTRA_NAME" || ls -lh "$OUT"
 
-"$ROOT/image/convert.sh"
+if [ -n "$POST_BUILD" ]; then "$ROOT/$POST_BUILD"; fi

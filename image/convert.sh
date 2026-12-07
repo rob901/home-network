@@ -5,8 +5,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=openwrt-router.conf
-source "$ROOT/image/openwrt-router.conf"
+# shellcheck source=router/image.conf
+source "$ROOT/image/router/image.conf"
 
 OUT="$ROOT/build/openwrt"
 SRC="openwrt-${OPENWRT_VERSION}-homenet-x86-64-generic-ext4-combined-efi.img.gz"

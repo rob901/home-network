@@ -1,0 +1,2 @@
+# Seconds before an unconfirmed config change is rolled back automatically.
+rollback_seconds: 90

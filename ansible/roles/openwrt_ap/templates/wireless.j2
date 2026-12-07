@@ -1,0 +1,48 @@
+# {{ ansible_managed }}
+# Source: all/network.yml (networks with ssid: true, wifi_defaults) + group_vars/aps.yml
+# SSID names and passphrases come from private.yml / secrets.sops.yaml (outside the repo).
+{% for r in ap_radios %}
+
+config wifi-device '{{ r.name }}'
+	option type 'mac80211'
+	option path '{{ r.path }}'
+	option band '{{ r.band }}'
+	option country '{{ wifi_country }}'
+{% if r.band == '5g' %}
+	option channel '{{ wifi_channel_5g }}'
+	option htmode '{{ wifi_htmode_5g }}'
+{% else %}
+	option channel '{{ wifi_channel_2g | default("auto") }}'
+	option htmode '{{ wifi_htmode_2g }}'
+{% endif %}
+{% endfor %}
+{% for n in all_networks if n.ssid | default(false) %}
+{% set w = wifi_defaults | combine(n.wifi | default({})) %}
+{% set ssid = lookup('vars', n.ssid_secret ~ '_ssid') if n.ssid_secret is defined else wifi_ssids[n.name] %}
+{% set key = lookup('vars', (n.ssid_secret | default(n.name)) ~ '_wifi_password') %}
+{% for r in ap_radios %}
+
+config wifi-iface '{{ n.name }}_{{ r.band }}'
+	option device '{{ r.name }}'
+	option mode 'ap'
+	option network '{{ n.name }}'
+	option ssid '{{ ssid }}'
+	option encryption '{{ w.encryption }}'
+	option key '{{ key }}'
+	option ieee80211w '{{ w.ieee80211w }}'
+{% if w.hidden %}
+	option hidden '1'
+{% endif %}
+{% if w.isolate %}
+	option isolate '1'
+{% endif %}
+{% if w.roaming %}
+	option ieee80211r '1'
+	option mobility_domain '{{ (ssid | hash("md5"))[:4] }}'
+	option ft_over_ds '0'
+	option ft_psk_generate_local '1'
+	option ieee80211k '1'
+	option bss_transition '1'
+{% endif %}
+{% endfor %}
+{% endfor %}

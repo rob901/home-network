@@ -1,0 +1,65 @@
+#!/bin/sh
+# First-boot bootstrap for a "dumb" access point. Runs once, then OpenWrt deletes it.
+# Keep this MINIMAL: reachable on management over SSH, nothing else.
+# SSIDs, VLANs, mesh, roaming are all Ansible's job (radios stay OFF until then).
+#
+# @HOSTNAME@ / @MGMT_IP@ are filled in per AP by image/build.sh.
+#
+# Ports (Cudy WR3000S, DSA): wan, lan1-lan4. As a dumb AP, the "wan" port is
+# just the uplink to the router; at first boot EVERY port is a plain
+# management port, so any cable works. Ansible later makes the uplink a VLAN
+# trunk and assigns LAN ports to networks.
+
+uci set system.@system[0].hostname='@HOSTNAME@'
+uci set system.@system[0].timezone='UTC'
+uci set system.@system[0].zonename='UTC'
+
+# --- one bridge, all five ports, management IP ---
+dev="$(uci show network | sed -n "s/^network\.\([^.]*\)\.name='br-lan'$/\1/p" | head -n1)"
+if [ -z "$dev" ]; then
+  dev="$(uci add network device)"
+  uci set network."$dev".name='br-lan'
+  uci set network."$dev".type='bridge'
+fi
+uci -q delete network."$dev".ports
+for p in wan lan1 lan2 lan3 lan4; do uci add_list network."$dev".ports="$p"; done
+
+uci set network.lan.device='br-lan'
+uci set network.lan.proto='static'
+uci set network.lan.ipaddr='@MGMT_IP@'
+uci set network.lan.netmask='255.255.255.0'
+uci set network.lan.gateway='192.168.109.1'
+uci -q delete network.lan.dns
+uci add_list network.lan.dns='192.168.109.1'
+uci -q delete network.lan.ip6assign
+uci -q delete network.wan
+uci -q delete network.wan6
+
+# --- not a router: no DHCP, DNS, or firewall on the AP ---
+uci set dhcp.lan.ignore='1'
+uci -q delete dhcp.lan.dhcpv6
+uci -q delete dhcp.lan.ra
+for svc in dnsmasq odhcpd firewall; do
+  [ -x /etc/init.d/$svc ] && /etc/init.d/$svc disable
+done
+
+# --- radios off until Ansible configures real SSIDs (no open "OpenWrt" network) ---
+for r in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+  uci set wireless."$r".disabled='1'
+done
+uci -q commit wireless
+
+# --- time from the router ---
+uci -q delete system.ntp.server
+uci add_list system.ntp.server='192.168.109.1'
+
+# --- SSH: keys only. The authorized key is injected at build time. ---
+uci set dropbear.@dropbear[0].PasswordAuth='off'
+uci set dropbear.@dropbear[0].RootPasswordAuth='off'
+
+uci commit system
+uci commit network
+uci commit dhcp
+uci commit dropbear
+
+exit 0

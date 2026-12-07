@@ -1,0 +1,19 @@
+# Access points: "dumb" APs. They bridge Wi-Fi and wired ports onto the
+# router's VLANs; routing, DHCP, DNS and firewall all happen on the router.
+
+# Uplink (trunk to the router): set per host as `ap_uplink_port` (the anchor's
+# `wan`). It carries management untagged and every VLAN tagged.
+
+# Untagged network for each wired port ("lan" = management). An AP's uplink
+# port, if it has one, is excluded automatically.
+ap_port_network:
+  lan1: lan        # management: admin laptop / recovery
+  lan2: servers
+  lan3: servers
+  lan4: servers
+  wan: servers     # on mesh nodes, wan is just another servers port
+
+wifi_country: US
+wifi_channel_5g: 149       # fixed: the mesh backhaul needs one shared 5 GHz channel (non-DFS)
+wifi_htmode_5g: HE80
+wifi_htmode_2g: HE20

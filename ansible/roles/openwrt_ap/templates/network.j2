@@ -1,0 +1,65 @@
+# {{ ansible_managed }}
+# Source: ansible/inventory/group_vars/aps.yml + all/network.yml (+ private networks)
+{% set uplink = ap_uplink_port | default('') %}
+{% set access = ap_port_network | dict2items | rejectattr('key', 'equalto', uplink) | list %}
+{% set vlan_networks = all_networks | selectattr('vlan', 'defined') | list %}
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	list ipaddr '127.0.0.1/8'
+
+config globals 'globals'
+	option dhcp_default_duid '{{ ap_dhcp_duid }}'
+	option ula_prefix '{{ ap_ula_prefix }}'
+
+# One VLAN-aware bridge over every port. Wi-Fi joins it via the interfaces below.
+config device
+	option name 'br-lan'
+	option type 'bridge'
+{% if uplink %}
+	list ports '{{ uplink }}'
+{% endif %}
+{% for p in access %}
+	list ports '{{ p.key }}'
+{% endfor %}
+
+# VLAN 1 = management (untagged on the router side too)
+config bridge-vlan
+	option device 'br-lan'
+	option vlan '1'
+{% if uplink %}
+	list ports '{{ uplink }}:u*'
+{% endif %}
+{% for p in access if p.value == mgmt.name %}
+	list ports '{{ p.key }}:u*'
+{% endfor %}
+{% for n in vlan_networks %}
+
+# {{ n.name }} - VLAN {{ n.vlan }}
+config bridge-vlan
+	option device 'br-lan'
+	option vlan '{{ n.vlan }}'
+{% if uplink %}
+	list ports '{{ uplink }}:t'
+{% endif %}
+{% for p in access if p.value == n.name %}
+	list ports '{{ p.key }}:u*'
+{% endfor %}
+{% endfor %}
+
+# The AP's own address: management only
+config interface '{{ mgmt.name }}'
+	option device 'br-lan.1'
+	option proto 'static'
+	option ipaddr '{{ ansible_host }}'
+	option netmask '{{ mgmt.netmask }}'
+	option gateway '{{ mgmt.ipaddr }}'
+	list dns '{{ mgmt.ipaddr }}'
+{% for n in vlan_networks %}
+
+# {{ n.name }}: layer 2 only - the AP has no address here (the router does)
+config interface '{{ n.name }}'
+	option device 'br-lan.{{ n.vlan }}'
+	option proto 'none'
+{% endfor %}

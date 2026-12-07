@@ -1,4 +1,4 @@
-# Load secrets from .env (gitignored) if present
+# Local settings from .env (gitignored) if present
 ifneq (,$(wildcard .env))
 include .env
 export
@@ -11,23 +11,63 @@ SSH      := ssh -i $(SSH_KEY) -o IdentitiesOnly=yes
 STACK    ?= core
 TOFU     := tofu -chdir=tofu/$(STACK)
 
-.PHONY: scan help bootstrap-token init fmt validate plan apply image image-convert
+# Secrets live OUTSIDE the repo (public). See bootstrap/secrets-init.sh
+HOMENET_SECRETS ?= $(HOME)/.config/home-network/secrets.sops.yaml
+SOPS_AGE_KEY_FILE ?= $(HOME)/.config/sops/age/keys.txt
+# Private (non-secret) network config, e.g. the hidden admin network
+HOMENET_PRIVATE ?= $(HOME)/.config/home-network/private.yml
+export HOMENET_SECRETS HOMENET_PRIVATE SSH_KEY SOPS_AGE_KEY_FILE
+
+ANSIBLE  := cd ansible && ansible-playbook
+
+.PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps scan
 
 help:
-	@echo "bootstrap-token  create Proxmox API token for OpenTofu (one-time)"
-	@echo "init             tofu init"
-	@echo "plan             tofu plan (review before apply)"
-	@echo "apply            tofu apply"
-	@echo "image            build custom OpenWrt router image (Docker)"
-	@echo "scan             scan repo for secrets (gitleaks) — runs on every commit too"
-	@echo "image-convert    convert built image to qcow2 for Proxmox"
+	@echo "Setup (one-time)"
+	@echo "  bootstrap-token  create Proxmox API token for OpenTofu -> .env"
+	@echo "  secrets-init     create encrypted secrets store in ~/.config (outside repo)"
+	@echo "  ansible-deps     install Ansible collections"
+	@echo "Secrets"
+	@echo "  secrets-edit     view/edit secrets (decrypts in your \$$EDITOR)"
+	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
+	@echo "Infrastructure (OpenTofu, STACK=$(STACK))"
+	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
+	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"
+	@echo "Images"
+	@echo "  image            build custom OpenWrt router image (Docker) + qcow2"
+	@echo "  image-convert    re-run only the qcow2 conversion"
+	@echo "  ap-image AP=ap1  build the access point image for one AP (sysupgrade .bin)"
+	@echo "  ap-images        build all three AP images"
+	@echo "  ap-flash AP=ap2  flash step 2: Cudy OpenWrt (192.168.1.1) -> our image, with backup"
+	@echo "Configuration (Ansible)"
+	@echo "  router-check     dry run: show what would change on the router"
+	@echo "  router           apply router configuration"
+	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
+	@echo "  aps              apply access point configuration (LIMIT=ap1 for one)"
+	@echo "Safety"
+	@echo "  scan             secret scan of git history + staged changes"
 
+# ---- setup ----
 bootstrap-token:
 	@test ! -f .env || ! grep -q '^PROXMOX_VE_API_TOKEN=' .env || { echo ".env already has a token; remove that line to re-bootstrap"; exit 1; }
 	$(SSH) $(PVE_HOST) 'bash -s' < bootstrap/create-tofu-token.sh | grep '^PROXMOX_VE_API_TOKEN=' >> .env
 	@chmod 600 .env
-	@grep -q '^PROXMOX_VE_API_TOKEN=' .env && echo "Token saved to .env" || echo "No token written - see output above" 
+	@grep -q '^PROXMOX_VE_API_TOKEN=' .env && echo "Token saved to .env" || echo "No token written - see output above"
 
+secrets-init:
+	bootstrap/secrets-init.sh
+
+secrets-edit:
+	cd $(dir $(HOMENET_SECRETS)) && sops $(notdir $(HOMENET_SECRETS))
+
+wifi-passwords:
+	@bootstrap/wifi-passwords.sh
+
+ansible-deps:
+	cd ansible && ansible-galaxy collection install -r requirements.yml
+
+# ---- OpenTofu ----
 init:
 	$(TOFU) init
 
@@ -37,18 +77,51 @@ fmt:
 validate:
 	$(TOFU) validate
 
-plan:
-	$(TOFU) plan -out=tfplan
+plan:  ## extra args: make plan ARGS='-replace=...'
+	$(TOFU) plan -out=tfplan $(ARGS)
 
 apply:
 	$(TOFU) apply tfplan
 
+router-rebuild-plan:  ## DESTROYS router VM config; re-run Ansible afterwards
+	$(TOFU) plan -out=tfplan \
+	  -replace=proxmox_virtual_environment_file.openwrt_image \
+	  -replace=proxmox_virtual_environment_vm.router
+
+# ---- images ----
 image:
-	image/build.sh
+	image/build.sh router
+
+AP ?=
+ap-image:
+	@test -n "$(AP)" || { echo "usage: make ap-image AP=ap1"; exit 1; }
+	image/build.sh ap $(AP)
+
+ap-images:
+	for ap in ap1 ap2 ap3; do image/build.sh ap $$ap || exit 1; done
+
+ap-flash:
+	@test -n "$(AP)" || { echo "usage: make ap-flash AP=ap2"; exit 1; }
+	image/ap-flash.sh $(AP)
 
 image-convert:
 	image/convert.sh
 
-scan:  ## scans committed history + staged changes (ignored files like build/ are excluded)
+# ---- Ansible ----
+router-check:
+	$(ANSIBLE) playbooks/router.yml --check --diff
+
+router:
+	$(ANSIBLE) playbooks/router.yml --diff
+
+LIMIT ?=
+aps-check:
+	$(ANSIBLE) playbooks/aps.yml --check --diff $(if $(LIMIT),--limit $(LIMIT))
+
+aps:
+	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT))
+
+# ---- safety ----
+scan:  ## committed history + staged changes (ignored files like build/ are excluded)
 	gitleaks git . --redact --no-banner
 	gitleaks git --pre-commit --staged --redact --no-banner

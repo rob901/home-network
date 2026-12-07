@@ -1,0 +1,69 @@
+# {{ ansible_managed }}
+# Source: ansible/inventory/group_vars/all/network.yml (+ private networks)
+
+config dnsmasq
+	option domainneeded '1'
+	option boguspriv '1'
+	option filterwin2k '0'
+	option localise_queries '1'
+	option rebind_protection '1'
+	option rebind_localhost '1'
+	option local '/{{ domain }}/'
+	option domain '{{ domain }}'
+	option expandhosts '1'
+	option nonegcache '0'
+	option cachesize '1000'
+	option authoritative '1'
+	option readethers '1'
+	option leasefile '/tmp/dhcp.leases'
+	option resolvfile '/tmp/resolv.conf.d/resolv.conf.auto'
+	option nonwildcard '1'
+	option localservice '1'
+	option ednspacket_max '1232'
+	option filter_aaaa '0'
+	option filter_a '0'
+
+# Management: static addressing only{{ '' if mgmt.dhcp else ' - no DHCP' }}
+config dhcp '{{ mgmt.name }}'
+	option interface '{{ mgmt.name }}'
+{% if mgmt.dhcp %}
+	option start '{{ dhcp_defaults.start }}'
+	option limit '{{ dhcp_defaults.limit }}'
+	option leasetime '{{ dhcp_defaults.leasetime }}'
+{% else %}
+	option ignore '1'
+	option dhcpv6 'disabled'
+	option ra 'disabled'
+{% endif %}
+{% for n in all_networks %}
+
+config dhcp '{{ n.name }}'
+	option interface '{{ n.name }}'
+	option start '{{ n.dhcp_start | default(dhcp_defaults.start) }}'
+	option limit '{{ n.dhcp_limit | default(dhcp_defaults.limit) }}'
+	option leasetime '{{ n.leasetime | default(dhcp_defaults.leasetime) }}'
+	option dhcpv4 'server'
+	option dhcpv6 'server'
+	option ra 'server'
+	option ra_slaac '1'
+	list ra_flags 'managed-config'
+	list ra_flags 'other-config'
+{% endfor %}
+
+config dhcp 'wan'
+	option interface 'wan'
+	option ignore '1'
+
+config odhcpd 'odhcpd'
+	option maindhcp '0'
+	option leasefile '/tmp/odhcpd.leases'
+	option leasetrigger '/usr/sbin/odhcpd-update'
+	option loglevel '4'
+	option piodir '/tmp/odhcpd-piodir'
+	option hostsdir '/tmp/hosts'
+{% for h in static_hosts %}
+
+config domain
+	option name '{{ h.name }}'
+	option ip '{{ h.ip }}'
+{% endfor %}

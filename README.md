@@ -1,0 +1,197 @@
+# home-network
+
+A self-managed home network built like a small business would build it:
+everything defined as code, deployed with standard open-source tooling.
+
+- **Router:** OpenWrt VM on a Proxmox host (BOSGAME E5, Ryzen 5300U)
+- **Wi-Fi:** 3× Cudy WR3000S running OpenWrt as "dumb" APs (one wired anchor, two wireless mesh nodes)
+- **Tooling:** OpenTofu, Ansible, OpenWrt Image Builder, SOPS + age, Make
+
+> This repository is **public**. It contains no secrets and no private network
+> details — those live outside the repo (see [Secrets & private config](#secrets--private-config)).
+
+## Architecture
+
+```
+Internet ── Modem ── [nic1] E5 / Proxmox [nic0] ── AP1 (anchor) ┄┄ mesh ┄┄ AP2, AP3
+                         │                 │
+                     vmbr1 (WAN)       vmbr0 (LAN trunk: mgmt untagged + VLANs tagged)
+                         └──► OpenWrt VM ◄─┘
+                                  │
+                              vmbr2 (servers, + VLAN 10) ──► services VMs
+```
+
+The Proxmox host only provides virtual switches (Linux bridges); the OpenWrt
+VM does all routing, firewalling, DHCP and DNS. Proxmox has **no IP on the
+WAN side**; it lives on the management network and reaches the internet
+through the OpenWrt VM.
+
+| Bridge | Physical NIC | Purpose |
+| --- | --- | --- |
+| `vmbr0` | `nic0` | LAN trunk to the anchor AP. Management untagged, user VLANs tagged. Proxmox mgmt IP lives here. |
+| `vmbr1` | `nic1` | WAN — modem. OpenWrt only, no host IP. |
+| `vmbr2` | none | Servers network for service VMs. The router bridges it with VLAN 10, so VMs and wired hosts on AP ports share one network. |
+
+## Networks
+
+Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is `.1` everywhere.
+
+| Network | VLAN | Subnet | DHCP | Wi-Fi | May reach |
+| --- | --- | --- | --- | --- | --- |
+| Management (`lan`) | untagged | `192.168.109.0/24` | no (static) | none — wired | everything except guest |
+| Servers | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet, internal, lab |
+| Internal | 20 | `10.10.20.0/24` | yes | yes | internet, servers, lab |
+| Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
+| Lab | 40 | `10.10.40.0/24` | yes | yes | internet, servers, internal |
+| *Private admin network* | *private* | *private* | yes | hidden | management — see below |
+
+Fixed management addresses: router `.1`, Proxmox `.2`, setup laptop `.10`, APs `.11`–`.13`.
+
+Only management (and the private admin network) can log in to the router;
+every other network gets DHCP, DNS and ping from it and nothing else. No public
+network can reach management. Guest is isolated: internet only, only the admin
+network can reach into it, and guest devices can't see each other on Wi-Fi.
+
+## Private admin network
+
+Management is reachable over Wi-Fi **only** through a dedicated admin network.
+Its specifics (VLAN ID, subnet, SSID name, password) are deliberately **not in
+this repo**. This section explains how it works so it can be rebuilt or
+reasoned about without them.
+
+**How it works**
+
+1. A **hidden SSID** on the APs, **WPA3-SAE only** (no WPA2 fallback) with
+   **management frame protection required** (802.11w) and a long random passphrase.
+2. The APs map that SSID to a **dedicated VLAN**, carried tagged over the
+   trunk (`vmbr0`) to the router like any other VLAN. VLAN IDs and IP
+   addresses are never visible over the air — WPA encryption covers them.
+3. The router gives that VLAN its own interface, subnet, DHCP pool and
+   **firewall zone**. The zone may log in to the router and is the **only
+   zone with a forwarding into management** (`lan`).
+4. Hiding the SSID is for the human side only (keeps it off casual Wi-Fi
+   lists). Security comes from WPA3, the firewall, and key-only SSH.
+
+**Where its pieces live**
+
+| What | Where | In repo? |
+| --- | --- | --- |
+| VLAN ID, subnet, firewall zone + forwardings | `~/.config/home-network/private.yml` | No |
+| SSID name (`admin_ssid`), passphrase (`admin_wifi_password`) | `~/.config/home-network/secrets.sops.yaml` (encrypted) | No |
+| File structure / placeholder example | [`ansible/private.example.yml`](ansible/private.example.yml) | Yes |
+| Merge logic | [`ansible/playbooks/router.yml`](ansible/playbooks/router.yml) (`private_networks`, `private_firewall_zones`, `private_firewall_forwardings`) | Yes |
+
+Ansible merges `private.yml` into the public inventory at run time, so the
+router templates treat the admin network exactly like the others.
+
+**Telling a new session (or future you) about it:** "The admin network is
+defined in `~/.config/home-network/private.yml` (VLAN/subnet/firewall) with
+its SSID and passphrase in `secrets.sops.yaml`. Read `private.yml` for the
+values; don't copy them into the repo."
+
+## Secrets & private config
+
+Nothing secret or private is committed. Everything lives under your home directory:
+
+| File | Contents | Notes |
+| --- | --- | --- |
+| `.env` (repo root, gitignored) | `PROXMOX_VE_API_TOKEN`, `SSH_KEY` path | Created by `make bootstrap-token` |
+| `~/.config/sops/age/keys.txt` | age private key | **Back up in a password manager.** Losing it loses the secrets. |
+| `~/.config/home-network/secrets.sops.yaml` | Router root password, Wi-Fi passphrases | Encrypted with SOPS/age; safe to back up |
+| `~/.config/home-network/private.yml` | Private network definitions | Not secret, just not public |
+
+Guards: `.gitignore` excludes all of the above patterns; a **gitleaks
+pre-commit hook** blocks commits containing secrets; `make scan` scans history.
+
+## Repository layout
+
+```
+bootstrap/        one-time setup: Proxmox API token, secrets store
+image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
+                  an image.conf + first-boot defaults; built by image/build.sh
+tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
+ansible/          inventory (network design as data), roles, playbooks
+Makefile          entry point for everything — run `make help`
+```
+
+OpenTofu stacks are split by blast radius: `tofu/core` holds the network
+foundation; each service area gets its own stack later (`make plan STACK=...`).
+
+## Common tasks
+
+```bash
+make help                 # list everything
+
+# one-time setup
+make bootstrap-token      # Proxmox API token for OpenTofu -> .env
+make secrets-init         # create/extend encrypted secrets (random values)
+make ansible-deps         # Ansible collections
+
+# infrastructure (Proxmox)
+make plan && make apply
+
+# router image
+make image                # build custom OpenWrt image (Docker; ~10 min on Apple Silicon)
+make router-rebuild-plan  # recreate the router VM from the current image, then: make apply
+
+# access point images (one per AP: hostname + mgmt IP baked in)
+make ap-image AP=ap1      # -> build/openwrt-ap/*-ap1-*-sysupgrade.bin
+make ap-images            # ap1, ap2, ap3
+
+# router configuration
+make router-check         # dry run with diffs
+make router               # apply (auto-rolls back within 90s if the router becomes unreachable)
+
+make secrets-edit         # view/change secrets
+make scan                 # secret scan
+```
+
+### Rebuilding the router from scratch
+
+```bash
+make router-rebuild-plan && make apply
+ssh-keygen -R 192.168.109.1     # new VM, new host key
+make router
+```
+
+### Flashing an access point (one-time, per AP)
+
+The stock Cudy firmware only accepts Cudy-signed files, and OpenWrt publishes
+no `factory` image for the WR3000S, so it's a two-step flash. Mac connected
+straight to the AP, E5 unplugged; set the Mac's adapter to a manual IP with
+**no router** at each step so internet stays on Wi-Fi.
+
+1. Check the label: **WR3000S V1.0** (OpenWrt profile `cudy_wr3000s-v1`, Cudy code `R59`).
+2. Stock UI `http://192.168.10.1` (Mac `192.168.10.10`) → General settings →
+   Local update → Cudy's signed OpenWrt file (`cudy_wr3000s-v1-sysupgrade_<date>.bin`
+   from the "WR3000S 1.0" zip linked on Cudy's
+   [OpenWrt Software Download](https://www.cudy.com/en-us/blogs/faq/openwrt-software-download) page).
+3. Cudy OpenWrt at `192.168.1.1` (Mac `192.168.1.10`) → `make ap-flash AP=apN`: checks the
+   model, backs up the unit's calibration/MAC partitions to
+   `~/.config/home-network/backups/apN/`, uploads + tests our image, then flashes it
+   without keeping settings. (Manual alternative: LuCI → System → Backup/Flash
+   Firmware, **Keep settings off** — but take the backup.)
+4. AP comes up at `192.168.109.1N`, radios off, key-only SSH (Mac back to `192.168.109.10`).
+
+Tip: if Cudy's upload page bounces back without flashing, retry in a private browser window.
+Use the standard image, not the `ubootmod` variant (that one rewrites the bootloader).
+
+## Access
+
+| Target | Address |
+| --- | --- |
+| Proxmox UI | `https://192.168.109.2:8006` |
+| Router (LuCI) | `https://192.168.109.1` |
+| SSH | `ssh -i <your key> root@192.168.109.1` (router), `root@192.168.109.2` (Proxmox) |
+
+## Status / roadmap
+
+- [x] Proxmox on the E5, WAN + servers bridges (OpenTofu)
+- [x] Custom OpenWrt router image + VM (Image Builder, OpenTofu)
+- [x] Router config: networks, VLANs, DHCP, DNS, firewall (Ansible)
+- [ ] AP image + flash, dumb-AP config, SSID ↔ VLAN mapping, mesh, roaming
+- [ ] Swap day: modem → E5, retire the old Wi-Fi
+- [ ] DNS filtering (Pi-hole / AdGuard Home) on the servers network
+- [ ] WireGuard remote access, SQM, monitoring (Prometheus + Grafana)
+
+Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

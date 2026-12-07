@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+
+config system
+	option hostname '{{ inventory_hostname }}'
+	option timezone '{{ timezone }}'
+	option zonename '{{ zonename }}'
+	option ttylogin '0'
+	option log_size '128'
+	option urandom_seed '0'
+
+config timeserver 'ntp'
+	option enabled '1'
+	option enable_server '0'
+	list server '{{ mgmt.ipaddr }}'
+
+config led 'led_internet'
+	option name 'internet'
+	option sysfs 'white:wan-online'
+	option trigger 'netdev'
+	option mode 'link'
+	option dev '{{ ap_uplink_port | default("wan") }}'

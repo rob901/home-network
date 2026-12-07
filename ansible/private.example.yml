@@ -1,0 +1,34 @@
+# EXAMPLE ONLY — placeholder values. The real file lives OUTSIDE the repo:
+#   ~/.config/home-network/private.yml   (override with HOMENET_PRIVATE=...)
+# Copy this there and fill in real values. See README.md "Private admin network".
+#
+# Everything here is merged with the public inventory at run time:
+#   networks              += private_networks
+#   firewall_zones        |= private_firewall_zones
+#   firewall_forwardings  += private_firewall_forwardings
+
+private_networks:
+  - name: admin
+    vlan: 99              # pick any unused VLAN ID
+    subnet: 10.10.99      # convention: 10.10.<N>.0/24, router is .1
+    description: Admin access to management - hidden WPA3-only SSID
+    ssid: true
+    ssid_hidden: true
+    ssid_secret: admin    # reads admin_ssid / admin_wifi_password from the secrets file
+    wifi: { encryption: sae, ieee80211w: 2, hidden: true, roaming: true }   # WPA3 only, 802.11w required
+
+private_firewall_zones:
+  admin: { input: ACCEPT }     # may log in to the router
+
+# The only path into management (`lan`). Adjust what admin may reach.
+private_firewall_forwardings:
+  - { src: admin, dest: lan }
+  - { src: admin, dest: servers }
+  - { src: admin, dest: wan }
+
+# Wi-Fi network names for the public networks (passwords: <name>_wifi_password
+# in secrets.sops.yaml).
+wifi_ssids:
+  internal: example-internal
+  guest: example-guest
+  lab: example-lab

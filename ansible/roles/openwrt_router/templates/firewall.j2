@@ -1,0 +1,175 @@
+# {{ ansible_managed }}
+# Source: ansible/inventory/group_vars/routers.yml (+ private rules)
+
+config defaults
+	option syn_flood '1'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+# ---------- zones ----------
+{% for zone, z in all_firewall_zones.items() %}
+config zone
+	option name '{{ zone }}'
+	list network '{{ zone }}'
+	option input '{{ z.input }}'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+{% endfor %}
+config zone
+	option name 'wan'
+	list network 'wan'
+	list network 'wan6'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'DROP'
+	option masq '1'
+	option mtu_fix '1'
+
+# ---------- allowed zone-to-zone traffic (everything else is blocked) ----------
+{% for f in all_firewall_forwardings %}
+config forwarding
+	option src '{{ f.src }}'
+	option dest '{{ f.dest }}'
+
+{% endfor %}
+# ---------- router services for zones that can't otherwise reach the router ----------
+{% for zone, z in all_firewall_zones.items() if z.input != 'ACCEPT' %}
+config rule
+	option name 'Allow-DHCP-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'udp'
+	option dest_port '67-68'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-DHCPv6-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'udp'
+	option dest_port '547'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-DNS-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'tcp udp'
+	option dest_port '53'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-Ping-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'icmp'
+	option icmp_type 'echo-request'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-ICMPv6-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'icmp'
+	list icmp_type 'echo-request'
+	list icmp_type 'router-solicitation'
+	list icmp_type 'neighbour-solicitation'
+	list icmp_type 'neighbour-advertisement'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+{% endfor %}
+# ---------- admin devices allowed into management from other networks ----------
+{% for ip in mgmt_admin_ips %}
+config rule
+	option name 'Admin-{{ ip }}-to-router'
+	option src '*'
+	option src_ip '{{ ip }}'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Admin-{{ ip }}-to-mgmt'
+	option src '*'
+	option src_ip '{{ ip }}'
+	option dest 'lan'
+	option target 'ACCEPT'
+
+{% endfor %}
+# ---------- WAN (OpenWrt defaults) ----------
+config rule
+	option name 'Allow-DHCP-Renew'
+	option src 'wan'
+	option proto 'udp'
+	option dest_port '68'
+	option target 'ACCEPT'
+	option family 'ipv4'
+
+config rule
+	option name 'Allow-Ping'
+	option src 'wan'
+	option proto 'icmp'
+	option icmp_type 'echo-request'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-IGMP'
+	option src 'wan'
+	option proto 'igmp'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-DHCPv6'
+	option src 'wan'
+	option proto 'udp'
+	option dest_port '546'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-MLD'
+	option src 'wan'
+	option proto 'icmp'
+	option src_ip 'fe80::/10'
+	list icmp_type '130/0'
+	list icmp_type '131/0'
+	list icmp_type '132/0'
+	list icmp_type '143/0'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-ICMPv6-Input'
+	option src 'wan'
+	option proto 'icmp'
+	list icmp_type 'echo-request'
+	list icmp_type 'echo-reply'
+	list icmp_type 'destination-unreachable'
+	list icmp_type 'packet-too-big'
+	list icmp_type 'time-exceeded'
+	list icmp_type 'bad-header'
+	list icmp_type 'unknown-header-type'
+	list icmp_type 'router-solicitation'
+	list icmp_type 'neighbour-solicitation'
+	list icmp_type 'router-advertisement'
+	list icmp_type 'neighbour-advertisement'
+	option limit '1000/sec'
+	option family 'ipv6'
+	option target 'ACCEPT'
+
+config rule
+	option name 'Allow-ICMPv6-Forward'
+	option src 'wan'
+	option dest '*'
+	option proto 'icmp'
+	list icmp_type 'echo-request'
+	list icmp_type 'echo-reply'
+	list icmp_type 'destination-unreachable'
+	list icmp_type 'packet-too-big'
+	list icmp_type 'time-exceeded'
+	list icmp_type 'bad-header'
+	list icmp_type 'unknown-header-type'
+	option limit '1000/sec'
+	option family 'ipv6'
+	option target 'ACCEPT'

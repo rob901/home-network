@@ -1,0 +1,14 @@
+# Configure the OpenWrt router VM.
+#   make router-check   # dry run with diff
+#   make router         # apply (auto-rolls back if the router becomes unreachable)
+- name: Configure OpenWrt router
+  hosts: routers
+  gather_facts: false
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - openwrt_router

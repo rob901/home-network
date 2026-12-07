@@ -1,0 +1,97 @@
+# OpenWrt router: root password + network/DHCP/DNS/firewall/system config.
+# Config files are rendered whole from inventory data (declarative): the
+# template IS the config. Changes are applied under an automatic rollback
+# timer — if the router stops answering after a change, it restores the
+# previous config on its own.
+
+- name: Read values OpenWrt generated on first boot (kept as-is in templates)
+  ansible.builtin.command: "uci -q get network.globals.{{ item }}"
+  loop: [ula_prefix, dhcp_default_duid]
+  register: uci_globals
+  changed_when: false
+  check_mode: false
+
+- name: Remember generated values
+  ansible.builtin.set_fact:
+    router_ula_prefix: "{{ uci_globals.results[0].stdout }}"
+    router_dhcp_duid: "{{ uci_globals.results[1].stdout }}"
+
+- name: State directory
+  ansible.builtin.file:
+    path: /etc/homenet/rollback
+    state: directory
+    mode: "0700"
+
+# ---- root password ----
+# OpenWrt has no usermod/chpasswd, and the controller can't hash for musl
+# portably, so we set it via `passwd` and keep a SHA-256 marker of the
+# (random, 24-char) password to stay idempotent.
+- name: Read root password marker
+  ansible.builtin.slurp:
+    src: /etc/homenet/rootpw.sha256
+  register: rootpw_marker
+  failed_when: false
+  check_mode: false
+
+- name: Set root password
+  ansible.builtin.shell: printf '%s\n%s\n' "$PW" "$PW" | passwd root >/dev/null
+  environment:
+    PW: "{{ router_root_password }}"
+  when: (rootpw_marker.content | default('') | b64decode | trim) != (router_root_password | hash('sha256'))
+  register: rootpw_set
+  no_log: true
+
+- name: Record root password marker
+  ansible.builtin.copy:
+    content: "{{ router_root_password | hash('sha256') }}\n"
+    dest: /etc/homenet/rootpw.sha256
+    mode: "0600"
+  when: rootpw_set is changed
+  no_log: true
+
+# ---- config files, applied with automatic rollback ----
+- name: Install rollback helper
+  ansible.builtin.copy:
+    src: rollback.sh
+    dest: /etc/homenet/rollback.sh
+    mode: "0700"
+
+- name: Snapshot current config for rollback
+  ansible.builtin.shell: cp /etc/config/network /etc/config/dhcp /etc/config/firewall /etc/config/system /etc/homenet/rollback/
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Render config
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/config/{{ item }}"
+    mode: "0644"
+  loop: [network, dhcp, firewall, system]
+  register: router_config
+
+- name: Apply config under rollback timer
+  when: router_config is changed and not ansible_check_mode
+  block:
+    - name: Arm rollback (restores previous config in {{ rollback_seconds }}s unless cancelled)
+      ansible.builtin.command: >-
+        start-stop-daemon -S -b -m -p /var/run/homenet-rollback.pid
+        -x /etc/homenet/rollback.sh -- {{ rollback_seconds }}
+      changed_when: false
+
+    - name: Reload services
+      ansible.builtin.shell: |
+        /etc/init.d/system reload
+        /etc/init.d/network reload
+        /etc/init.d/firewall reload
+        /etc/init.d/dnsmasq restart
+        /etc/init.d/odhcpd restart
+
+    - name: Confirm router still reachable
+      ansible.builtin.wait_for_connection:
+        delay: 5
+        timeout: "{{ rollback_seconds - 20 }}"
+
+    - name: Confirm (cancel rollback)
+      ansible.builtin.command: start-stop-daemon -K -p /var/run/homenet-rollback.pid
+      changed_when: false
+      failed_when: false

@@ -1,0 +1,74 @@
+# The network design, as data. Templates for the router (and later the APs)
+# are generated from this — change the network here, not in the templates.
+#
+# Convention: user networks are 10.10.N.0/24 with VLAN ID = N.
+# The router is .1 on every network.
+
+domain: home.arpa
+timezone: EST5EDT,M3.2.0,M11.1.0   # POSIX TZ string for zonename below
+zonename: America/New York
+
+# Management: untagged on vmbr0 / nic0. Infrastructure only, static IPs, no DHCP.
+mgmt:
+  name: lan            # OpenWrt's default interface name; kept to avoid churn
+  device: br-lan
+  ipaddr: 192.168.109.1
+  netmask: 255.255.255.0
+  dhcp: false
+
+# Routed networks. `vlan` networks ride tagged on the LAN cable to the APs;
+# `device` networks have their own (virtual) NIC. A network with BOTH is one
+# network on both: the router bridges the NIC and the VLAN together.
+networks:
+  - name: servers
+    vlan: 10           # wired AP ports (gaming PC, media Mac, self-hosted services)
+    device: eth2       # + net2 -> vmbr2 (Proxmox service VMs)
+    subnet: 10.10.10
+    description: Services - VMs on the E5 and wired hosts on AP ports
+
+  - name: internal
+    vlan: 20
+    subnet: 10.10.20
+    description: Household devices
+    ssid: true
+    wifi: { roaming: true }          # 802.11r/k/v fast roaming between APs
+
+  - name: guest
+    vlan: 30
+    subnet: 10.10.30
+    description: Guests - internet only
+    ssid: true
+    wifi: { isolate: true }          # guests can't see each other
+
+  - name: lab
+    vlan: 40
+    subnet: 10.10.40
+    description: Experiments - isolated from internal
+    ssid: true
+
+# Wi-Fi settings per network (`wifi:` above) override these defaults.
+# SSID names: private.yml `wifi_ssids` (or `<ssid_secret>_ssid` in secrets);
+# passphrases: `<name>_wifi_password` in secrets.sops.yaml.
+wifi_defaults:
+  encryption: sae-mixed   # WPA2/WPA3 mixed: WPA3 where supported, WPA2 for older devices
+  ieee80211w: 1           # management frame protection: optional (required breaks WPA2 clients)
+  roaming: false
+  isolate: false
+  hidden: false
+
+# Private networks (e.g. the hidden admin network) are NOT defined here — they
+# live in ~/.config/home-network/private.yml and are merged in at run time.
+# See README.md "Private admin network" and ansible/private.example.yml.
+
+dhcp_defaults:
+  start: 100
+  limit: 150
+  leasetime: 12h
+
+# Fixed names resolvable from every network (router serves DNS).
+static_hosts:
+  - { name: router, ip: 192.168.109.1 }
+  - { name: pve,    ip: 192.168.109.2 }
+  - { name: ap1,    ip: 192.168.109.11 }
+  - { name: ap2,    ip: 192.168.109.12 }
+  - { name: ap3,    ip: 192.168.109.13 }

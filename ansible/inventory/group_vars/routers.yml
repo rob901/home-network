@@ -1,0 +1,43 @@
+# Firewall policy for the router. Zones are named after networks (mgmt = "lan").
+#
+# input:   can this zone reach the ROUTER itself (LuCI, SSH)?
+#          REJECT zones still get DHCP, DNS and ping via explicit rules.
+# forward: which zone may start connections into which other zone.
+#          Anything not listed is blocked. Replies are always allowed.
+
+firewall_zones:
+  lan:      { input: ACCEPT }   # management - full admin access to the router
+  servers:  { input: REJECT }
+  internal: { input: REJECT }
+  guest:    { input: REJECT }
+  lab:      { input: REJECT }
+
+# NOTE: nothing forwards INTO `lan` (management) from any network listed here.
+# Access to management is granted only by the private admin network
+# (private.yml: private_firewall_zones / private_firewall_forwardings).
+firewall_forwardings:
+  # management can reach the user networks (not guest - see below)
+  - { src: lan,      dest: wan }
+  - { src: lan,      dest: servers }
+  - { src: lan,      dest: internal }
+  - { src: lan,      dest: lab }
+  # servers / internal / lab: open to each other, and the internet
+  - { src: servers,  dest: wan }
+  - { src: servers,  dest: internal }
+  - { src: servers,  dest: lab }
+  - { src: internal, dest: wan }
+  - { src: internal, dest: servers }
+  - { src: internal, dest: lab }
+  - { src: lab,      dest: wan }
+  - { src: lab,      dest: servers }
+  - { src: lab,      dest: internal }
+  # guest: internet ONLY. Guests can't start connections to any other network
+  # (only replies flow back); the only way IN is the private admin network.
+  # Guests get only DHCP/DNS/ping from the router, and the APs isolate guest
+  # clients from each other.
+  - { src: guest,    dest: wan }
+
+# Admin devices on other networks allowed into management (e.g. your laptop
+# on the Internal Wi-Fi). Empty = management reachable only when wired into it.
+# Prefer the private admin network; this is for one-off exceptions.
+mgmt_admin_ips: []

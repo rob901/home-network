@@ -1,0 +1,16 @@
+# Configure the OpenWrt access points (dumb APs: bridge VLANs to the router).
+#   make aps-check            # dry run with diff (Wi-Fi passwords are never shown)
+#   make aps                  # apply (auto-rolls back if an AP becomes unreachable)
+#   make aps LIMIT=ap1        # one AP
+- name: Configure OpenWrt access points
+  hosts: aps
+  gather_facts: false
+  serial: 1                  # one AP at a time: a bad change can't take out all Wi-Fi
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - openwrt_ap
