@@ -75,3 +75,131 @@
   changed_when: false
   failed_when: ftl_invalid.stdout != ''
   when: not ansible_check_mode
+
+# ---- blocklists (pihole_blocklists), via Pi-hole's API ----
+- name: Pi-hole API login
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/auth
+    method: POST
+    body_format: json
+    body: { password: "{{ pihole_admin_password }}" }
+  register: pihole_auth
+  no_log: true
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Pi-hole blocklists (current)
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/lists?type=block
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+  register: pihole_lists
+  when: not ansible_check_mode
+
+- name: Blocklists to add / remove
+  ansible.builtin.set_fact:
+    pihole_lists_add: "{{ pihole_blocklists | rejectattr('url', 'in', current) | list }}"
+    pihole_lists_remove: "{{ current | reject('in', pihole_blocklists | map(attribute='url')) | list }}"
+  vars:
+    current: "{{ pihole_lists.json.lists | map(attribute='address') | list }}"
+  when: not ansible_check_mode
+
+- name: Add blocklists
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/lists?type=block
+    method: POST
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+    body_format: json
+    body: { address: "{{ item.url }}", comment: "{{ item.comment | default('') }}", groups: [0], enabled: true }
+    status_code: [200, 201]
+  loop: "{{ pihole_lists_add | default([]) }}"
+  loop_control: { label: "{{ item.url }}" }
+  changed_when: true
+
+- name: Remove blocklists not in code
+  ansible.builtin.uri:
+    url: "http://127.0.0.1/api/lists/{{ item | urlencode | replace('/', '%2F') }}?type=block"
+    method: DELETE
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+    status_code: [204]
+  loop: "{{ pihole_lists_remove | default([]) }}"
+  changed_when: true
+
+- name: Rebuild the block database (downloads the lists)
+  ansible.builtin.command: docker exec pihole-pihole-1 pihole -g
+  register: gravity
+  changed_when: true
+  when: (pihole_lists_add | default([]) | length > 0) or (pihole_lists_remove | default([]) | length > 0)
+
+# ---- allow list (pihole_allowlist, normally in private.yml) ----
+- name: Pi-hole allowed domains (current)
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/domains/allow
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+  register: pihole_allowed
+  when: not ansible_check_mode
+
+- name: Allow list - what to add, remove, report
+  ansible.builtin.set_fact:
+    allow_wanted: >-
+      {%- set out = [] -%}
+      {%- for a in pihole_allowlist -%}
+      {%-   set _ = out.append({'domain': a.domain, 'kind': a.type | default('exact'),
+                                'comment': '[code] ' ~ (a.comment | default(''))}) -%}
+      {%- endfor -%}
+      {{ out }}
+    allow_current: >-
+      {%- set out = [] -%}
+      {%- for d in pihole_allowed.json.domains -%}
+      {%-   set _ = out.append({'domain': d.domain, 'kind': d.kind,
+                                'comment': d.comment | default('', true)}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when: not ansible_check_mode
+
+- name: Allow list - differences
+  ansible.builtin.set_fact:
+    allow_add: "{{ allow_wanted | reject('in', allow_current) | list }}"
+    allow_remove: >-
+      {{ allow_current | selectattr('comment', 'match', '^\[code\]')
+         | reject('in', allow_wanted) | list }}
+    allow_ui_only: >-
+      {{ allow_current | rejectattr('comment', 'match', '^\[code\]')
+         | map(attribute='domain') | list }}
+  when: not ansible_check_mode
+
+# Changed comment or kind = remove + add.
+- name: Remove code-owned allows no longer in code
+  ansible.builtin.uri:
+    url: "http://127.0.0.1/api/domains/allow/{{ item.kind }}/{{ item.domain | urlencode | replace('/', '%2F') }}"
+    method: DELETE
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+    status_code: [204]
+  loop: "{{ allow_remove | default([]) }}"
+  loop_control: { label: "{{ item.domain }}" }
+  changed_when: true
+
+- name: Add allows from code
+  ansible.builtin.uri:
+    url: "http://127.0.0.1/api/domains/allow/{{ item.kind }}"
+    method: POST
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+    body_format: json
+    body: { domain: "{{ item.domain }}", comment: "{{ item.comment }}", groups: [0], enabled: true }
+    status_code: [200, 201]
+  loop: "{{ allow_add | default([]) }}"
+  loop_control: { label: "{{ item.domain }}" }
+  changed_when: true
+
+- name: Allowed in the admin page but not in code (left as is)
+  ansible.builtin.debug:
+    msg: "Move to pihole_allowlist in private.yml to keep them: {{ allow_ui_only | join(', ') }}"
+  when: (allow_ui_only | default([])) | length > 0
+
+- name: Pi-hole API logout
+  ansible.builtin.uri:
+    url: http://127.0.0.1/api/auth
+    method: DELETE
+    headers: { X-FTL-SID: "{{ pihole_auth.json.session.sid }}" }
+    status_code: [204, 404, 410]
+  no_log: true
+  when: not ansible_check_mode

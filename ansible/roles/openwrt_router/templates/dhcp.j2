@@ -12,7 +12,7 @@ config dnsmasq
 	option domain '{{ domain }}'
 	option expandhosts '1'
 	option nonegcache '0'
-	option cachesize '1000'
+	option cachesize '{{ dns_router_cache | default(1000) }}'
 	option authoritative '1'
 	option readethers '1'
 	option leasefile '/tmp/dhcp.leases'
@@ -20,6 +20,9 @@ config dnsmasq
 	# Upstream DNS: Pi-hole first, fallbacks only if it doesn't answer (network.yml)
 	option noresolv '1'
 	option strictorder '1'
+	# Tell Pi-hole which device asked (EDNS0 client subnet, full address), so
+	# its Query Log shows each device instead of just "router".
+	option addsubnet '32,128'
 {% for f in dns_forwarders %}
 	list server '{{ f }}'
 {% endfor %}

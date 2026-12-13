@@ -5,3 +5,21 @@ pihole_upstreams:           # Quad9: privacy-focused, blocks known malware domai
   - 9.9.9.9
   - 149.112.112.112
 pihole_test_domain: quad9.net
+
+# Blocklists - the code is the source of truth: Ansible adds missing ones and
+# removes any others (make dns). Allow/deny of single domains is separate.
+pihole_blocklists:
+  - url: https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+    comment: Pi-hole default (StevenBlack unified hosts)
+  - url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
+    comment: HaGeZi Multi PRO - ads, trackers, telemetry, scams (adblock format, covers subdomains)
+
+# Allowed domains (never blocked). Keep the real list in private.yml - the
+# domains you allow reveal which services you use, and this repo is public:
+#   pihole_allowlist:
+#     - { domain: click.example-mail.com, comment: "store email links" }
+#     - { domain: '(\.|^)example-cdn\.com$', type: regex, comment: "a domain and all subdomains" }
+# Entries added by code are labelled "[code]" in Pi-hole and removed again when
+# deleted here. Allows made in the admin page are left alone and listed by
+# `make dns` so they can be moved into private.yml.
+pihole_allowlist: []

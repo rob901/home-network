@@ -85,3 +85,7 @@ dns_forwarders:
   - 10.10.10.53       # Pi-hole (dns VM)
   - 9.9.9.9           # Quad9 - fallback only
   - 149.112.112.112   # Quad9 - fallback only
+
+# Router DNS cache. 0 while Pi-hole is in front: every lookup reaches Pi-hole
+# (which caches itself), so its Query Log shows each page visit per device.
+dns_router_cache: 0

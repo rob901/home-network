@@ -261,8 +261,19 @@ because DNS is infrastructure: app updates on the services VM never touch it.
 - If Pi-hole is down, the router falls back to Quad9 (strict order): the
   internet keeps working, unfiltered, with lookups ~3 s slower until it's back.
 - Pi-hole's upstream is Quad9. Blocked names get NXDOMAIN.
+- Blocklists live in code (`pihole_blocklists` in `group_vars/dns_vms.yml`):
+  StevenBlack + HaGeZi Multi PRO. `make dns` adds/removes lists to match and
+  rebuilds Pi-hole's database; Pi-hole refreshes the lists weekly on its own.
+- **Allowing a blocked site:** quick fix in the admin page (Query Log → filter
+  by device → Allow), instant. To keep it, add it to `pihole_allowlist` in
+  `private.yml` (allowed domains reveal which services you use, so not in this
+  public repo) and run `make dns`. Code entries are labelled `[code]` in Pi-hole
+  and removed when deleted from the file; admin-page allows are never removed,
+  only listed by `make dns` as "not in code yet".
+- Per-device Query Log: the router tags each lookup with the device's address
+  (EDNS client subnet) and doesn't cache, so Pi-hole sees every lookup per device.
 - Admin UI: `http://pihole.home.arpa/admin` (password: `pihole_admin_password`
-  in secrets). Queries appear as coming from the router, not per device.
+  in secrets).
 - Image pinned in `group_vars/dns_vms.yml`; bump it deliberately.
 
 ## DHCP reservations
