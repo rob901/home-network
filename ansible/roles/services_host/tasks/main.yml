@@ -1,6 +1,9 @@
-- name: iperf3 package
+- name: Packages
   ansible.builtin.apt:
-    name: iperf3                # CLI speed tests: iperf3 -c services.home.arpa
+    name:
+      - iperf3                  # CLI speed tests: iperf3 -c services.home.arpa
+      - ieee-data               # MAC manufacturer list for the Connections page
+      - python3-qrcode          # "Join Guest" QR code
 
 - name: iperf3 server service
   ansible.builtin.copy:
@@ -63,6 +66,23 @@
   loop: [server.py, index.html]
   register: wifiweb_app
 
+# Guest Wi-Fi name + password for the "Join Guest" QR code. Root-only file; the
+# service reads it through systemd's credential mechanism (LoadCredential).
+- name: Wi-Fi dashboard config directory
+  ansible.builtin.file:
+    path: /etc/wifi-web
+    state: directory
+    mode: "0700"
+
+- name: Guest Wi-Fi details for the QR code
+  ansible.builtin.copy:
+    dest: /etc/wifi-web/guest-wifi.json
+    mode: "0600"
+    content: "{{ {'ssid': wifi_ssids['guest'], 'password': guest_wifi_password} | to_json }}"
+  no_log: true
+  diff: false
+  register: wifiweb_guest
+
 - name: Wi-Fi dashboard service
   ansible.builtin.copy:
     dest: /etc/systemd/system/wifi-web.service
@@ -78,6 +98,7 @@
       Environment=WIFI_WEB_PORT={{ wifiweb_port }}
       Environment=WIFI_SURVEY_DIR=/var/lib/wifi-web
       ExecStart=/usr/bin/python3 /opt/wifi-web/server.py
+      LoadCredential=guest-wifi:/etc/wifi-web/guest-wifi.json
       DynamicUser=yes
       StateDirectory=wifi-web
       Restart=always
@@ -89,6 +110,6 @@
   ansible.builtin.systemd_service:
     name: wifi-web
     enabled: true
-    state: "{{ 'restarted' if (wifiweb_app is changed or wifiweb_unit is changed) else 'started' }}"
+    state: "{{ 'restarted' if (wifiweb_app is changed or wifiweb_unit is changed or wifiweb_guest is changed) else 'started' }}"
     daemon_reload: "{{ wifiweb_unit is changed }}"
   when: not ansible_check_mode

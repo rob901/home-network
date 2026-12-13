@@ -1,0 +1,66 @@
+# Docker on macOS: Colima runs a small Linux VM with the Docker engine; the
+# Homebrew docker/compose CLIs talk to it. Runs as the admin login user, no
+# sudo. Starting at boot is set up once by `make mac-admin` (roles/mac_admin).
+- name: Wi-Fi power
+  ansible.builtin.shell: |
+    set -eu
+    dev=$(networksetup -listallhardwareports | awk '/Hardware Port: Wi-Fi/{getline; print $2}')
+    [ -n "$dev" ] || exit 0
+    want={{ 'on' if mac_wifi_enabled else 'off' }}
+    networksetup -getairportpower "$dev" | grep -qi ": $want$" && exit 0
+    networksetup -setairportpower "$dev" "$want"
+    echo CHANGED
+  register: _wifi
+  changed_when: "'CHANGED' in _wifi.stdout"
+
+- name: Install Colima and the Docker CLI
+  community.general.homebrew:
+    name: [colima, docker, docker-compose]
+    state: present
+
+- name: Docker CLI plugin directory
+  ansible.builtin.file:
+    path: ~/.docker/cli-plugins
+    state: directory
+    mode: "0700"
+
+- name: Make `docker compose` find the Homebrew compose plugin
+  ansible.builtin.file:
+    src: /opt/homebrew/opt/docker-compose/bin/docker-compose
+    dest: ~/.docker/cli-plugins/docker-compose
+    state: link
+  ignore_errors: "{{ ansible_check_mode }}"  # package not installed in a dry run
+
+- name: Check for the Colima VM
+  ansible.builtin.stat:
+    path: ~/.colima/default/colima.yaml
+  register: _colima_cfg
+
+# Created once with these sizes, then stopped: the boot service owns it.
+- name: Create the Colima VM (first run only)
+  ansible.builtin.shell: >-
+    colima start --cpu {{ colima_cpus }} --memory {{ colima_memory_gb }}
+    --disk {{ colima_disk_gb }} --vm-type vz --mount-type virtiofs
+    && colima stop
+  when: not _colima_cfg.stat.exists
+
+- name: Check the boot service is installed
+  ansible.builtin.stat:
+    path: "{{ colima_daemon_plist }}"
+  register: _colima_daemon
+
+- name: Boot service missing
+  ansible.builtin.fail:
+    msg: >-
+      Colima isn't set to start at boot yet. Run once, in a terminal on this
+      laptop: make mac-admin  (asks for your Mac password), then make mac again.
+  when: not _colima_daemon.stat.exists and not ansible_check_mode
+
+- name: Wait for the Docker engine
+  ansible.builtin.command: docker info --format '{{ "{{" }}.ServerVersion{{ "}}" }}'
+  register: _docker_info
+  retries: 30
+  delay: 5
+  until: _docker_info.rc == 0
+  changed_when: false
+  when: not ansible_check_mode

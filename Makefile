@@ -23,7 +23,7 @@ export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -52,6 +52,9 @@ help:
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
 	@echo "  dns-check        dry run for the dns VM (Pi-hole)"
 	@echo "  dns              apply dns VM configuration"
+	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Grafana)"
+	@echo "  mac              apply Mac mini configuration"
+	@echo "  mac-admin        one-time Mac admin setup (power, start Colima at boot); asks for the Mac password"
 	@echo "  ssh-keys-check   dry run: SSH login keys on every device"
 	@echo "  ssh-keys         add/retire SSH login keys (group_vars/all/ssh.yml)"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
@@ -137,6 +140,15 @@ services-check:
 
 services:
 	$(ANSIBLE) playbooks/services.yml --diff
+
+mac-check:
+	$(ANSIBLE) playbooks/mac.yml --check --diff
+
+mac:
+	$(ANSIBLE) playbooks/mac.yml --diff
+
+mac-admin:
+	$(ANSIBLE) playbooks/mac-admin.yml --diff --ask-become-pass
 
 ssh-keys-check:
 	$(ANSIBLE) playbooks/ssh-keys.yml --check --diff $(if $(LIMIT),--limit $(LIMIT))

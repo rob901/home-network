@@ -1,0 +1,14 @@
+# One-time admin setup on the Mac mini (needs the Mac login password):
+# power settings + start Colima at boot.  make mac-admin
+- name: Mac admin setup
+  hosts: mac_hosts
+  gather_facts: false
+  become: true
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - mac_admin

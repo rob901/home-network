@@ -1,0 +1,31 @@
+# macOS hosts. The login user is personal, so it lives in private.yml:
+#   mac_user: <your macOS username>
+# Read straight from that file: the user is needed before the playbook's
+# load-config step runs (it decides how to connect).
+ansible_user: "{{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOMENET_PRIVATE', default='~/.config/home-network/private.yml') | expanduser) | from_yaml).mac_user }}"
+ansible_python_interpreter: /usr/bin/python3
+# Only this user's own keys; never touch root on a Mac.
+ssh_keys_cleanup_users: ["{{ ansible_user }}"]
+
+# Homebrew (Apple Silicon) on PATH for every task
+mac_path: /opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin
+
+# Colima: the small Linux VM that runs Docker. Changing these later needs
+# `colima stop; colima delete` on the Mac (containers' data in bind mounts survives).
+colima_cpus: 2
+colima_memory_gb: 4
+colima_disk_gb: 60
+
+# Boot service that starts Colima as the admin user (roles/mac_admin)
+colima_daemon_label: local.homenet.colima
+colima_daemon_plist: /Library/LaunchDaemons/local.homenet.colima.plist
+# pmset values applied by `make mac-admin`
+mac_power_settings:
+  sleep: 0          # never sleep (display can still sleep)
+  disksleep: 0
+  autorestart: 1    # power back on after a power cut
+  womp: 1           # wake for network access
+
+# Wired only: Wi-Fi off, so the Mac can't also join the admin network (the
+# only path into management) - it did once, via iCloud-synced Wi-Fi passwords.
+mac_wifi_enabled: false

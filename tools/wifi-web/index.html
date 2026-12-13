@@ -52,10 +52,82 @@
          border-radius: 8px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; }
   #status { font-size: 12px; text-align: center; margin-top: 18px; }
   .chartwrap { position: relative; }
+  /* top bar + slide-out menu */
+  .topbar { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
+            margin: calc(-1 * max(12px, env(safe-area-inset-top))) -12px 14px;
+            padding: max(8px, env(safe-area-inset-top)) 8px 8px; background: var(--page); border-bottom: 1px solid var(--grid); }
+  .topbar .title { text-align: center; line-height: 1.2; }
+  .topbar .title b { display: block; font-size: 16px; }
+  .topbar .title span { font-size: 12px; color: var(--ink-2); }
+  .iconbtn { width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0;
+             color: var(--ink); border-radius: 10px; cursor: pointer; padding: 0; }
+  .iconbtn:focus-visible, #drawer a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #scrim { position: fixed; inset: 0; z-index: 9; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none;
+           transition: opacity .2s; }
+  #drawer { position: fixed; z-index: 10; top: 0; bottom: 0; left: 0; width: min(80vw, 300px); background: var(--surface);
+            transform: translateX(-100%); visibility: hidden; transition: transform .2s ease-out, visibility 0s linear .2s;
+            padding: max(12px, env(safe-area-inset-top)) 10px 20px; display: flex; flex-direction: column; gap: 2px; }
+  body.menu #drawer { transform: none; visibility: visible; transition: transform .2s ease-out, visibility 0s; }
+  body.menu #scrim { opacity: 1; pointer-events: auto; }
+  body.menu { overflow: hidden; }
+  #drawer .dtop { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-weight: 700; }
+  #drawer a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border-radius: 10px;
+              color: var(--ink); text-decoration: none; font-size: 16px; }
+  #drawer a svg { flex: none; color: var(--ink-2); }
+  #drawer a[aria-current="page"] { background: var(--grid); font-weight: 700; }
+  #drawer a[aria-current="page"] svg { color: var(--ink); }
+  /* Join Guest */
+  .qr { background: #fff; border-radius: 16px; padding: 14px; width: min(78vw, 300px); margin: 6px auto 0; }
+  .qr svg { display: block; width: 100%; height: auto; }
+  .btn { background: var(--ink); color: var(--page); border: 0; border-radius: 10px; padding: 10px 14px;
+         font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
+  .btn.ghost { background: none; color: var(--ink); border: 1px solid var(--axis); }
+  .pw { font-family: ui-monospace, monospace; font-size: 18px; letter-spacing: .02em; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { #drawer, #scrim { transition: none; } }
+  [data-view] { display: none; }
+  [data-view].on { display: block; }
+  [data-view] > h2:first-child { margin-top: 4px; }
+  .nowline { font-size: 14px; margin-bottom: 12px; }
+  /* Connections list */
+  .nethead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .nethead small { font-size: 12px; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-weight: 400; }
+  a.dev { display: grid; grid-template-columns: 1fr auto 14px; gap: 2px 10px; align-items: center;
+          padding: 10px 0; border-top: 1px solid var(--grid); color: inherit; text-decoration: none; min-height: 44px; }
+  a.dev:first-child { border-top: 0; padding-top: 0; }
+  a.dev .sub { font-size: 12px; color: var(--ink-2); }
+  a.dev .chev { color: var(--ink-2); font-size: 20px; line-height: 1; }
+  .tag { font-size: 11px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 4px; padding: 0 5px; }
+  /* device detail */
+  body.detail .topbar { display: none; }
+  .dhead { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: auto 1fr auto; align-items: center;
+           gap: 8px; margin: calc(-1 * max(12px, env(safe-area-inset-top))) -12px 14px;
+           padding: max(10px, env(safe-area-inset-top)) 12px 8px; background: var(--page); border-bottom: 1px solid var(--grid); }
+  .dhead button { background: none; border: 0; color: var(--ink); font: inherit; font-size: 16px; padding: 8px 8px 8px 0;
+                  min-height: 44px; cursor: pointer; }
+  .dhead .t { text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
+  dl.kv dt { color: var(--ink-2); }
+  dl.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 
+<header class="topbar">
+  <button class="iconbtn" id="menubtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <div class="title"><b>Network Management</b><span id="pagename"></span></div>
+  <a class="iconbtn" href="#guest" aria-label="Join Guest Wi-Fi (show QR code)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h3v-3"/></svg></a>
+</header>
+<div id="scrim"></div>
+<nav id="drawer" aria-label="Pages" aria-hidden="true">
+  <div class="dtop"><button class="iconbtn" id="menuclose" type="button" aria-label="Close menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>Network Management</div>
+  <a href="#home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
+  <a href="#speed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-5"/><path d="M4 18a9 9 0 1 1 16 0"/></svg>Speed Check</a>
+  <a href="#mesh"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="6" r="2"/><path d="M6.5 15.5l4.3-7.8M17.5 15.5l-4.3-7.8M7 17h10"/></svg>Mesh Link</a>
+  <a href="#connections"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Connections</a>
+  <a href="#guest"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h3v-3"/></svg>Join Guest</a>
+</nav>
+
+<div data-view="home">
 <section class="card" id="you">
   <div class="muted">Waiting for data…</div>
 </section>
@@ -68,11 +140,14 @@
   </div>
   <div class="legend" id="legend"></div>
 </section>
+</div>
 
-<h2>Saved spots</h2>
+<div data-view="speed">
+<h2>Speed Check</h2>
 <section class="card">
+  <div class="nowline row" id="nowline"><span class="muted">Waiting for data…</span></div>
   <form id="spotform" class="row">
-    <input id="spotname" placeholder="Where are you? e.g. kitchen" autocomplete="off"
+    <input id="spotname" placeholder="Spot, e.g. kitchen" autocomplete="off"
       style="flex:1;min-width:0;background:var(--page);color:var(--ink);border:1px solid var(--axis);border-radius:10px;padding:10px;font:inherit">
     <button style="background:var(--ink);color:var(--page);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600">Save this spot</button>
   </form>
@@ -88,12 +163,30 @@
   <div class="muted" id="spotmsg" style="font-size:12px;margin-top:6px">Stand still while it runs. Signal is averaged over the last 10 s; the speed test measures your Wi-Fi + mesh to the E5, not the internet.</div>
   <div id="spots" style="margin-top:10px"></div>
 </section>
+</div>
 
+<div data-view="mesh">
 <h2>Mesh links between APs</h2>
 <section class="card" id="links"></section>
+</div>
 
-<h2>All Wi-Fi devices</h2>
-<section class="card" id="clients"></section>
+<div data-view="connections">
+<div id="nets"><section class="card muted">Waiting for data…</section></div>
+</div>
+
+<div data-view="guest">
+<section class="card" style="text-align:center" id="guestcard">
+  <div class="muted">Loading…</div>
+</section>
+</div>
+
+<div data-view="device">
+<header class="dhead">
+  <button id="back" type="button" aria-label="Back to Connections">‹ Connections</button>
+  <span class="t" id="dtitle"></span><span></span>
+</header>
+<div id="detail"></div>
+</div>
 
 <div id="status" class="muted"></div>
 
@@ -120,16 +213,21 @@ function renderYou(d) {
   const el = document.getElementById('you');
   let me = null;
   for (const ap of d.aps) for (const c of ap.clients) if (c.you) me = { ...c, ap: ap.name };
+  const now = document.getElementById('nowline');
   if (!d.you) {
+    now.innerHTML = '<span class="muted">Can\'t identify this device - see Home.</span>';
     el.innerHTML = `<div><b>Can't identify this device.</b></div>
       <div class="muted" style="margin-top:6px">Viewing from ${esc(d.client_ip)}. This phone isn't in the router's DHCP list yet - make sure it got its address automatically.</div>`;
     return;
   }
   if (!me) {
+    now.innerHTML = '<span class="muted">Not connected to any AP right now.</span>';
     el.innerHTML = `<div><b>This phone isn't connected to any AP right now.</b></div>`;
     return;
   }
   const r = rate(me.signal);
+  document.getElementById('nowline').innerHTML = `<span class="apdot" style="background:${apColor(me.ap)}"></span>
+    <span>On <b>${esc(me.ap.toUpperCase())}</b> · ${me.signal} dBm · ${esc(me.band)}</span> ${pill(me.signal)}`;
   el.innerHTML = `
     <div class="row" style="justify-content:space-between">
       <div class="row"><span class="apdot" style="background:${apColor(me.ap)}"></span>
@@ -146,9 +244,10 @@ function renderYou(d) {
     </div>`;
 }
 
-let chartPts = [];
-function renderChart(hist) {
-  const svg = document.getElementById('chart');
+const chartPts = {};
+function renderChart(hist, svgId = 'chart', legendId = 'legend') {
+  const svg = document.getElementById(svgId);
+  if (!svg) return;
   const W = svg.clientWidth || 340, H = 180, L = 34, R = 8, T = 8, B = 22;
   const now = Date.now() / 1000, span = 300;  // last 5 minutes
   const x = t => L + (1 - (now - t) / span) * (W - L - R);
@@ -161,41 +260,43 @@ function renderChart(hist) {
   g += `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--axis)"/>`;
   for (const m of [5, 4, 3, 2, 1, 0]) g += `<text x="${x(now - m * 60)}" y="${H - 6}" text-anchor="middle">${m ? '−' + m + 'm' : 'now'}</text>`;
   const pts = hist.filter(p => now - p[0] <= span);
-  chartPts = pts.map(p => ({ x: x(p[0]), y: y(p[1]), s: p[1], ap: p[2], t: p[0] }));
+  const cp = chartPts[svgId] = pts.map(p => ({ x: x(p[0]), y: y(p[1]), s: p[1], ap: p[2], t: p[0] }));
   // one path per contiguous AP run, so colour follows the AP
   let run = [], paths = '';
   const flush = () => { if (run.length) paths += `<polyline fill="none" stroke="${apColor(run[0].ap)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${run.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ')}"/>`; };
-  for (const p of chartPts) { if (run.length && run[run.length - 1].ap !== p.ap) { flush(); run = [run[run.length - 1]]; run[0] = { ...run[0], ap: p.ap }; } run.push(p); }
+  for (const p of cp) { if (run.length && run[run.length - 1].ap !== p.ap) { flush(); run = [run[run.length - 1]]; run[0] = { ...run[0], ap: p.ap }; } run.push(p); }
   flush();
-  const last = chartPts[chartPts.length - 1];
+  const last = cp[cp.length - 1];
   if (last) paths += `<circle cx="${last.x}" cy="${last.y}" r="5" fill="${apColor(last.ap)}" stroke="var(--surface)" stroke-width="2"/>`;
   if (!pts.length) paths += `<text x="${(W + L) / 2}" y="${H / 2}" text-anchor="middle">No history yet</text>`;
-  svg.innerHTML = g + paths + `<line id="xh" y1="${T}" y2="${H - B}" stroke="var(--ink-2)" stroke-width="1" visibility="hidden"/>`;
+  svg.innerHTML = g + paths + `<line class="xh" y1="${T}" y2="${H - B}" stroke="var(--ink-2)" stroke-width="1" visibility="hidden"/>`;
   const seen = [...new Set(pts.map(p => p[2]))].sort();
-  document.getElementById('legend').innerHTML = seen.length > 0
+  document.getElementById(legendId).innerHTML = seen.length > 0
     ? seen.map(a => `<span><span class="apdot" style="background:${apColor(a)}"></span>${a.toUpperCase()}</span>`).join('') : '';
 }
 
-// crosshair + tooltip (touch and mouse)
-(function () {
-  const svg = document.getElementById('chart'), tip = document.getElementById('tip');
+// crosshair + tooltip (touch and mouse); call once per chart
+function attachTip(svgId, tipId) {
+  const svg = document.getElementById(svgId), tip = document.getElementById(tipId);
   function show(ev) {
-    if (!chartPts.length) return;
+    const pts = chartPts[svgId] || [];
+    if (!pts.length) return;
     const rect = svg.getBoundingClientRect();
     const px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
-    const p = chartPts.reduce((a, b) => Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a);
-    const xh = document.getElementById('xh'); xh.setAttribute('x1', p.x); xh.setAttribute('x2', p.x); xh.setAttribute('visibility', 'visible');
+    const p = pts.reduce((a, b) => Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a);
+    const xh = svg.querySelector('.xh'); xh.setAttribute('x1', p.x); xh.setAttribute('x2', p.x); xh.setAttribute('visibility', 'visible');
     const ago = Math.round(Date.now() / 1000 - p.t);
     tip.innerHTML = `<b>${p.s} dBm</b> · ${rate(p.s).label}<br><span class="muted">${p.ap.toUpperCase()} · ${ago}s ago</span>`;
     tip.style.display = 'block';
     tip.style.left = Math.min(rect.width - tip.offsetWidth, Math.max(0, p.x - tip.offsetWidth / 2)) + 'px';
     tip.style.top = Math.max(0, p.y - 52) + 'px';
   }
-  function hide() { tip.style.display = 'none'; const xh = document.getElementById('xh'); if (xh) xh.setAttribute('visibility', 'hidden'); }
+  function hide() { tip.style.display = 'none'; const xh = svg.querySelector('.xh'); if (xh) xh.setAttribute('visibility', 'hidden'); }
   svg.addEventListener('mousemove', show); svg.addEventListener('touchstart', show, { passive: true });
   svg.addEventListener('touchmove', show, { passive: true });
   svg.addEventListener('mouseleave', hide); svg.addEventListener('touchend', () => setTimeout(hide, 1500));
-})();
+}
+attachTip('chart', 'tip');
 
 function renderLinks(links) {
   // one row per AP pair, using the weaker direction
@@ -215,22 +316,109 @@ function renderLinks(links) {
   }).join('') : '<div class="muted">No mesh links reported.</div>';
 }
 
-function renderClients(aps) {
-  const rows = [];
-  for (const ap of aps) {
-    if (!ap.ok) { rows.push(`<div class="client"><div><b>${ap.name.toUpperCase()}</b> <span class="muted">unreachable</span></div><div></div></div>`); continue; }
-    for (const c of ap.clients) {
-      const r = rate(c.signal);
-      rows.push(`<div class="client">
-        <div class="row"><span class="apdot" style="background:${apColor(ap.name)}"></span>
-          <span><b>${esc(c.name || c.ip || c.mac)}</b> ${c.you ? '<span class="you-tag">YOU</span>' : ''}<br>
-          <span class="muted" style="font-size:12px">${ap.name.toUpperCase()} · ${esc(c.ssid)} · ${esc(c.band)}</span></span></div>
-        <div class="val">${c.signal} dBm<br>${pill(c.signal)}</div>
-        <div class="bar"><i style="width:${pct(c.signal)}%;background:var(--${r.cls})"></i></div>
-      </div>`);
-    }
+// ---- Connections: every device on every network ----
+const AP_LABEL = a => String(a || '').toUpperCase();
+const ago = sec => sec == null ? '' : sec < 90 ? `${Math.round(sec)} s ago` : sec < 5400 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`;
+const dur = sec => { if (sec == null) return '–'; const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+  return h >= 48 ? `${Math.floor(h / 24)} days` : h ? `${h} h ${m} min` : `${m} min`; };
+const bytes = b => b == null ? '–' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(0) + ' MB' : (b / 1e3).toFixed(0) + ' kB';
+const BAND = b => b === '5GHz' ? '5 GHz' : b === '2.4GHz' ? '2.4 GHz' : (b || '');
+function connText(d) {
+  const c = d.conn;
+  if (c.type === 'wifi') return `Wi-Fi · ${AP_LABEL(c.ap)} · ${BAND(c.band)}`;
+  if (c.type === 'ap') return c.via_mesh ? 'Access point · mesh' : 'Access point · wired uplink';
+  if (c.type === 'vm') return 'Virtual machine on the E5';
+  return c.ap ? `Wired · ${AP_LABEL(c.ap)} port ${c.port}` : 'Wired';
+}
+function devDot(d) { return `<span class="apdot" style="background:${d.conn.ap ? apColor(d.conn.ap) : 'var(--axis)'}"></span>`; }
+
+function renderConnections(nets) {
+  const el = document.getElementById('nets');
+  if (!nets) { el.innerHTML = '<section class="card muted">Waiting for the router…</section>'; return; }
+  el.innerHTML = nets.map(g => {
+    const meta = [g.cidr, g.vlan ? 'VLAN ' + g.vlan : '', ...(g.ssids || [])].filter(Boolean).join(' · ');
+    const rows = g.devices.map(d => {
+      const right = d.conn.type === 'wifi' ? `<div class="val">${d.conn.signal} dBm<br>${pill(d.conn.signal)}</div>`
+        : `<div class="val muted" style="font-size:13px">${d.status === 'online' ? 'Online' : 'Idle'}</div>`;
+      return `<a class="dev" href="#device/${encodeURIComponent(d.mac)}">
+        <div class="row" style="min-width:0">${devDot(d)}<span style="min-width:0">
+          <b>${esc(d.name)}</b> ${d.you ? '<span class="you-tag">YOU</span>' : ''} ${d.status === 'idle' ? '<span class="tag">IDLE</span>' : ''}<br>
+          <span class="sub">${esc(d.ip || 'no address yet')} · ${esc(connText(d))}</span></span></div>
+        ${right}<span class="chev" aria-hidden="true">›</span></a>`;
+    }).join('');
+    return `<h2 class="nethead"><span>${esc(g.label)} <small>(${g.devices.length})</small></span><small>${esc(meta)}</small></h2>
+      <section class="card">${rows || '<div class="muted">No devices connected.</div>'}</section>`;
+  }).join('');
+}
+
+function wifiGen(info) {
+  if (!info) return '';
+  const gen = /EHT/.test(info) ? 'Wi-Fi 7' : /HE-/.test(info) ? 'Wi-Fi 6' : /VHT/.test(info) ? 'Wi-Fi 5' : /MCS/.test(info) ? 'Wi-Fi 4' : '';
+  const width = (info.match(/(\d+)MHz/) || [])[1], nss = (info.match(/NSS (\d+)/) || [])[1];
+  return [gen, width ? width + ' MHz' : '', nss ? nss + (nss === '1' ? ' stream' : ' streams') : ''].filter(Boolean).join(' · ');
+}
+const kv = rows => `<dl class="kv">${rows.filter(r => r && r[1] !== undefined && r[1] !== '').map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+
+function renderDetail(d, hist, nets) {
+  const el = document.getElementById('detail');
+  if (!d) {
+    document.getElementById('dtitle').textContent = 'Device';
+    el.innerHTML = '<section class="card"><b>This device isn\'t connected right now.</b><div class="muted" style="margin-top:6px">It may have left the network or gone to sleep.</div></section>';
+    return;
   }
-  document.getElementById('clients').innerHTML = rows.join('') || '<div class="muted">No clients.</div>';
+  document.getElementById('dtitle').textContent = d.name;
+  const c = d.conn, net = nets.find(g => g.name === d.network);
+  let html = `<section class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="row" style="min-width:0">${devDot(d)}<b style="font-size:18px">${esc(d.name)}</b> ${d.you ? '<span class="you-tag">YOU</span>' : ''}</div>
+      <span class="tag" style="font-size:12px">${d.status === 'online' ? 'ONLINE' : 'IDLE'}</span>
+    </div>
+    <div class="muted" style="margin-top:4px;font-size:13px">${esc(connText(d))}${net ? ' · ' + esc(net.label) + ' network' : ''}</div>
+  </section>`;
+  if (c.type === 'wifi') {
+    const r = rate(c.signal), retry = c.tx_packets ? (100 * (c.tx_retries || 0) / c.tx_packets) : null;
+    html += `<h2>Wi-Fi connection</h2><section class="card">
+      <div class="row" style="justify-content:space-between"><div class="hero"><span class="num" style="font-size:44px">${c.signal}</span><span class="unit">dBm</span></div>${pill(c.signal)}</div>
+      <div class="meter" aria-hidden="true"><i style="width:${pct(c.signal)}%;background:var(--${r.cls})"></i></div>
+      <div class="ticks"><span>−90 poor</span><span>−72</span><span>−60</span><span>−30 strong</span></div>
+      <div style="margin-top:14px">${kv([
+        ['Access point', `${AP_LABEL(c.ap)}${c.via_mesh ? ' (reaches the router over the mesh)' : ''}`],
+        ['Network (SSID)', esc(c.ssid)],
+        ['Band · channel', `${BAND(c.band)} · ${c.channel}`],
+        ['Link rate ↓ (to device)', `${mbps(c.tx)} Mbit/s`],
+        ['Link rate ↑ (from device)', `${mbps(c.rx)} Mbit/s`],
+        ['Wi-Fi standard', esc(wifiGen(c.tx_info) || wifiGen(c.rx_info) || '–')],
+        ['Connected for', dur(c.connected_s)],
+        ['Data to device', bytes(c.tx_bytes)],
+        ['Data from device', bytes(c.rx_bytes)],
+        ['Resent packets', retry == null ? '–' : `${retry.toFixed(1)} %`],
+        ['Last activity', ago((c.inactive_ms || 0) / 1000)],
+      ])}</div></section>
+      <h2>Signal over time</h2><section class="card"><div class="chartwrap">
+        <svg id="dchart" width="100%" height="180" role="img" aria-label="This device's signal strength over time, coloured by access point"></svg>
+        <div class="tip" id="dtip"></div></div><div class="legend" id="dlegend"></div></section>`;
+  } else {
+    html += `<h2>Connection</h2><section class="card">${kv([
+      ['Type', esc(connText(d))],
+      c.ap && c.type === 'wired' ? ['Access point port', `${AP_LABEL(c.ap)} ${esc(c.port)}${c.via_mesh ? ' (AP reaches the router over the mesh)' : ''}`] : null,
+      c.port_seen_s > 300 ? ['Port last confirmed', ago(c.port_seen_s)] : null,
+      c.type === 'wired' && !c.ap ? ['Where', 'Not on an AP port: plugged into the E5 or another switch'] : null,
+      ['Last activity', ago(d.idle_s) || '–'],
+    ])}</section>`;
+  }
+  const lease = d.lease_expires ? (d.lease_expires * 1000 > Date.now() ? `expires in ${dur(d.lease_expires - Date.now() / 1000)}` : 'expired') : '';
+  html += `<h2>Address</h2><section class="card">${kv([
+    ['IP address', esc(d.ip || 'none yet')],
+    ['Address type', d.reserved ? 'Fixed (DHCP reservation)' : d.lease_expires ? 'Automatic (DHCP), ' + lease : d.ip ? 'Static (set on the device)' : '–'],
+    ['MAC address', `<span style="font-family:ui-monospace,monospace">${esc(d.mac)}</span>`],
+    ['MAC type', d.randomised ? 'Private (randomised by the device)' : 'Hardware address'],
+    ['Manufacturer', esc(d.vendor || (d.randomised ? 'Hidden by private address' : 'Unknown'))],
+    ['Name sent by device', esc(d.hostname || 'none')],
+    ['Name shown from', esc(d.name_source)],
+    net ? ['Network', `${esc(net.label)} · ${esc(net.cidr)}${net.vlan ? ' · VLAN ' + net.vlan : ''}`] : null,
+  ])}</section>`;
+  el.innerHTML = html;
+  if (c.type === 'wifi') { renderChart(hist || [], 'dchart', 'dlegend'); attachTip('dchart', 'dtip'); }
 }
 
 function renderSpots(spots) {
@@ -347,17 +535,87 @@ document.getElementById('spotform').addEventListener('submit', async ev => {
   finally { busy = false; btn.disabled = false; btn.style.opacity = 1; }
 });
 
+// ---- pages (#home, #speed, #mesh, #devices) ----
+const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', connections: 'Connections', guest: 'Join Guest', device: 'Device' };
+let lastData = null, detailMac = null, cameFromList = false;
+function showPage() {
+  let page = location.hash.slice(1);
+  detailMac = null;
+  if (page === 'devices') page = 'connections';  // old bookmark
+  if (page.startsWith('device/')) { detailMac = decodeURIComponent(page.slice(7)).toLowerCase(); page = 'device'; }
+  if (!(page in PAGES)) page = 'home';
+  document.body.classList.toggle('detail', page === 'device');
+  for (const v of document.querySelectorAll('[data-view]')) v.classList.toggle('on', v.dataset.view === page);
+  document.getElementById('pagename').textContent = page === 'home' ? 'Home' : PAGES[page];
+  for (const a of document.querySelectorAll('#drawer a')) {
+    if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  document.title = PAGES[page];
+  if (page === 'home' && lastData) renderChart(lastData.history);  // was hidden: redraw at real width
+  if (page === 'guest') loadGuest();
+  if (page === 'device') { document.getElementById('detail').innerHTML = ''; document.getElementById('dtitle').textContent = ''; tick(); }
+}
+// ---- Join Guest: QR code another phone scans to join the guest Wi-Fi ----
+async function loadGuest() {
+  const el = document.getElementById('guestcard');
+  el.innerHTML = '<div class="muted">Loading…</div>';
+  try {
+    const g = await (await fetch('/api/guest', { cache: 'no-store' })).json();
+    if (!g.ok) { el.innerHTML = `<b>Can't show the guest QR code.</b><div class="muted" style="margin-top:6px">${esc(g.error)}</div>`; return; }
+    el.innerHTML = `
+      <div style="font-size:13px;color:var(--ink-2)">Guest Wi-Fi · internet only</div>
+      <div style="font-size:22px;font-weight:700;margin-top:2px">${esc(g.ssid)}</div>
+      <div class="qr" role="img" aria-label="QR code to join the ${esc(g.ssid)} Wi-Fi network">${g.svg}</div>
+      <div style="margin-top:12px;font-size:14px">On the other phone, open the <b>Camera</b> and point it at the code, then tap <b>Join</b>.</div>
+      <div id="pwbox" style="margin-top:14px"><button class="btn ghost" id="showpw" type="button">Show password</button></div>
+      <div class="muted" style="font-size:12px;margin-top:12px">Guests get internet only: they can't see your devices or each other.</div>`;
+    document.getElementById('showpw').addEventListener('click', () => {
+      document.getElementById('pwbox').innerHTML = `<div class="muted" style="font-size:12px">Password</div><div class="pw">${esc(g.password)}</div>`;
+    });
+  } catch (e) { el.innerHTML = '<b>Lost connection to the dashboard server…</b>'; }
+}
+
+// slide-out menu
+const drawer = document.getElementById('drawer'), menuBtn = document.getElementById('menubtn');
+function setMenu(open) {
+  document.body.classList.toggle('menu', open);
+  menuBtn.setAttribute('aria-expanded', open);
+  drawer.setAttribute('aria-hidden', !open);
+  if (open) (drawer.querySelector('[aria-current="page"]') || drawer.querySelector('a')).focus();
+  else if (drawer.contains(document.activeElement)) menuBtn.focus();
+}
+menuBtn.addEventListener('click', () => setMenu(true));
+document.getElementById('menuclose').addEventListener('click', () => setMenu(false));
+document.getElementById('scrim').addEventListener('click', () => setMenu(false));
+drawer.addEventListener('click', ev => { if (ev.target.closest('a')) setMenu(false); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.body.classList.contains('menu')) setMenu(false); });
+
+window.addEventListener('hashchange', ev => {
+  cameFromList = (ev.oldURL || '').endsWith('#connections') && location.hash.startsWith('#device/');
+  showPage(); window.scrollTo(0, 0);
+});
+document.getElementById('back').addEventListener('click', () => {
+  if (cameFromList) history.back(); else location.hash = '#connections';
+});
+
 async function tick() {
   try {
-    const d = await (await fetch('/api', { cache: 'no-store' })).json();
-    renderYou(d); renderChart(d.history); renderLinks(d.links); renderClients(d.aps); renderSpots(d.spots || []);
+    const mac = detailMac;
+    const d = await (await fetch('/api' + (mac ? '?mac=' + encodeURIComponent(mac) : ''), { cache: 'no-store' })).json();
+    lastData = d;
+    renderYou(d); renderChart(d.history); renderLinks(d.links); renderSpots(d.spots || []);
+    renderConnections(d.networks);
+    if (mac && mac === detailMac) {
+      const dev = (d.networks || []).flatMap(g => g.devices).find(x => x.mac === mac);
+      renderDetail(dev, d.detail_history, d.networks || []);
+    }
     const age = Math.round(Date.now() / 1000 - d.updated);
     document.getElementById('status').textContent = `Updated ${age}s ago · refreshes every 2s`;
   } catch (e) {
     document.getElementById('status').textContent = 'Lost connection to the dashboard server…';
   }
 }
-tick(); setInterval(tick, 2000);
+showPage(); tick(); setInterval(tick, 2000);
 </script>
 </body>
 </html>

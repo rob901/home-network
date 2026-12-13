@@ -166,6 +166,11 @@ make services-check       # dry run
 make services             # Docker, speed test, Wi-Fi dashboard
 make dns-check / make dns # Pi-hole VM
 
+# Mac mini (servers network): Docker via Colima
+make mac-check / make mac # packages, Colima VM, Wi-Fi off (no password needed)
+make mac-admin            # one-time: power settings + start Colima at boot (asks for the Mac password)
+make ssh-keys-check / make ssh-keys   # SSH login keys on every device (see "SSH keys")
+
 make secrets-edit         # view/change secrets
 make scan                 # secret scan
 ```
@@ -231,10 +236,17 @@ better (thresholds in `group_vars/aps.yml`, tuned from walk-tests). Extra
 packages like usteer are installed offline: Ansible copies the feed's signed
 index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 
-**Wi-Fi + speed dashboard** — always on at `http://services.home.arpa:8080`,
-reachable from internal, lab and admin. It shows your phone's signal, AP and
-history, mesh links and every client; "Save this spot" can include a speed test
-(phone ↔ E5: Wi-Fi + mesh + router, not the internet). Each AP and the router
+**Network Management dashboard** (tools/wifi-web) — always on at
+`http://services.home.arpa:8080`, reachable from internal, lab and admin. Pages
+(☰ menu): **Home** (your phone's AP, signal and history), **Speed Check**
+(save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh +
+router, not the internet), **Mesh Link**, **Connections** (every device on
+every network: Wi-Fi via AP, wired via AP port, E5 VMs; tap one for details -
+signal history, link rates, address type, manufacturer from Debian's
+`ieee-data`) and **Join Guest** (QR code + password for the guest Wi-Fi; the
+details reach the VM as a root-only file from the secrets, never the repo).
+The APs send Wi-Fi clients and which wired port each MAC is on; the router
+sends DHCP leases, its neighbour table, networks and fixed names. Each AP and the router
 run a small push service (`openwrt_wifipush` role) that POSTs readings to the
 VM every 2 s — management may reach servers, so nothing is opened into
 management and the VM holds no keys. Pushes are accepted only from the APs' and
@@ -304,6 +316,22 @@ Docker, unattended upgrades, and the guest agent. It has no management NIC.
   event log, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
   Docker container logs capped at 3 x 10 MB each.
 
+## Mac mini (servers network)
+
+`mac-mini.home.arpa` (DHCP reservation) runs Docker for extra services:
+Colima (a small Linux VM, 2 CPU / 4 GB / 60 GB) plus the Homebrew docker and
+compose CLIs. Published ports are reachable from the network
+(`mac-mini.home.arpa:<port>`).
+
+- Managed over SSH as the Mac's admin user; the username is personal, so it is
+  `mac_user` in `private.yml`, not in the repo.
+- Colima starts **at boot** from a LaunchDaemon running as that user, so it
+  works with no one logged in (the screen is used by a separate account).
+  Installing it and the power settings (never sleep, restart after a power cut,
+  wake for network) needs admin rights once: `make mac-admin`.
+- Wi-Fi is kept **off** (`mac_wifi_enabled: false`): wired only, so the Mac
+  can't also join the admin network (the only path into management).
+
 ## DNS filtering (Pi-hole)
 
 `dns` (VM 111, `10.10.10.53`) runs Pi-hole in Docker (`make dns`). Its own VM
@@ -368,6 +396,8 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Modem monitoring: exporter + Prometheus (30 days)
 - [x] Internet speed tests + constant pings (Prometheus)
 - [x] WAN traffic counters from the router (Prometheus)
+- [x] Mac mini: Docker via Colima, starts at boot (Ansible)
+- [x] Dashboard: menu, Connections (all devices by network + details), Join Guest QR
 - [ ] Grafana (Mac mini), WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

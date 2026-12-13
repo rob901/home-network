@@ -1,0 +1,35 @@
+# One-time admin setup (sudo): keep the Mac awake, restart after a power cut,
+# and start Colima at boot as the admin user - no one needs to be logged in at
+# the screen. Run with `make mac-admin` (asks for the Mac password).
+- name: Never sleep, restart after power loss, wake for network access
+  ansible.builtin.shell: |
+    set -eu
+    want='{% for k, v in mac_power_settings.items() %}{{ k }} {{ v }} {% endfor %}'
+    pmset -g custom | awk -v want="$want" '
+      BEGIN { n = split(want, w, " "); for (i = 1; i < n; i += 2) need[w[i]] = w[i+1] }
+      ($1 in need) && ($2 != need[$1]) { bad = 1 }
+      END { exit bad ? 0 : 1 }' || exit 0
+    pmset -a $want
+    echo CHANGED
+  register: _pmset
+  changed_when: "'CHANGED' in _pmset.stdout"
+
+- name: Check the boot service is loaded
+  ansible.builtin.command: launchctl print system/{{ colima_daemon_label }}
+  register: _colima_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Colima boot service
+  ansible.builtin.template:
+    src: colima.plist.j2
+    dest: "{{ colima_daemon_plist }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Restart Colima boot service
+
+- name: Load the boot service
+  ansible.builtin.command: launchctl bootstrap system {{ colima_daemon_plist }}
+  when: _colima_loaded.rc != 0

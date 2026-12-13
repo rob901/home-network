@@ -1,6 +1,7 @@
 #!/bin/sh
 # {{ ansible_managed }}
-# Posts this device's readings to the Wi-Fi dashboard every {{ wifipush_interval }}s.
+# Posts this device's readings (Wi-Fi clients + wired ports, or DHCP leases,
+# neighbours and networks from the router) to the Wi-Fi dashboard every {{ wifipush_interval }}s.
 # Read-only: it only collects and sends. Failures are ignored (dashboard down).
 URL='{{ wifipush_url }}/{{ inventory_hostname }}'
 OUT=/tmp/homenet-wifipush.txt
@@ -15,12 +16,39 @@ collect() {
 		echo "IFACE $i $ch $ssid"
 		iw dev "$i" station dump
 	done
+	# Wired devices: which bridge port each MAC was last seen on
+	echo "UPLINK {{ ap_uplink_port | default('') }}"
+	for p in /sys/class/net/br-lan/brif/*; do echo "PORT $(printf %d "$(cat "$p/port_no")") ${p##*/}"; done
+	brctl showmacs br-lan | awk '$3 == "no" {print "FDB", $1, $2, $4}'
 {% else %}
-	cat /tmp/dhcp.leases
+	# Same format the dashboard's SSH mode reads (tools/wifi-web/server.py ROUTER_CMD)
+	echo "@LEASES"; cat /tmp/dhcp.leases
+	echo "@NEIGH"; ip -4 -s neigh show
+	echo "@STATIC"; cat "$STATIC" 2>/dev/null
 {% endif %}
 }
+{% if wifipush_kind != 'ap' %}
 
+# Networks and fixed names change rarely: refresh every ~5 minutes.
+STATIC=/tmp/homenet-wifipush.static
+static() {
+	for n in $(ubus list 'network.interface.*' | cut -d. -f3); do
+		s=$(ifstatus "$n")
+		d=$(echo "$s" | jsonfilter -e '@.l3_device')
+		a=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].address')
+		m=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].mask')
+		[ -n "$a" ] && echo "NET $n $d $a/$m"
+	done
+	uci -q show dhcp | grep -E '@(host|domain)\[[0-9]+\]\.(name|ip|mac)='
+}
+{% endif %}
+
+n=0
 while true; do
+{% if wifipush_kind != 'ap' %}
+	[ $((n % 150)) -eq 0 ] && static > "$STATIC.new" 2>/dev/null && mv "$STATIC.new" "$STATIC"
+	n=$((n + 1))
+{% endif %}
 	collect > "$OUT.new" 2>/dev/null && mv "$OUT.new" "$OUT"
 	uclient-fetch -q -T 3 -O /dev/null --post-file="$OUT" "$URL" >/dev/null 2>&1
 	sleep {{ wifipush_interval }}

@@ -1,0 +1,7 @@
+# Only when the service was already loaded; a first install is started by the
+# "Load the boot service" task instead.
+- name: Restart Colima boot service
+  ansible.builtin.shell: >-
+    launchctl bootout system/{{ colima_daemon_label }} 2>/dev/null; sleep 5;
+    launchctl bootstrap system {{ colima_daemon_plist }}
+  when: _colima_loaded.rc == 0

@@ -1,0 +1,17 @@
+# Configure the Mac mini (Docker via Colima; services added as roles).
+#   make mac-check   # dry run with diff
+#   make mac         # apply
+- name: Configure Mac hosts
+  hosts: mac_hosts
+  gather_facts: false
+  environment:
+    PATH: "{{ mac_path }}"
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - mac_docker
