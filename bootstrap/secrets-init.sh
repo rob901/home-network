@@ -67,6 +67,7 @@ guest_wifi_password:0
 lab_wifi_password:w4
 mesh_key:32
 pihole_admin_password:24
+modem_password:0
 "
 
 if [ ! -f "$SECRETS" ]; then

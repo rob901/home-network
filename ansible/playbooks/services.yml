@@ -3,6 +3,13 @@
 #   make services         # apply
 - name: Configure services VM
   hosts: service_vms
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
   roles:
     - debian_docker
     - services_host
+    - monitoring

@@ -28,3 +28,42 @@
     enabled: true
     state: started
   loop: [qemu-guest-agent, docker, unattended-upgrades]
+
+# ---- log limits: nothing older than 30 days, and capped in size ----
+- name: journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: System log kept 30 days at most
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/retention.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      MaxRetentionSec=30day
+      SystemMaxUse=1G
+  register: journald_conf
+
+- name: journald picks up the limits
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted
+  when: journald_conf is changed and not ansible_check_mode
+
+# Applies to containers created from now on (each is recreated on its next
+# image update); Docker restarts its containers once when this changes.
+- name: Docker container logs capped (3 x 10 MB per container)
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}
+  register: docker_daemon
+
+- name: Docker picks up the log limits
+  ansible.builtin.systemd_service:
+    name: docker
+    state: restarted
+  when: docker_daemon is changed and not ansible_check_mode

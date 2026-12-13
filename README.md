@@ -255,6 +255,22 @@ Docker, unattended upgrades, and the guest agent. It has no management NIC.
 | OpenSpeedTest | `http://services.home.arpa` |
 | Pi-hole (dns VM) | `http://pihole.home.arpa/admin` |
 | iperf3 | `iperf3 -c services.home.arpa` |
+| Prometheus | `http://services.home.arpa:9090` (Grafana data source) |
+
+### Monitoring
+
+- **Modem exporter** (`tools/modem-exporter`, systemd): reads the cable modem's
+  status page (`192.168.100.1`, Netgear CM1200) every 5 minutes - downstream
+  power/SNR/errors per channel, the DOCSIS 3.1 (OFDM) channel, upstream power,
+  and new event-log entries (`/var/lib/modem-exporter/events.jsonl`, MAC
+  addresses stripped). Metrics on `127.0.0.1:9105` for Prometheus. Password:
+  `modem_password` in secrets, handed to the service as a systemd credential.
+- **Prometheus** (Docker, pinned): scrapes every 60 s. Useful queries:
+  `min(modem_ds_power_dbmv)`, `rate(modem_ds_uncorrectable_total[15m])`,
+  share of OFDM codewords uncorrectable.
+- **Retention: 30 days everywhere** - Prometheus (8 GB backstop), the modem
+  event log, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
+  Docker container logs capped at 3 x 10 MB each.
 
 ## DNS filtering (Pi-hole)
 
@@ -317,6 +333,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Services VM (Debian + Docker), DHCP reservations
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
-- [ ] WireGuard remote access, SQM, monitoring (Prometheus + Grafana)
+- [x] Modem monitoring: exporter + Prometheus (30 days)
+- [ ] Grafana (Mac mini), internet speed/latency recording, WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

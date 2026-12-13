@@ -1,0 +1,99 @@
+# Monitoring on the services VM:
+#   modem-exporter (tools/modem-exporter) - reads the cable modem every 5 min
+#   Prometheus - stores everything for 30 days; Grafana (Mac mini) reads it
+# Everything is kept at most {{ monitoring_keep_days }} days.
+
+# ---- modem exporter (systemd, no Docker: stdlib Python) ----
+- name: Modem exporter directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/modem-exporter, mode: "0755" }
+    - { path: /etc/modem-exporter, mode: "0700" }
+
+- name: Modem exporter app
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/modem-exporter/exporter.py"
+    dest: /opt/modem-exporter/exporter.py
+    mode: "0644"
+  register: modem_app
+
+# Root-only file; systemd hands it to the (unprivileged) service as a credential.
+- name: Modem password
+  ansible.builtin.copy:
+    dest: /etc/modem-exporter/password
+    content: "{{ modem_password }}"
+    mode: "0600"
+  no_log: true
+  register: modem_pw
+
+- name: Modem exporter service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/modem-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Cable modem exporter (Prometheus metrics on 127.0.0.1:{{ modem_exporter_port }})
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Environment=MODEM_URL={{ modem_url }}
+      Environment=MODEM_USER={{ modem_user }}
+      Environment=MODEM_PASSWORD_FILE=%d/password
+      Environment=POLL={{ modem_poll_seconds }}
+      Environment=PORT={{ modem_exporter_port }}
+      Environment=EVENTS_FILE=/var/lib/modem-exporter/events.jsonl
+      Environment=KEEP_DAYS={{ monitoring_keep_days }}
+      LoadCredential=password:/etc/modem-exporter/password
+      ExecStart=/usr/bin/python3 /opt/modem-exporter/exporter.py
+      DynamicUser=yes
+      StateDirectory=modem-exporter
+      Restart=always
+      RestartSec=30
+      [Install]
+      WantedBy=multi-user.target
+  register: modem_unit
+
+- name: Modem exporter running
+  ansible.builtin.systemd_service:
+    name: modem-exporter
+    enabled: true
+    state: "{{ 'restarted' if (modem_app is changed or modem_pw is changed or modem_unit is changed) else 'started' }}"
+    daemon_reload: "{{ modem_unit is changed }}"
+  when: not ansible_check_mode
+
+# ---- Prometheus (Docker) ----
+- name: Prometheus directory
+  ansible.builtin.file:
+    path: /opt/prometheus
+    state: directory
+    mode: "0755"
+
+- name: Prometheus config
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /opt/prometheus/prometheus.yml
+    mode: "0644"
+  register: prom_config
+
+- name: Prometheus compose file
+  ansible.builtin.template:
+    src: prometheus-compose.yml.j2
+    dest: /opt/prometheus/compose.yml
+    mode: "0644"
+
+- name: Prometheus running
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+  args:
+    chdir: /opt/prometheus
+  register: up
+  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+  when: not ansible_check_mode
+
+- name: Prometheus reloads changed config
+  ansible.builtin.command: docker compose kill -s HUP prometheus
+  args:
+    chdir: /opt/prometheus
+  when: prom_config is changed and not ansible_check_mode and up is not changed

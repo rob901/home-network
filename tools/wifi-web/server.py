@@ -39,6 +39,7 @@ PUSH_MAX_AGE = 10  # seconds before a silent AP is shown as down
 INTERVAL = 2.0
 HISTORY = 300  # samples per client (~10 min)
 SPOT_WINDOW = 10  # seconds of readings averaged into a saved spot
+KEEP_DAYS = int(os.environ.get("WIFI_KEEP_DAYS", "30"))  # daily sample files kept
 DATA = Path(os.environ["WIFI_SURVEY_DIR"]) if os.environ.get("WIFI_SURVEY_DIR") \
     else Path.home() / ".local/share/home-network/wifi-survey"
 SPOT_FIELDS = ["time", "spot", "ap", "signal_avg", "signal_min", "signal_max",
@@ -91,6 +92,14 @@ def append_csv(path, fields, rows):
         if new:
             w.writeheader()
         w.writerows(rows)
+
+
+def prune_samples():
+    """Delete samples-<date>.csv older than KEEP_DAYS (saved spots are kept)."""
+    cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - KEEP_DAYS * 86400))
+    for f in DATA.glob("samples-*.csv"):
+        if f.stem.removeprefix("samples-") < cutoff:
+            f.unlink(missing_ok=True)
 
 
 def load_spots():
@@ -185,9 +194,12 @@ def poll_ap(name, host, out):
 
 
 def poller():
-    last_leases = 0
+    last_leases, last_prune = 0, 0
     while True:
         t0 = time.time()
+        if t0 - last_prune > 3600:
+            prune_samples()
+            last_prune = t0
         aps = {}
         threads = [threading.Thread(target=poll_ap, args=(n, h, aps)) for n, h in APS]
         for t in threads:

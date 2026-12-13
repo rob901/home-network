@@ -15,6 +15,8 @@ services:
       # protection would otherwise flag every blocked answer.
       FTLCONF_dns_blocking_mode: "NX"
       # Local names (*.home.arpa) and reverse lookups come from the router.
+      # Query history kept 30 days (default 91).
+      FTLCONF_database_maxDBdays: "30"
       FTLCONF_dns_revServers: "true,10.10.0.0/16,10.10.10.1,{{ domain }}"
     volumes:
       - ./etc-pihole:/etc/pihole
