@@ -228,6 +228,12 @@ router's addresses. Recordings: `/var/lib/wifi-web` on the VM.
 The laptop copy (`make wifi-web`) needs the laptop to answer the admin network
 over its management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
 
+Wired ports can be turned off per AP for places where anyone could plug in:
+`ap_ports_disabled` in `hosts.yml`, and a port's network changed with
+`ap_port_overrides`. AP3 (garage): only `lan3` is on, as management for
+recovery; the other four are off. Disabled ports belong to no network and stay
+down.
+
 Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan1`
 (`192.168.109.10`, no router), uncomment it in `ansible/inventory/hosts.yml`,
 `make aps LIMIT=apN`. It needs the cable only for this first run. Allow a minute

@@ -1,7 +1,10 @@
 # {{ ansible_managed }}
 # Source: ansible/inventory/group_vars/aps.yml + all/network.yml (+ private networks)
 {% set uplink = ap_uplink_port | default('') %}
-{% set access = ap_port_network | dict2items | rejectattr('key', 'equalto', uplink) | list %}
+{% set access = ap_port_network | combine(ap_port_overrides | default({})) | dict2items | rejectattr('key', 'equalto', uplink)
+     | rejectattr('key', 'in', ap_ports_disabled | default([])) | list %}
+{# Disabled ports (ap_ports_disabled) belong to no network, so they are never
+   brought up: plugging in does nothing. #}
 {% set vlan_networks = all_networks | selectattr('vlan', 'defined') | list %}
 {% set mesh = mesh_enabled | default(false) %}
 
@@ -14,6 +17,9 @@ config globals 'globals'
 	option dhcp_default_duid '{{ ap_dhcp_duid }}'
 	option ula_prefix '{{ ap_ula_prefix }}'
 
+{% if ap_ports_disabled | default([]) %}
+# Wired ports disabled on this AP (link stays down): {{ ap_ports_disabled | join(', ') }}
+{% endif %}
 # One VLAN-aware bridge over every port. Wi-Fi joins it via the interfaces below.
 # Wired uplink (anchor only): a trunk - management untagged, every VLAN tagged.
 # Mesh: one bat0.<vlan> port per VLAN, untagged in its VLAN (see bat_* below).

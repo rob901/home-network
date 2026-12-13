@@ -13,6 +13,11 @@ ap_port_network:
   lan4: servers
   wan: servers     # on mesh nodes, wan is just another servers port
 
+# Per AP (hosts.yml): `ap_port_overrides: {lan3: lan}` changes a port's network;
+# Per AP (hosts.yml): `ap_ports_disabled: [lan1, ...]` turns wired ports off -
+# for APs in places where anyone could plug in. Recovery without lan1: OpenWrt
+# failsafe (hold reset while it boots) or re-enable over the mesh with Ansible.
+
 wifi_country: US
 wifi_channel_5g: 149       # fixed: the mesh backhaul needs one shared 5 GHz channel (non-DFS)
 wifi_htmode_5g: HE80
