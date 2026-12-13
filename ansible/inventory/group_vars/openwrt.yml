@@ -1,0 +1,2 @@
+# Dropbear (OpenWrt's SSH server) reads root's keys from here.
+ssh_keys_path: /etc/dropbear/authorized_keys

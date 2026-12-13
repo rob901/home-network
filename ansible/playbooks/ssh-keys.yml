@@ -1,0 +1,15 @@
+# Manage SSH login keys on every device (router, APs, Proxmox, VMs).
+#   make ssh-keys-check   # dry run with diff
+#   make ssh-keys         # apply
+# Which keys: group_vars/all/ssh.yml (paths overridable in private.yml).
+- name: Manage SSH keys
+  hosts: openwrt:proxmox:service_vms:dns_vms
+  gather_facts: false
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - ssh_keys

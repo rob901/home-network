@@ -98,10 +98,25 @@ Nothing secret or private is committed. Everything lives under your home directo
 | `.env` (repo root, gitignored) | `PROXMOX_VE_API_TOKEN`, `SSH_KEY` path | Created by `make bootstrap-token` |
 | `~/.config/sops/age/keys.txt` | age private key | **Back up in a password manager.** Losing it loses the secrets. |
 | `~/.config/home-network/secrets.sops.yaml` | Router root password, Wi-Fi passphrases | Encrypted with SOPS/age; safe to back up |
-| `~/.config/home-network/private.yml` | Private network definitions, DHCP reservations (MACs) | Not secret, just not public |
+| `~/.config/home-network/private.yml` | Private network definitions, DHCP reservations (MACs), retired SSH keys | Not secret, just not public |
+| `~/.ssh/<key>` (path = `SSH_KEY` in `.env`) | SSH login key for every device | **Back up with the age key.** Personal key, used only for this network. |
 
 Guards: `.gitignore` excludes all of the above patterns; a **gitleaks
 pre-commit hook** blocks commits containing secrets; `make scan` scans history.
+
+### SSH keys
+
+One key (`SSH_KEY` in `.env`) logs in to the router, APs, Proxmox and VMs.
+`make ssh-keys` keeps it authorized everywhere and removes any key listed in
+`ssh_retired_key_files` (`private.yml`); other keys on a host, such as
+Proxmox's own `root@<node>` key, are left alone. It refuses to retire the key
+it is using, then checks that a fresh login still works. New images and VMs
+pick up `SSH_KEY` automatically.
+
+Rotating: create the new key, list both in `ssh_key_files` in `private.yml`,
+`make ssh-keys`, switch `SSH_KEY` in `.env`, run the `make *-check` targets,
+then drop `ssh_key_files`, add the old key to `ssh_retired_key_files` and
+`make ssh-keys` again.
 
 ## Repository layout
 

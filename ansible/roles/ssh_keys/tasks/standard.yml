@@ -1,0 +1,20 @@
+# Normal hosts (OpenWrt, VMs): the authorized_key module.
+- name: Authorize keys
+  ansible.posix.authorized_key:
+    user: "{{ ssh_keys_user }}"
+    key: "{{ item }}"
+    path: "{{ ssh_keys_path | default(omit) }}"
+    manage_dir: "{{ ssh_keys_path is not defined }}"
+    state: present
+  loop: "{{ _keys_add }}"
+  loop_control: { label: "{{ item.split()[2] | default(item.split()[0]) }}" }
+
+- name: Remove retired keys
+  ansible.posix.authorized_key:
+    user: "{{ item.0 }}"
+    key: "{{ item.1 }}"
+    path: "{{ ssh_keys_path | default(omit) }}"
+    manage_dir: false
+    state: absent
+  loop: "{{ ssh_keys_cleanup_users | product(_keys_retire) | list }}"
+  loop_control: { label: "{{ item.0 }}: {{ item.1.split()[2] | default(item.1.split()[0]) }}" }

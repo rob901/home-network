@@ -1,0 +1,42 @@
+# Add the listed public keys and remove retired ones. See group_vars/all/ssh.yml.
+- name: Read public keys (from this machine; paths are set outside the repo)
+  ansible.builtin.set_fact:
+    _keys_add: "{{ ssh_key_files | map('expanduser') | map('ansible.builtin.extract', _keyfile_contents) | list }}"
+    _keys_retire: "{{ ssh_retired_key_files | map('expanduser') | map('ansible.builtin.extract', _keyfile_contents) | list }}"
+    _key_in_use: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'SSH_KEY') ~ '.pub') }}"
+  vars:
+    _all_files: "{{ (ssh_key_files + ssh_retired_key_files) | map('expanduser') | unique | list }}"
+    _keyfile_contents: "{{ dict(_all_files | zip(query('ansible.builtin.file', *_all_files))) }}"
+
+- name: Refuse changes that could lock us out
+  ansible.builtin.assert:
+    that:
+      - _keys_add | length > 0
+      - _key_in_use.split()[1] in _bodies_add
+      - _bodies_add | intersect(_bodies_retire) | length == 0
+    fail_msg: >-
+      The key Ansible is using right now (SSH_KEY in .env) must be in
+      ssh_key_files and not retired, and no key may be both added and retired.
+    quiet: true
+  vars:
+    _bodies_add: "{{ _keys_add | map('split') | map(attribute=1) | list }}"
+    _bodies_retire: "{{ _keys_retire | map('split') | map(attribute=1) | list }}"
+
+- name: Update keys (Proxmox)
+  ansible.builtin.include_tasks: pmxcfs.yml
+  when: ssh_keys_pmxcfs | default(false)
+
+- name: Update keys
+  ansible.builtin.include_tasks: standard.yml
+  when: not (ssh_keys_pmxcfs | default(false))
+
+# A fresh connection (not Ansible's reused one) must still get in with the
+# key in use, so a broken key file is caught right away.
+- name: Check a new SSH login still works
+  ansible.builtin.command: >-
+    ssh -o ControlPath=none -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10
+    -i {{ lookup('ansible.builtin.env', 'SSH_KEY') | quote }}
+    {{ ansible_user }}@{{ ansible_host }} true
+  delegate_to: localhost
+  changed_when: false
+  check_mode: false

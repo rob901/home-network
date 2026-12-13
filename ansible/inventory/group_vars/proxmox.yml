@@ -1,0 +1,6 @@
+# Proxmox keeps root's keys in its cluster filesystem (pmxcfs); the usual
+# /root/.ssh/authorized_keys is a symlink to it. pmxcfs doesn't allow the
+# rename/chmod a normal key update uses, so the role edits it in place and
+# keeps the symlink. Proxmox's own root@<node> key in it is left alone.
+ssh_keys_pmxcfs: true
+ssh_keys_path: /etc/pve/priv/authorized_keys

@@ -1,0 +1,25 @@
+# Proxmox: edit /etc/pve/priv/authorized_keys in place (pmxcfs refuses the
+# rename/chmod of an atomic rewrite), then make sure root's symlink points at it.
+# The new file is built in /tmp and must parse as valid keys, one per line,
+# before it replaces the real one.
+- name: Update Proxmox key file
+  ansible.builtin.shell: |
+    set -eu
+    f={{ ssh_keys_path | quote }}
+    new=$(mktemp); trap 'rm -f "$new"' EXIT
+    grep -v -e '^[[:space:]]*$' {% for b in _keys_retire | map('split') | map(attribute=1) %} -e {{ b | quote }}{% endfor %} "$f" > "$new" || true
+    {% for k in _keys_add %}
+    grep -q -F -e {{ k.split()[1] | quote }} "$new" || printf '%s\n' {{ k | quote }} >> "$new"
+    {% endfor %}
+    lines=$(grep -c . "$new"); valid=$(ssh-keygen -lf "$new" | wc -l)
+    [ "$lines" -gt 0 ] && [ "$lines" -eq "$valid" ] || { echo "refusing: $valid of $lines lines are valid keys" >&2; exit 1; }
+    if ! cmp -s "$new" "$f"; then cat "$new" > "$f"; echo CHANGED; fi
+  register: _pve_write
+  changed_when: "'CHANGED' in _pve_write.stdout"
+
+- name: Keep root's key file a symlink to the Proxmox one
+  ansible.builtin.file:
+    src: "{{ ssh_keys_path }}"
+    dest: /root/.ssh/authorized_keys
+    state: link
+    force: true

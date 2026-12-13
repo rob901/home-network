@@ -23,7 +23,7 @@ export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns speedtest-now wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -52,6 +52,8 @@ help:
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
 	@echo "  dns-check        dry run for the dns VM (Pi-hole)"
 	@echo "  dns              apply dns VM configuration"
+	@echo "  ssh-keys-check   dry run: SSH login keys on every device"
+	@echo "  ssh-keys         add/retire SSH login keys (group_vars/all/ssh.yml)"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
 	@echo "  wifi-web         live signal dashboard for a phone on the admin Wi-Fi (:8080)"
 	@echo "Safety"
@@ -135,6 +137,12 @@ services-check:
 
 services:
 	$(ANSIBLE) playbooks/services.yml --diff
+
+ssh-keys-check:
+	$(ANSIBLE) playbooks/ssh-keys.yml --check --diff $(if $(LIMIT),--limit $(LIMIT))
+
+ssh-keys:
+	$(ANSIBLE) playbooks/ssh-keys.yml --diff $(if $(LIMIT),--limit $(LIMIT))
 
 speedtest-now:
 	$(SSH) admin@10.10.10.5 'curl -s -X POST http://127.0.0.1:9106/run'

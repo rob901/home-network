@@ -1,0 +1,5 @@
+# User the keys are authorized for (the login user from the inventory).
+ssh_keys_user: "{{ ansible_user }}"
+# Retired keys are also removed from root on hosts where we log in as another
+# user (cloud-init copies the key to root on the VMs, behind a "use admin" stub).
+ssh_keys_cleanup_users: "{{ [ansible_user] + (['root'] if ansible_user != 'root' else []) }}"

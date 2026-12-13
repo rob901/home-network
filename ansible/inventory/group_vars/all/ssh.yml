@@ -1,0 +1,11 @@
+# SSH keys allowed to log in (root on OpenWrt/Proxmox, admin on the VMs).
+# Managed by `make ssh-keys`. Only listed keys are touched: anything else on a
+# host (e.g. Proxmox's own root@<node> key) is left alone.
+#
+# Default: the public half of SSH_KEY from .env. Override in private.yml
+# (outside the repo) - paths only, keys are read from this machine:
+#   ssh_key_files:         [~/.ssh/new-key.pub]     # add / keep
+#   ssh_retired_key_files: [~/.ssh/old-key.pub]     # remove everywhere
+# Rotation: add new key -> switch SSH_KEY in .env -> verify -> retire old key.
+ssh_key_files: ["{{ lookup('ansible.builtin.env', 'SSH_KEY') }}.pub"]
+ssh_retired_key_files: []
