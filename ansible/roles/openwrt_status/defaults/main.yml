@@ -1,0 +1,7 @@
+# ap | router - what homenet-status prints
+status_kind: "{{ 'router' if inventory_hostname in groups['routers'] else 'ap' }}"
+# Public key of the dashboard's SSH key (set by playbooks/admin-services.yml);
+# empty = don't touch authorized_keys.
+status_reader_key: ""
+status_reader_comment: wifi-web@admin-services
+status_authorized_keys: /etc/dropbear/authorized_keys

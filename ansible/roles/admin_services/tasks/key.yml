@@ -1,0 +1,23 @@
+# The dashboard's own SSH key. Created on this VM and never leaves it; the
+# router and APs accept it only for `homenet-status` (roles/openwrt_status).
+- name: Dashboard config directory
+  ansible.builtin.file:
+    path: /etc/wifi-web
+    state: directory
+    mode: "0700"
+
+- name: Dashboard SSH key
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -N "" -C wifi-web@admin-services -f /etc/wifi-web/id_ed25519
+  args:
+    creates: /etc/wifi-web/id_ed25519
+
+- name: Read the public key
+  ansible.builtin.slurp:
+    src: /etc/wifi-web/id_ed25519.pub
+  register: _wifiweb_pub
+  check_mode: false
+  failed_when: false   # first check-mode run: no key yet
+
+- name: Remember the public key
+  ansible.builtin.set_fact:
+    wifiweb_pubkey: "{{ (_wifiweb_pub.content | b64decode | trim) if _wifiweb_pub.content is defined else '' }}"

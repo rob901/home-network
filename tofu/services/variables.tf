@@ -28,6 +28,11 @@ variable "private_file" {
   type        = string
 }
 
+variable "admin_services_vm_id" {
+  type    = number
+  default = 120
+}
+
 variable "pihole_vm_id" {
   type    = number
   default = 121

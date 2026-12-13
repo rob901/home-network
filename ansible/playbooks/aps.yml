@@ -14,4 +14,3 @@
 
   roles:
     - openwrt_ap
-    - openwrt_wifipush

@@ -3,8 +3,10 @@
 #
 #   pihole    admin network (address in private.yml)  Pi-hole (make dns). Its
 #             own VM: DNS is infrastructure and must not restart with app updates.
-#   services  10.10.10.5 (servers)  Docker apps: speed test, Wi-Fi dashboard,
-#             monitoring collectors (make services).
+#   admin-services  admin network  Wi-Fi dashboard, OpenSpeedTest, iperf3
+#             (make admin-services).
+#   services  10.10.10.5 (servers)  line monitoring collectors + Prometheus
+#             (make services). Rebuilt as server-services next.
 
 # Debian 13 cloud image, downloaded by Proxmox itself into the import area.
 resource "proxmox_download_file" "debian" {
@@ -20,8 +22,9 @@ locals {
   ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
   # The admin network's VLAN and addresses are private: read them from
   # private.yml (outside the repo) instead of committing them.
-  private   = yamldecode(file(pathexpand(var.private_file)))
-  pihole_vm = local.private.pihole_vm
+  private           = yamldecode(file(pathexpand(var.private_file)))
+  pihole_vm         = local.private.pihole_vm
+  admin_services_vm = local.private.admin_services_vm
 }
 
 # Pi-hole on the private admin network: the router forwards every lookup to
@@ -44,6 +47,27 @@ module "pihole" {
   memory_mb      = 1024
   disk_gb        = 8
   startup_order  = 2 # right after the router
+}
+
+# Admin apps on the private admin network: Wi-Fi dashboard + Join Guest,
+# OpenSpeedTest, iperf3 (make admin-services). Reachable from admin only.
+module "admin_services" {
+  source         = "../modules/debian-vm"
+  node_name      = var.node_name
+  name           = "admin-services"
+  vm_id          = var.admin_services_vm_id
+  description    = "Admin apps: Wi-Fi dashboard, OpenSpeedTest, iperf3. Managed by OpenTofu (tofu/services) + Ansible (make admin-services)."
+  tags           = ["admin", "debian"]
+  image_id       = proxmox_download_file.debian.id
+  bridge         = "vmbr0"
+  vlan_id        = local.admin_services_vm.vlan
+  ip             = local.admin_services_vm.ip
+  gateway        = local.admin_services_vm.gateway
+  ssh_public_key = local.ssh_public_key
+  cores          = 2
+  memory_mb      = 2048
+  disk_gb        = 16
+  startup_order  = 3
 }
 
 module "services" {

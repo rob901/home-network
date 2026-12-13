@@ -1,9 +1,10 @@
 - name: Packages
   ansible.builtin.apt:
     name:
-      - iperf3                  # CLI speed tests: iperf3 -c services.home.arpa
+      - iperf3                  # CLI speed tests: iperf3 -c admin-services.home.arpa
       - ieee-data               # MAC manufacturer list for the Connections page
       - python3-qrcode          # "Join Guest" QR code
+      - libnss-systemd          # lets ssh look up the dashboard's DynamicUser
 
 - name: iperf3 server service
   ansible.builtin.copy:
@@ -49,9 +50,9 @@
   changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
   when: not ansible_check_mode
 
-# ---- Wi-Fi dashboard (tools/wifi-web) in push mode ----
-# The APs and router POST readings here (openwrt_wifipush role); recordings
-# are kept in /var/lib/wifi-web.
+# ---- Wi-Fi dashboard (tools/wifi-web) ----
+# Reads the router and APs over SSH with its own restricted key (key.yml);
+# recordings are kept in /var/lib/wifi-web.
 - name: Wi-Fi dashboard directory
   ansible.builtin.file:
     path: /opt/wifi-web
@@ -66,14 +67,20 @@
   loop: [server.py, index.html]
   register: wifiweb_app
 
+# The router's and APs' real host keys (read from them by openwrt_status), so
+# the dashboard refuses to talk to anything pretending to be them.
+- name: Known host keys of the router and APs
+  ansible.builtin.copy:
+    dest: /etc/wifi-web/known_hosts
+    mode: "0600"
+    content: |
+      {% for h in groups['routers'] + groups['aps'] if hostvars[h].status_host_key is defined %}
+      {{ hostvars[h].ansible_host }} {{ hostvars[h].status_host_key }}
+      {% endfor %}
+  register: wifiweb_known
+
 # Guest Wi-Fi name + password for the "Join Guest" QR code. Root-only file; the
 # service reads it through systemd's credential mechanism (LoadCredential).
-- name: Wi-Fi dashboard config directory
-  ansible.builtin.file:
-    path: /etc/wifi-web
-    state: directory
-    mode: "0700"
-
 - name: Guest Wi-Fi details for the QR code
   ansible.builtin.copy:
     dest: /etc/wifi-web/guest-wifi.json
@@ -83,21 +90,26 @@
   diff: false
   register: wifiweb_guest
 
+# Key, known hosts and guest details are handed over as credentials: readable
+# only by this service, whose user exists only while it runs.
 - name: Wi-Fi dashboard service
   ansible.builtin.copy:
     dest: /etc/systemd/system/wifi-web.service
     mode: "0644"
     content: |
       [Unit]
-      Description=Wi-Fi signal dashboard (http://services.home.arpa:{{ wifiweb_port }})
+      Description=Wi-Fi dashboard (http://admin-services.home.arpa:{{ wifiweb_port }})
       After=network-online.target
       Wants=network-online.target
       [Service]
-      Environment=WIFI_SOURCE=push
       Environment=WIFI_WEB_BIND=0.0.0.0
       Environment=WIFI_WEB_PORT={{ wifiweb_port }}
       Environment=WIFI_SURVEY_DIR=/var/lib/wifi-web
+      Environment="APS={% for h in groups['aps'] %}{{ h }}={{ hostvars[h].ansible_host }}{{ ' ' if not loop.last }}{% endfor %}"
+      Environment=ROUTER={{ hostvars[groups['routers'][0]].ansible_host }}
       ExecStart=/usr/bin/python3 /opt/wifi-web/server.py
+      LoadCredential=ssh-key:/etc/wifi-web/id_ed25519
+      LoadCredential=known-hosts:/etc/wifi-web/known_hosts
       LoadCredential=guest-wifi:/etc/wifi-web/guest-wifi.json
       DynamicUser=yes
       StateDirectory=wifi-web
@@ -110,6 +122,19 @@
   ansible.builtin.systemd_service:
     name: wifi-web
     enabled: true
-    state: "{{ 'restarted' if (wifiweb_app is changed or wifiweb_unit is changed or wifiweb_guest is changed) else 'started' }}"
+    state: "{{ 'restarted' if (wifiweb_app is changed or wifiweb_unit is changed or wifiweb_guest is changed or wifiweb_known is changed) else 'started' }}"
     daemon_reload: "{{ wifiweb_unit is changed }}"
+  when: not ansible_check_mode
+
+- name: Dashboard can read every device
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ wifiweb_port }}/api"
+  register: _wifiweb_api
+  # every AP read OK, and the router's networks are in
+  until: >-
+    _wifiweb_api.json is defined
+    and (_wifiweb_api.json.aps | selectattr('ok') | list | length) == groups['aps'] | length
+    and _wifiweb_api.json.networks | length > 0
+  retries: 10
+  delay: 3
   when: not ansible_check_mode

@@ -1,0 +1,50 @@
+# Read-only status for the Wi-Fi dashboard on the admin-services VM: one
+# script, and that VM's key allowed to run nothing else.
+- name: Status command
+  ansible.builtin.template:
+    src: homenet-status.sh.j2
+    dest: /usr/bin/homenet-status
+    mode: "0755"
+
+# Dropbear options: the key can only run homenet-status - no shell, no
+# forwarding, no terminal. Matched by comment so a new key replaces the old.
+- name: Dashboard key, restricted to the status command
+  ansible.builtin.lineinfile:
+    path: "{{ status_authorized_keys }}"
+    regexp: " {{ status_reader_comment | regex_escape }}$"
+    line: >-
+      command="/usr/bin/homenet-status",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty
+      {{ status_reader_key.split()[0] }} {{ status_reader_key.split()[1] }} {{ status_reader_comment }}
+    mode: "0600"
+  when: status_reader_key | length > 0
+
+# Host key, so the dashboard can verify it's talking to the real device.
+- name: Host key
+  ansible.builtin.command: dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key
+  register: _hostkey
+  changed_when: false
+  check_mode: false
+
+- name: Remember host key
+  ansible.builtin.set_fact:
+    status_host_key: "{{ (_hostkey.stdout_lines | select('match', '^ssh-ed25519 ') | first).split()[:2] | join(' ') }}"
+
+# ---- retired: the old push feed (openwrt_wifipush) ----
+- name: Old push service stopped
+  ansible.builtin.service:
+    name: homenet-wifipush
+    enabled: false
+    state: stopped
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Old push files removed
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/init.d/homenet-wifipush
+    - /usr/bin/homenet-wifipush
+    - /tmp/homenet-wifipush.txt
+    - /tmp/homenet-wifipush.txt.new
+    - /tmp/homenet-wifipush.static

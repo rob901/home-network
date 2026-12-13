@@ -3,7 +3,7 @@
 #   make ssh-keys         # apply
 # Which keys: group_vars/all/ssh.yml (paths overridable in private.yml).
 - name: Manage SSH keys
-  hosts: openwrt:proxmox:service_vms:dns_vms:mac_hosts
+  hosts: openwrt:proxmox:service_vms:admin_service_vms:dns_vms:mac_hosts
   gather_facts: false
 
   pre_tasks:

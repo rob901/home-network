@@ -3,14 +3,14 @@
 
 Data: mesh links, Wi-Fi clients and wired ports from every AP; DHCP leases,
 neighbours (every device seen on each network), networks and fixed names from
-the router. Combined into one device list ("Connections"). Two modes:
+the router. Combined into one device list ("Connections").
 
-  WIFI_SOURCE=push  (services VM, always on - http://services.home.arpa:8080)
-      The APs and router POST their readings to /api/push/<name> (see the
-      openwrt_wifipush Ansible role). The VM holds no keys to them and needs
-      no access into management; pushes are accepted only from their IPs.
-  WIFI_SOURCE=ssh   (default; admin laptop: make wifi-web)
-      Polls every AP and the router over SSH.
+Every AP and the router is read over SSH by running `homenet-status` there
+(ansible/roles/openwrt_status), which prints everything in one round trip:
+  - admin-services VM (always on, make admin-services): its own key, which the
+    devices accept ONLY for that command (forced command, no shell/forwarding),
+    handed over as systemd credentials with the devices' known host keys.
+  - admin laptop (make wifi-web): your own SSH key.
 
 Records (outside the repo - they include device names), in WIFI_SURVEY_DIR
 (default ~/.local/share/home-network/wifi-survey):
@@ -37,8 +37,7 @@ APS = [a.split("=") for a in os.environ.get(
 ROUTER = os.environ.get("ROUTER", "192.168.109.1")
 BIND = os.environ.get("WIFI_WEB_BIND", "192.168.109.10")
 PORT = int(os.environ.get("WIFI_WEB_PORT", "8080"))
-SOURCE = os.environ.get("WIFI_SOURCE", "ssh")
-PUSH_MAX_AGE = 10  # seconds before a silent AP is shown as down
+ROUTER_EVERY = 4  # seconds between router reads (leases, neighbours)
 INTERVAL = 2.0
 HISTORY = 300  # samples per client (~10 min)
 SPOT_WINDOW = 10  # seconds of readings averaged into a saved spot
@@ -54,40 +53,19 @@ SPEED_MAX = 4 << 30                # cap per download / upload request
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
        "-o", "ControlMaster=auto", "-o", "ControlPersist=120",
        "-o", "ControlPath=/tmp/homenet-wifiweb-%r@%h"]
-if os.environ.get("SSH_KEY"):
+CREDS = Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"))
+if (CREDS / "ssh-key").exists():        # admin-services VM (systemd credentials)
+    SSH += ["-i", str(CREDS / "ssh-key"), "-o", "IdentitiesOnly=yes",
+            "-o", f"UserKnownHostsFile={CREDS / 'known-hosts'}",
+            "-o", "StrictHostKeyChecking=yes"]
+elif os.environ.get("SSH_KEY"):
     SSH += ["-i", os.environ["SSH_KEY"]]
 
-# One round trip per AP: mesh MAC, each wireless interface + its stations, then
-# the bridge ports and the MACs learned on them (wired devices). Keep in sync
-# with ansible/roles/openwrt_wifipush/templates/homenet-wifipush.sh.j2.
-AP_CMD = r'''
-echo "MESHMAC $(cat /sys/class/net/phy1-mesh0/address 2>/dev/null)"
-for i in $(iw dev | awk '/Interface phy/{print $2}'); do
-  ch=$(iw dev "$i" info | awk '/channel/{print $2; exit}')
-  ssid=$(iw dev "$i" info | sed -n 's/^\tssid //p')
-  echo "IFACE $i $ch $ssid"
-  iw dev "$i" station dump
-done
-echo "UPLINK @UPLINK@"
-for p in /sys/class/net/br-lan/brif/*; do echo "PORT $(printf %d "$(cat "$p/port_no")") ${p##*/}"; done
-brctl showmacs br-lan | awk '$3 == "no" {print "FDB", $1, $2, $4}'
-'''
+# Same command on every device; its output format is parsed below
+# (parse_ap / parse_router). On the VM's key it is forced anyway.
+STATUS_CMD = "homenet-status"
 AP_IPS = {ip: name for name, ip in APS}
-AP_UPLINKS = dict(a.split("=") for a in os.environ.get("AP_UPLINKS", "ap1=wan").split())
 
-ROUTER_CMD = r'''
-echo "@LEASES"; cat /tmp/dhcp.leases
-echo "@NEIGH"; ip -4 -s neigh show
-echo "@STATIC"
-for n in $(ubus list 'network.interface.*' | cut -d. -f3); do
-  s=$(ifstatus "$n")
-  d=$(echo "$s" | jsonfilter -e '@.l3_device')
-  a=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].address')
-  m=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].mask')
-  [ -n "$a" ] && echo "NET $n $d $a/$m"
-done
-uci -q show dhcp | grep -E '@(host|domain)\[[0-9]+\]\.(name|ip|mac)='
-'''
 NOT_LAN = {"wan", "wan6", "loopback"}           # router interfaces that aren't home networks
 NET_LABEL = {"lan": "Management"}               # display names; others are capitalised
 LIVE = {"REACHABLE", "DELAY", "PROBE", "PERMANENT"}
@@ -95,10 +73,6 @@ FDB_MAX_AGE = 300  # seconds a wired MAC counts as present on an AP port
 OUI_FILE = Path(os.environ.get("OUI_FILE", "/usr/share/ieee-data/oui.csv"))
 
 lock = threading.Lock()
-pushed = {}   # name -> (time, text) - latest POST from each AP / the router
-# The router sends from its address on the servers network, the APs from management.
-PUSH_FROM = {ip: name for name, ip in APS} | {ip: "router" for ip in os.environ.get(
-    "ROUTER_PUSH_IPS", f"{ROUTER} 10.10.10.1").split()}
 state = {"aps": {}, "leases": {}, "router": None, "updated": 0}
 history = {}  # mac -> deque of [t, signal, ap]
 port_seen = {}  # mac -> (ap, port, time): APs forget a quiet wired device after ~5 min
@@ -215,7 +189,7 @@ def parse_leases(text):
 
 
 def parse_router(text):
-    """Router push: @LEASES / @NEIGH / @STATIC sections (or just leases: older script)."""
+    """Router homenet-status: @LEASES / @NEIGH / @STATIC sections (or just leases)."""
     if "@LEASES" not in text:
         return {"leases": parse_leases(text), "neigh": {}, "nets": [], "hosts": {}, "domains": {}}
     sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": []}
@@ -288,22 +262,9 @@ def drop_stale(aps):
                           if s["mesh"] or best.get(s["mac"].lower(), (name,))[0] == name]
 
 
-def fetch(name, host, cmd):
-    """Latest readings from a device: pushed (push mode) or over SSH."""
-    if SOURCE != "push":
-        return run(host, cmd)
-    with lock:
-        t, text = pushed.get(name, (0, ""))
-    age = time.time() - t
-    if age > PUSH_MAX_AGE:
-        raise RuntimeError("no data yet" if not t else f"no data for {int(age)}s")
-    return text
-
-
 def poll_ap(name, host, out):
     try:
-        cmd = AP_CMD.replace("@UPLINK@", AP_UPLINKS.get(name, ""))
-        mesh_mac, stations, wired, uplink = parse_ap(fetch(name, host, cmd))
+        mesh_mac, stations, wired, uplink = parse_ap(run(host, STATUS_CMD))
         out[name] = {"ok": True, "mesh_mac": mesh_mac, "stations": stations,
                      "wired": wired, "uplink": uplink}
     except Exception as e:  # noqa: BLE001 - report any failure on the page
@@ -325,9 +286,9 @@ def poller():
             t.join()
         drop_stale(aps)
         router = None
-        if t0 - last_leases > (2 if SOURCE == "push" else 10):
+        if t0 - last_leases > ROUTER_EVERY:
             try:
-                router = parse_router(fetch("router", ROUTER, ROUTER_CMD))
+                router = parse_router(run(ROUTER, STATUS_CMD))
                 last_leases = t0
             except Exception:  # noqa: BLE001
                 pass
@@ -587,9 +548,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path.startswith("/api/push/"):
-            self.push()
-            return
         if self.path.startswith("/api/speed/up"):
             self.speed_up()
             return
@@ -609,21 +567,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-    def push(self):
-        name = self.path.rsplit("/", 1)[-1]
-        if SOURCE != "push" or PUSH_FROM.get(self.client_address[0]) != name:
-            self.send_error(403)
-            return
-        body = self.read_body(1_000_000)
-        if body is None:
-            self.send_error(413)
-            return
-        text = body.decode("utf-8", "replace")
-        with lock:
-            pushed[name] = (time.time(), text)
-        self.send_response(204)
-        self.end_headers()
 
     def speed_down(self):
         """Stream random bytes until the browser stops reading (it aborts)."""
@@ -654,22 +597,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
-    def read_body(self, limit):
-        """Request body; OpenWrt's uclient-fetch sends it chunked."""
-        if "chunked" not in (self.headers.get("Transfer-Encoding") or "").lower():
-            n = int(self.headers.get("Content-Length") or 0)
-            return self.rfile.read(n) if n <= limit else None
-        out = b""
-        while True:
-            size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
-            if size == 0:
-                self.rfile.readline()  # blank line after the last chunk
-                return out
-            out += self.rfile.read(size)
-            self.rfile.readline()      # CRLF after each chunk
-            if len(out) > limit:
-                return None
-
     def log_message(self, *args):
         pass
 
@@ -678,5 +605,5 @@ if __name__ == "__main__":
     load_spots()
     threading.Thread(target=poller, daemon=True).start()
     print(f"Recording to {DATA}")
-    print(f"Wi-Fi dashboard ({SOURCE} mode): http://{BIND}:{PORT}  (Ctrl-C to stop)", flush=True)
+    print(f"Wi-Fi dashboard: http://{BIND}:{PORT}  (Ctrl-C to stop)", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

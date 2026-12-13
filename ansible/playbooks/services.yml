@@ -11,5 +11,43 @@
 
   roles:
     - debian_docker
-    - services_host
     - monitoring
+
+  # Moved to the admin-services VM (make admin-services). Until this VM is
+  # rebuilt, make sure the old copies are gone.
+  tasks:
+    - name: Retired apps stopped
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop: [wifi-web, iperf3-server]
+      failed_when: false
+
+    - name: Retired OpenSpeedTest container removed
+      ansible.builtin.command: docker compose -p speedtest down --remove-orphans
+      register: _speedtest_down
+      changed_when: "'Removed' in _speedtest_down.stderr"
+      when: not ansible_check_mode
+
+    - name: Retired app files removed
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/wifi-web.service
+        - /etc/systemd/system/iperf3-server.service
+        - /opt/wifi-web
+        - /opt/speedtest
+        - /etc/wifi-web
+        - /var/lib/private/wifi-web
+
+    - name: Forget the retired units
+      ansible.builtin.command: systemctl reset-failed wifi-web.service iperf3-server.service
+      failed_when: false
+      changed_when: false
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      changed_when: false

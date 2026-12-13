@@ -1,0 +1,39 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Prints this device's readings for the Wi-Fi dashboard (tools/wifi-web) in one
+# round trip. Read-only. The dashboard's SSH key may run ONLY this command
+# (forced command in /etc/dropbear/authorized_keys).
+{% if status_kind == 'ap' %}
+# Mesh link, each Wi-Fi interface + its stations (parse_ap in server.py)
+echo "MESHMAC $(cat /sys/class/net/phy1-mesh0/address 2>/dev/null)"
+for i in $(iw dev | awk '/Interface phy/{print $2}'); do
+	ch=$(iw dev "$i" info | awk '/channel/{print $2; exit}')
+	ssid=$(iw dev "$i" info | sed -n 's/^\tssid //p')
+	echo "IFACE $i $ch $ssid"
+	iw dev "$i" station dump
+done
+# Wired devices: which bridge port each MAC was last seen on
+echo "UPLINK {{ ap_uplink_port | default('') }}"
+for p in /sys/class/net/br-lan/brif/*; do echo "PORT $(printf %d "$(cat "$p/port_no")") ${p##*/}"; done
+brctl showmacs br-lan | awk '$3 == "no" {print "FDB", $1, $2, $4}'
+{% else %}
+# Leases, neighbours (every device seen), networks + fixed names (parse_router)
+STATIC=/tmp/homenet-status.static
+static() {
+	for n in $(ubus list 'network.interface.*' | cut -d. -f3); do
+		s=$(ifstatus "$n")
+		d=$(echo "$s" | jsonfilter -e '@.l3_device')
+		a=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].address')
+		m=$(echo "$s" | jsonfilter -e '@["ipv4-address"][0].mask')
+		[ -n "$a" ] && echo "NET $n $d $a/$m"
+	done
+	uci -q show dhcp | grep -E '@(host|domain)\[[0-9]+\]\.(name|ip|mac)='
+}
+# Networks and fixed names change rarely: rebuilt at most every 5 minutes.
+if [ -z "$(find "$STATIC" -mmin -5 2>/dev/null)" ]; then
+	static > "$STATIC.$$" 2>/dev/null && mv "$STATIC.$$" "$STATIC"
+fi
+echo "@LEASES"; cat /tmp/dhcp.leases
+echo "@NEIGH"; ip -4 -s neigh show
+echo "@STATIC"; cat "$STATIC" 2>/dev/null
+{% endif %}

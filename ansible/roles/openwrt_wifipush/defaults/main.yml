@@ -1,7 +1,0 @@
-# Push Wi-Fi readings (APs) / DHCP leases (router) to the Wi-Fi dashboard on
-# the services VM (tools/wifi-web, WIFI_SOURCE=push). Management may reach
-# servers, so nothing needs to be opened into management.
-wifipush_enabled: true
-wifipush_url: "http://10.10.10.5:8080/api/push"   # services VM
-wifipush_kind: ap                                 # ap | router
-wifipush_interval: 2                              # seconds

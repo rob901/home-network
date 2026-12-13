@@ -1,0 +1,39 @@
+# Admin services VM (admin network only): Wi-Fi dashboard + Join Guest,
+# OpenSpeedTest, iperf3. Also sets up what the dashboard reads on the router
+# and APs. Run from the admin network.
+#   make admin-services-check   # dry run with diff
+#   make admin-services         # apply
+
+# 1. The VM, and the dashboard's own SSH key
+- name: Admin services VM - base + dashboard key
+  hosts: admin_service_vms
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+  roles:
+    - debian_docker
+  tasks:
+    - name: Dashboard SSH key
+      ansible.builtin.include_role:
+        name: admin_services
+        tasks_from: key
+
+# 2. Router + APs: status command, that key restricted to it, host keys
+- name: Router and APs - status for the dashboard
+  hosts: routers:aps
+  gather_facts: false
+  roles:
+    - role: openwrt_status
+      vars:
+        status_reader_key: "{{ hostvars[groups['admin_service_vms'][0]].wifiweb_pubkey | default('') }}"
+
+# 3. The apps
+- name: Admin services VM - apps
+  hosts: admin_service_vms
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+  roles:
+    - admin_services

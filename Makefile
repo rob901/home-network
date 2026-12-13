@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -52,6 +52,8 @@ help:
 	@echo "  services-check   dry run for the services VM (Docker apps)"
 	@echo "  services         apply services VM configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
+	@echo "  admin-services-check  dry run: admin-services VM + dashboard access on router/APs"
+	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, OpenSpeedTest, iperf3 (admin network)"
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
 	@echo "  dns              apply Pi-hole VM configuration"
 	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Grafana)"
@@ -160,6 +162,12 @@ ssh-keys:
 
 speedtest-now:
 	$(SSH) admin@10.10.10.5 'curl -s -X POST http://127.0.0.1:9106/run'
+
+admin-services-check:
+	$(ANSIBLE) playbooks/admin-services.yml --check --diff
+
+admin-services:
+	$(ANSIBLE) playbooks/admin-services.yml --diff
 
 dns-check:
 	$(ANSIBLE) playbooks/dns.yml --check --diff

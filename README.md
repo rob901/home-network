@@ -163,8 +163,9 @@ make router               # apply (auto-rolls back within 90s if the router beco
 # services VM (servers network, 10.10.10.5)
 make plan STACK=services && make apply STACK=services
 make services-check       # dry run
-make services             # Docker, speed test, Wi-Fi dashboard
-make dns-check / make dns # Pi-hole VM
+make services             # Docker + line monitoring collectors
+make admin-services-check / make admin-services   # admin-services VM (from admin)
+make dns-check / make dns # Pi-hole VM (from admin)
 
 # Mac mini (servers network): Docker via Colima
 make mac-check / make mac # packages, Colima VM, Wi-Fi off (no password needed)
@@ -237,20 +238,23 @@ packages like usteer are installed offline: Ansible copies the feed's signed
 index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 
 **Network Management dashboard** (tools/wifi-web) — always on at
-`http://services.home.arpa:8080`, reachable from internal, lab and admin. Pages
+`http://admin-services.home.arpa:8080`, **admin network only**. Pages
 (☰ menu): **Home** (your phone's AP, signal and history), **Speed Check**
 (save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh +
-router, not the internet), **Mesh Link**, **Connections** (every device on
+not the internet), **Mesh Link**, **Connections** (every device on
 every network: Wi-Fi via AP, wired via AP port, E5 VMs; tap one for details -
 signal history, link rates, address type, manufacturer from Debian's
 `ieee-data`) and **Join Guest** (QR code + password for the guest Wi-Fi; the
 details reach the VM as a root-only file from the secrets, never the repo).
-The APs send Wi-Fi clients and which wired port each MAC is on; the router
-sends DHCP leases, its neighbour table, networks and fixed names. Each AP and the router
-run a small push service (`openwrt_wifipush` role) that POSTs readings to the
-VM every 2 s — management may reach servers, so nothing is opened into
-management and the VM holds no keys. Pushes are accepted only from the APs' and
-router's addresses. Recordings: `/var/lib/wifi-web` on the VM.
+The dashboard reads each AP (Wi-Fi clients, which wired port each MAC is on)
+every 2 s and the router (DHCP leases, neighbour table, networks, fixed names)
+every 4 s over SSH, by running `homenet-status` on them (`openwrt_status`
+role). The VM has its own SSH key, created on the VM and never copied off it,
+and the router and APs accept that key **only** for `homenet-status`: dropbear
+forces the command and allows no terminal and no forwarding. The key, the
+devices' real host keys and the guest Wi-Fi details reach the service as
+systemd credentials. Recordings: `/var/lib/wifi-web` on the VM. Re-run
+`make admin-services` after reflashing an AP or the router.
 
 The laptop copy (`make wifi-web`) needs the laptop to answer the admin network
 over its management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
@@ -270,17 +274,29 @@ Changes to how **management** crosses the mesh must be applied from the AP1
 side first (laptop on AP1 `lan1`): a node configured differently from AP1 is
 unreachable over the mesh.
 
+## Admin services VM
+
+`admin-services` (VM 120) sits on the private admin network (a VLAN-tagged NIC
+on `vmbr0`; its address is `admin_services_vm` in `private.yml`), so only admin
+devices can open it. Debian 13 cloud image from `tofu/services`, configured by
+`make admin-services` (run from admin).
+
+| Service | Address |
+| --- | --- |
+| Network Management dashboard | `http://admin-services.home.arpa:8080` |
+| OpenSpeedTest | `http://admin-services.home.arpa` |
+| iperf3 | `iperf3 -c admin-services.home.arpa` |
+
 ## Services VM
 
 `services` (VM 110, `10.10.10.5`) runs on the servers network: Debian 13 cloud
 image created by `tofu/services`, configured by Ansible (`make services`) with
 Docker, unattended upgrades, and the guest agent. It has no management NIC.
+It now runs only the line monitoring below; it is rebuilt next as
+`server-services`, with Prometheus moving to the Mac mini.
 
 | Service | Address |
 | --- | --- |
-| Wi-Fi + speed dashboard | `http://services.home.arpa:8080` |
-| OpenSpeedTest | `http://services.home.arpa` |
-| iperf3 | `iperf3 -c services.home.arpa` |
 | Prometheus | `http://services.home.arpa:9090` (Grafana data source) |
 
 ### Monitoring
@@ -397,6 +413,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
 - [x] VLAN-aware LAN bridge; Pi-hole moved to the private admin network
+- [x] admin-services VM: dashboard (restricted SSH reads), OpenSpeedTest, iperf3
 - [x] Modem monitoring: exporter + Prometheus (30 days)
 - [x] Internet speed tests + constant pings (Prometheus)
 - [x] WAN traffic counters from the router (Prometheus)
