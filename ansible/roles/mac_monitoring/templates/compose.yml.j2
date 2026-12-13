@@ -1,6 +1,6 @@
 # {{ ansible_managed }}
 # Prometheus (stores the line monitoring, {{ monitoring_keep_days }} days) + Grafana
-# (http://mac-mini.home.arpa:{{ grafana_port }}). Data lives in Docker volumes in the Colima VM.
+# (http://grafana.home.arpa:{{ grafana_port }}). Data lives in Docker volumes in the Colima VM.
 services:
   prometheus:
     image: {{ prometheus_image }}
@@ -22,7 +22,7 @@ services:
     depends_on: [prometheus]
     env_file: [grafana.env]     # admin password (secrets), 0600
     environment:
-      GF_SERVER_ROOT_URL: "http://mac-mini.home.arpa:{{ grafana_port }}/"
+      GF_SERVER_ROOT_URL: "http://grafana.home.arpa:{{ grafana_port }}/"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
