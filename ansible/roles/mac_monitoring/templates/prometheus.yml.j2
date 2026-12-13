@@ -3,19 +3,20 @@ global:
   scrape_interval: 60s       # the modem itself is read every {{ modem_poll_seconds }}s by the exporter
 
 scrape_configs:
+  # Collectors on the server-services VM (they answer only this Mac)
   - job_name: modem
     static_configs:
-      - targets: ["127.0.0.1:{{ modem_exporter_port }}"]
+      - targets: ["{{ server_services_ip }}:{{ modem_exporter_port }}"]
 
   - job_name: speedtest
     static_configs:
-      - targets: ["127.0.0.1:{{ speedtest_exporter_port }}"]
+      - targets: ["{{ server_services_ip }}:{{ speedtest_exporter_port }}"]
 
   # Continuous pings. Each target gets a readable `name` label.
   - job_name: ping
     scrape_interval: 30s
     static_configs:
-      - targets: ["127.0.0.1:9374"]
+      - targets: ["{{ server_services_ip }}:{{ smokeping_port }}"]
     metric_relabel_configs:
 {% for t in line_ping_all %}
       - source_labels: [host]
@@ -27,7 +28,7 @@ scrape_configs:
   # Router WAN port counters only (everything else the router reports is dropped).
   - job_name: router
     static_configs:
-      - targets: ["10.10.10.1:9100"]
+      - targets: ["{{ router_metrics_address }}:{{ router_metrics_port }}"]
     metric_relabel_configs:
       - source_labels: [__name__, device]
         regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}'

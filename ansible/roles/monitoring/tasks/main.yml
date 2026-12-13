@@ -1,7 +1,10 @@
-# Monitoring on the services VM:
+# Line monitoring collectors on the server-services VM:
 #   modem-exporter (tools/modem-exporter) - reads the cable modem every 5 min
-#   Prometheus - stores everything for 30 days; Grafana (Mac mini) reads it
-# Everything is kept at most {{ monitoring_keep_days }} days.
+#   speedtest-exporter (Ookla CLI) - internet speed test every few hours
+#   smokeping_prober - constant pings: latency + loss
+# Prometheus + Grafana run on the Mac mini (roles/mac_monitoring) and are the
+# only thing allowed to read these (collectors_reader, nftables below).
+# Local files are kept at most {{ monitoring_keep_days }} days.
 
 - name: Ping targets (public defaults + private ones, e.g. the ISP's routers)
   ansible.builtin.set_fact:
@@ -40,7 +43,7 @@
     mode: "0644"
     content: |
       [Unit]
-      Description=Cable modem exporter (Prometheus metrics on 127.0.0.1:{{ modem_exporter_port }})
+      Description=Cable modem exporter (Prometheus metrics on :{{ modem_exporter_port }})
       After=network-online.target
       Wants=network-online.target
       [Service]
@@ -48,6 +51,7 @@
       Environment=MODEM_USER={{ modem_user }}
       Environment=MODEM_PASSWORD_FILE=%d/password
       Environment=POLL={{ modem_poll_seconds }}
+      Environment=BIND=0.0.0.0
       Environment=PORT={{ modem_exporter_port }}
       Environment=EVENTS_FILE=/var/lib/modem-exporter/events.jsonl
       Environment=KEEP_DAYS={{ monitoring_keep_days }}
@@ -68,44 +72,6 @@
     state: "{{ 'restarted' if (modem_app is changed or modem_pw is changed or modem_unit is changed) else 'started' }}"
     daemon_reload: "{{ modem_unit is changed }}"
   when: not ansible_check_mode
-
-# ---- Prometheus (Docker) ----
-- name: Prometheus directory
-  ansible.builtin.file:
-    path: /opt/prometheus
-    state: directory
-    mode: "0755"
-
-- name: Prometheus config
-  ansible.builtin.template:
-    src: prometheus.yml.j2
-    dest: /opt/prometheus/prometheus.yml
-    mode: "0644"
-    # Rejected before install if Prometheus' own checker finds a problem.
-    validate: docker run --rm -v %s:/check.yml:ro --entrypoint promtool {{ prometheus_image }} check config /check.yml
-  register: prom_config
-
-- name: Prometheus compose file
-  ansible.builtin.template:
-    src: prometheus-compose.yml.j2
-    dest: /opt/prometheus/compose.yml
-    mode: "0644"
-
-- name: Prometheus running
-  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
-  args:
-    chdir: /opt/prometheus
-  register: up
-  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
-  when: not ansible_check_mode
-
-# Restart, not reload: Ansible replaces the file, and a container keeps
-# reading the old copy it mounted - a reload would not see the change.
-- name: Prometheus restarts on changed config
-  ansible.builtin.command: docker compose restart prometheus
-  args:
-    chdir: /opt/prometheus
-  when: prom_config is changed and not ansible_check_mode and up is not changed
 
 # ---- internet speed tests (Ookla Speedtest CLI, tools/speedtest-exporter) ----
 - name: Ookla directory
@@ -143,12 +109,13 @@
     mode: "0644"
     content: |
       [Unit]
-      Description=Internet speed tests every {{ speedtest_interval_hours }} h (metrics on 127.0.0.1:{{ speedtest_exporter_port }})
+      Description=Internet speed tests every {{ speedtest_interval_hours }} h (metrics on :{{ speedtest_exporter_port }})
       After=network-online.target
       Wants=network-online.target
       [Service]
       Environment=SPEEDTEST_BIN=/opt/ookla/speedtest
       Environment=INTERVAL={{ (speedtest_interval_hours * 3600) | int }}
+      Environment=BIND=0.0.0.0
       Environment=PORT={{ speedtest_exporter_port }}
       Environment=RESULTS_FILE=/var/lib/speedtest-exporter/results.jsonl
       Environment=KEEP_DAYS={{ monitoring_keep_days }}
@@ -199,9 +166,9 @@
         smokeping:
           image: {{ smokeping_image }}
           restart: unless-stopped
-          network_mode: host        # metrics on :9374
+          network_mode: host        # metrics on :{{ smokeping_port }}
           cap_add: [NET_RAW]
-          command: ["--config.file=/config.yml", "--web.listen-address=127.0.0.1:9374"]
+          command: ["--config.file=/config.yml", "--web.listen-address=:{{ smokeping_port }}"]
           volumes:
             - ./config.yml:/config.yml:ro
 
@@ -211,4 +178,56 @@
     chdir: /opt/smokeping
   register: up_smoke
   changed_when: "'Started' in up_smoke.stderr or 'Recreated' in up_smoke.stderr or 'Created' in up_smoke.stderr"
+  when: not ansible_check_mode
+
+# ---- only the Mac mini's Prometheus may read the collectors ----
+# Its own nftables table, loaded by its own unit: Debian's nftables.service
+# would flush the whole ruleset, including Docker's rules.
+- name: nftables
+  ansible.builtin.apt:
+    name: nftables
+
+- name: Collector firewall rules
+  ansible.builtin.copy:
+    dest: /etc/homenet-collectors.nft
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/monitoring) - local changes are overwritten
+      table inet collectors
+      delete table inet collectors
+      table inet collectors {
+        chain input {
+          type filter hook input priority 0; policy accept;
+          iifname "lo" accept
+          tcp dport { {{ collector_ports | join(', ') }} } ip saddr {{ collectors_reader }} accept
+          tcp dport { {{ collector_ports | join(', ') }} } drop
+        }
+      }
+    validate: nft -c -f %s
+  register: collectors_nft
+
+- name: Collector firewall service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homenet-collectors-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Collector ports: only {{ collectors_reader }} (Prometheus on the Mac mini)
+      Before=network-pre.target
+      Wants=network-pre.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/homenet-collectors.nft
+      ExecStop=/usr/sbin/nft delete table inet collectors
+      [Install]
+      WantedBy=multi-user.target
+  register: collectors_fw_unit
+
+- name: Collector firewall active
+  ansible.builtin.systemd_service:
+    name: homenet-collectors-firewall
+    enabled: true
+    state: "{{ 'restarted' if (collectors_nft is changed or collectors_fw_unit is changed) else 'started' }}"
+    daemon_reload: "{{ collectors_fw_unit is changed }}"
   when: not ansible_check_mode

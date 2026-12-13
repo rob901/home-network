@@ -1,0 +1,84 @@
+# Prometheus + Grafana on the Mac mini (Docker via Colima, roles/mac_docker).
+# Prometheus scrapes the collectors on server-services and the router's WAN
+# counters; Grafana shows them. Nothing from the admin network comes here.
+
+- name: Ping targets (public defaults + private ones, e.g. the ISP's routers)
+  ansible.builtin.set_fact:
+    line_ping_all: "{{ line_ping_targets + (line_ping_targets_private | default([])) }}"
+
+- name: Monitoring directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ mac_monitoring_dir }}"
+    - "{{ mac_monitoring_dir }}/grafana-provisioning"
+    - "{{ mac_monitoring_dir }}/grafana-provisioning/datasources"
+
+- name: Prometheus config
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ mac_monitoring_dir }}/prometheus.yml"
+    mode: "0644"
+  register: prom_config
+
+# Checked with Prometheus' own tool before anything restarts.
+- name: Prometheus config is valid
+  ansible.builtin.command: >-
+    docker run --rm -v {{ mac_monitoring_dir }}/prometheus.yml:/check.yml:ro
+    --entrypoint promtool {{ prometheus_image }} check config /check.yml
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Grafana data source
+  ansible.builtin.template:
+    src: datasource.yml.j2
+    dest: "{{ mac_monitoring_dir }}/grafana-provisioning/datasources/prometheus.yml"
+    mode: "0644"
+  register: grafana_ds
+
+# Only used when Grafana creates its database (first start); change the
+# password later in Grafana itself or by resetting it with grafana cli.
+- name: Grafana admin password
+  ansible.builtin.copy:
+    dest: "{{ mac_monitoring_dir }}/grafana.env"
+    content: "GF_SECURITY_ADMIN_PASSWORD={{ grafana_admin_password }}\n"
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ mac_monitoring_dir }}/compose.yml"
+    mode: "0644"
+
+- name: Prometheus + Grafana running
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+  args:
+    chdir: "{{ mac_monitoring_dir }}"
+  register: up
+  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+  when: not ansible_check_mode
+
+# Restart, not reload: the container keeps reading the old copy of a
+# replaced file.
+- name: Restart on changed config
+  ansible.builtin.command: docker compose restart {{ item.svc }}
+  args:
+    chdir: "{{ mac_monitoring_dir }}"
+  loop:
+    - { svc: prometheus, changed: "{{ prom_config is changed }}" }
+    - { svc: grafana, changed: "{{ grafana_ds is changed }}" }
+  loop_control: { label: "{{ item.svc }}" }
+  when: item.changed | bool and up is not changed and not ansible_check_mode
+
+- name: Grafana answering
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/health"
+  register: _health
+  until: _health.status == 200
+  retries: 20
+  delay: 3
+  when: not ansible_check_mode

@@ -77,6 +77,7 @@ static_hosts:
   - { name: dns,    ip: "{{ pihole_ip }}" }  # Pi-hole VM (tofu/services)
   - { name: pihole, ip: "{{ pihole_ip }}" }  # http://pihole.home.arpa/admin (from admin)
   - { name: admin-services, ip: "{{ admin_services_vm.ip }}" }  # dashboard :8080 (from admin)
+  - { name: server-services, ip: "{{ server_services_ip }}" }  # line monitoring collectors
 
 # Pi-hole lives on the private admin network, so its address is private too:
 # pihole_vm.ip in private.yml (loaded by every playbook's load-config step).

@@ -15,16 +15,16 @@ variable "ssh_public_key_file" {
   type        = string
 }
 
-# Static, outside the DHCP pool (.100-.249). Also listed in static_hosts
-# (ansible/inventory/group_vars/all/network.yml) so it resolves as
-# services.home.arpa (its reservation in private.yml must use the same IP).
-variable "services_ip" {
+# Static, outside the DHCP pool (.100-.249). Also server_services_ip in
+# ansible/inventory/group_vars/all/monitoring.yml and named
+# server-services.home.arpa via static_hosts (network.yml).
+variable "server_services_ip" {
   type    = string
   default = "10.10.10.5"
 }
 
 variable "private_file" {
-  description = "Private network config outside the repo (HOMENET_PRIVATE). Holds the Pi-hole VM's admin-network address (pihole_vm: ip, gateway, vlan)."
+  description = "Private network config outside the repo (HOMENET_PRIVATE). Holds the admin-network VMs' addresses (pihole_vm, admin_services_vm: ip, gateway, vlan)."
   type        = string
 }
 
@@ -38,22 +38,8 @@ variable "pihole_vm_id" {
   default = 121
 }
 
-variable "services_vm_id" {
+variable "server_services_vm_id" {
   type    = number
   default = 110
 }
 
-variable "services_cores" {
-  type    = number
-  default = 2
-}
-
-variable "services_memory_mb" {
-  type    = number
-  default = 4096
-}
-
-variable "services_disk_gb" {
-  type    = number
-  default = 32
-}

@@ -1,0 +1,23 @@
+# Line monitoring, shared by the collectors (server-services VM,
+# roles/monitoring) and Prometheus + Grafana (Mac mini, roles/mac_monitoring).
+
+monitoring_keep_days: 30          # Prometheus, modem event log, speed test results
+server_services_ip: 10.10.10.5    # where the collectors run
+monitoring_host_ip: 10.10.10.10   # Mac mini: Prometheus, the only reader of the collectors
+
+router_metrics_address: 10.10.10.1   # the router's own WAN counters (group_vars/routers.yml)
+router_metrics_port: 9100
+modem_exporter_port: 9105
+speedtest_exporter_port: 9106
+smokeping_port: 9374
+modem_poll_seconds: 300
+
+# Constant pings: latency + loss. ISP-specific targets (they reveal your area)
+# go in private.yml as line_ping_targets_private.
+line_ping_targets:
+  - { name: modem, ip: 192.168.100.1 }        # the modem itself (local side)
+  - { name: cloudflare, ip: 1.1.1.1 }
+  - { name: google, ip: 8.8.8.8 }
+
+# Router's WAN port (as the router names it) - only its counters are kept.
+wan_device: eth1

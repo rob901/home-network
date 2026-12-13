@@ -29,3 +29,10 @@ mac_power_settings:
 # Wired only: Wi-Fi off, so the Mac can't also join the admin network (the
 # only path into management) - it did once, via iCloud-synced Wi-Fi passwords.
 mac_wifi_enabled: false
+
+# ---- monitoring (roles/mac_monitoring): Prometheus + Grafana ----
+mac_monitoring_dir: "/Users/{{ ansible_user }}/homenet/monitoring"
+prometheus_image: prom/prometheus:v3.17.0   # pinned; bump deliberately
+prometheus_max_size: 8GB
+grafana_image: grafana/grafana:13.3.3       # pinned; bump deliberately
+grafana_port: 3000                          # http://mac-mini.home.arpa:3000 (admin password: grafana_admin_password in secrets)

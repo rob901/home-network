@@ -45,8 +45,8 @@ mgmt_admin_ips: []
 # Router metrics (prometheus-node-exporter-lua, in the image): served only on
 # the router's address in `interface`, and the firewall lets only `allow_from`
 # reach that port. Nothing is forwarded into management; this is the router
-# itself answering. Prometheus on the services VM keeps only the WAN numbers.
+# itself answering. Prometheus on the Mac mini keeps only the WAN numbers.
 router_metrics:
-  interface: servers          # listens on 10.10.10.1 only
-  port: 9100
-  allow_from: [10.10.10.5]    # services VM (Prometheus)
+  interface: servers          # listens on router_metrics_address only
+  port: "{{ router_metrics_port }}"
+  allow_from: ["{{ monitoring_host_ip }}"]   # Mac mini (Prometheus)

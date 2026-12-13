@@ -125,7 +125,7 @@ bootstrap/        one-time setup: Proxmox API token, secrets store
 image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
                   an image.conf + first-boot defaults; built by image/build.sh
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
-tofu/services/    OpenTofu stack: dns + services VMs (Debian + Docker) on the servers network
+tofu/services/    OpenTofu stack: pihole + admin-services (admin) and server-services (servers) VMs
 tofu/modules/     shared OpenTofu modules (debian-vm)
 tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
@@ -133,7 +133,7 @@ Makefile          entry point for everything — run `make help`
 ```
 
 OpenTofu stacks are split by blast radius: `tofu/core` holds the network
-foundation; `tofu/services` holds the services VM (`make plan STACK=services`).
+foundation; `tofu/services` holds the service VMs (`make plan STACK=services`).
 
 ## Common tasks
 
@@ -160,7 +160,7 @@ make ap-images            # ap1, ap2, ap3
 make router-check         # dry run with diffs
 make router               # apply (auto-rolls back within 90s if the router becomes unreachable)
 
-# services VM (servers network, 10.10.10.5)
+# server-services VM (servers network, 10.10.10.5)
 make plan STACK=services && make apply STACK=services
 make services-check       # dry run
 make services             # Docker + line monitoring collectors
@@ -287,25 +287,33 @@ devices can open it. Debian 13 cloud image from `tofu/services`, configured by
 | OpenSpeedTest | `http://admin-services.home.arpa` |
 | iperf3 | `iperf3 -c admin-services.home.arpa` |
 
-## Services VM
+## Line monitoring (server-services VM + Mac mini)
 
-`services` (VM 110, `10.10.10.5`) runs on the servers network: Debian 13 cloud
-image created by `tofu/services`, configured by Ansible (`make services`) with
-Docker, unattended upgrades, and the guest agent. It has no management NIC.
-It now runs only the line monitoring below; it is rebuilt next as
-`server-services`, with Prometheus moving to the Mac mini.
+`server-services` (VM 110, `10.10.10.5`, 1 CPU / 2 GB) runs on the servers
+network: Debian 13 cloud image created by `tofu/services`, configured by
+Ansible (`make services`) with Docker, unattended upgrades, the guest agent and
+the collectors below. It has no management NIC. The collectors answer **only
+the Mac mini** (`collectors_reader`): an nftables table of its own drops their
+ports for everyone else (Debian's `nftables.service` is not used - it would
+flush Docker's rules).
+
+Prometheus + Grafana run on the Mac mini (`make mac`, `roles/mac_monitoring`):
 
 | Service | Address |
 | --- | --- |
-| Prometheus | `http://services.home.arpa:9090` (Grafana data source) |
+| Grafana | `http://mac-mini.home.arpa:3000` - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
+| Prometheus | Mac mini only (`127.0.0.1:9090`); UI via `ssh -L 9090:127.0.0.1:9090 <user>@mac-mini.home.arpa` |
 
-### Monitoring
+Grafana's admin password is applied when Grafana first creates its database;
+afterwards change it in Grafana. Nothing from the admin network (Wi-Fi,
+Pi-hole) goes to Grafana: those stay in their own pages, so nothing has to
+cross from admin into servers.
 
 - **Modem exporter** (`tools/modem-exporter`, systemd): reads the cable modem's
   status page (`192.168.100.1`, Netgear CM1200) every 5 minutes - downstream
   power/SNR/errors per channel, the DOCSIS 3.1 (OFDM) channel, upstream power,
   and new event-log entries (`/var/lib/modem-exporter/events.jsonl`, MAC
-  addresses stripped). Metrics on `127.0.0.1:9105` for Prometheus. Password:
+  addresses stripped). Metrics on `:9105` for Prometheus. Password:
   `modem_password` in secrets, handed to the service as a systemd credential.
 - **Internet speed tests** (`tools/speedtest-exporter`, official Ookla CLI,
   sha256-pinned): every 4 h (~1 GB per test at 600 Mbit/s - mind data caps),
@@ -320,15 +328,15 @@ It now runs only the line monitoring below; it is rebuilt next as
   against what the rest of the house was using at that moment. The exporter
   listens only on the router's servers address (`10.10.10.1:9100`) and one
   firewall rule (`router_metrics` in `group_vars/routers.yml`) lets only the
-  services VM reach that port. Nothing on the servers network can reach the
+  Mac mini reach that port. Nothing on the servers network can reach the
   management network. WAN Mbit/s: `rate(node_network_receive_bytes_total{job="router"}[2m]) * 8 / 1e6`.
-- **Prometheus** (Docker, pinned): scrapes every 60 s. Useful queries:
+- **Prometheus** (Docker on the Mac mini, pinned): scrapes every 60 s. Useful queries:
   `min(modem_ds_power_dbmv)`, `rate(modem_ds_uncorrectable_total[15m])`,
   `modem_ofdm_mer_db`, `speedtest_download_mbps`, and ping loss:
   `1 - rate(smokeping_response_duration_seconds_count[5m]) / rate(smokeping_requests_total[5m])`.
-  The Prometheus config is checked with promtool before it's installed.
+  The Prometheus config is checked with promtool before Prometheus restarts.
 - **Retention: 30 days everywhere** - Prometheus (8 GB backstop), the modem
-  event log, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
+  event log, speed test results, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
   Docker container logs capped at 3 x 10 MB each.
 
 ## Mac mini (servers network)
@@ -398,7 +406,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 | --- | --- |
 | Proxmox UI | `https://192.168.109.2:8006` |
 | Router (LuCI) | `https://192.168.109.1` |
-| SSH | `ssh -i <your key> root@192.168.109.1` (router), `root@192.168.109.2` (Proxmox), `admin@10.10.10.5` (services VM) |
+| SSH | `ssh -i <your key> root@192.168.109.1` (router), `root@192.168.109.2` (Proxmox), `admin@10.10.10.5` (server-services VM) |
 
 ## Status / roadmap
 
@@ -419,6 +427,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] WAN traffic counters from the router (Prometheus)
 - [x] Mac mini: Docker via Colima, starts at boot (Ansible)
 - [x] Dashboard: menu, Connections (all devices by network + details), Join Guest QR
-- [ ] Grafana (Mac mini), WireGuard, SQM
+- [x] server-services VM (collectors only) + Prometheus/Grafana on the Mac mini
+- [ ] Grafana dashboards, WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

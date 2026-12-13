@@ -5,8 +5,8 @@
 #             own VM: DNS is infrastructure and must not restart with app updates.
 #   admin-services  admin network  Wi-Fi dashboard, OpenSpeedTest, iperf3
 #             (make admin-services).
-#   services  10.10.10.5 (servers)  line monitoring collectors + Prometheus
-#             (make services). Rebuilt as server-services next.
+#   server-services  10.10.10.5 (servers)  line monitoring collectors, read
+#             only by Prometheus on the Mac mini (make services).
 
 # Debian 13 cloud image, downloaded by Proxmox itself into the import area.
 resource "proxmox_download_file" "debian" {
@@ -70,24 +70,21 @@ module "admin_services" {
   startup_order  = 3
 }
 
-module "services" {
+# Line monitoring collectors on the servers network (make services): modem,
+# internet speed tests, constant pings. They answer only the Mac mini, where
+# Prometheus + Grafana run. Rebuilt fresh from the old all-in-one services VM.
+module "server_services" {
   source         = "../modules/debian-vm"
   node_name      = var.node_name
-  name           = "services"
-  vm_id          = var.services_vm_id
-  description    = "Debian + Docker for self-hosted services. Managed by OpenTofu (tofu/services) + Ansible."
-  tags           = ["services", "debian"]
+  name           = "server-services"
+  vm_id          = var.server_services_vm_id
+  description    = "Line monitoring collectors (modem, speed tests, pings). Managed by OpenTofu (tofu/services) + Ansible (make services)."
+  tags           = ["servers", "monitoring", "debian"]
   image_id       = proxmox_download_file.debian.id
-  ip             = var.services_ip
+  ip             = var.server_services_ip
   ssh_public_key = local.ssh_public_key
-  cores          = var.services_cores
-  memory_mb      = var.services_memory_mb
-  disk_gb        = var.services_disk_gb
+  cores          = 1
+  memory_mb      = 2048
+  disk_gb        = 16
   startup_order  = 3
-}
-
-# The services VM predates the module; keep the same VM (no rebuild).
-moved {
-  from = proxmox_virtual_environment_vm.services
-  to   = module.services.proxmox_virtual_environment_vm.this
 }

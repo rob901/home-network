@@ -15,3 +15,4 @@
 
   roles:
     - mac_docker
+    - mac_monitoring
