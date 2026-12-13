@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Wi-Fi signal</title>
+<style>
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    /* APs: categorical slots 1-3 (dark) */
+    --ap1: #338ced; --ap2: #e76624; --ap3: #00a888;
+    /* status (reserved for signal quality; always shown with a label) */
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.35 -apple-system, system-ui, sans-serif;
+         padding: max(12px, env(safe-area-inset-top)) 12px 24px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); text-transform: uppercase;
+       letter-spacing: .04em; margin: 20px 4px 8px; }
+  .card { background: var(--surface); border-radius: 14px; padding: 14px; }
+  .muted { color: var(--ink-2); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .hero { display: flex; align-items: baseline; gap: 10px; }
+  .hero .num { font-size: 64px; font-weight: 700; letter-spacing: -.02em;
+               font-variant-numeric: tabular-nums; line-height: 1; }
+  .hero .unit { font-size: 20px; color: var(--ink-2); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+          border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; }
+  .pill.warning { color: #0b0b0b; }
+  .pill::before { content: attr(data-icon); }
+  .apdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .meter { position: relative; height: 10px; border-radius: 5px; background: var(--grid); margin-top: 14px; }
+  .meter > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
+  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); margin-top: 4px; }
+  .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .meta div { font-size: 12px; color: var(--ink-2); }
+  .meta b { display: block; font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  svg text { fill: var(--ink-2); font-size: 11px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); margin-top: 6px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .link, .client { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0;
+                   border-top: 1px solid var(--grid); }
+  .link:first-child, .client:first-child { border-top: 0; padding-top: 0; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--grid); position: relative; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+  .val { font-variant-numeric: tabular-nums; text-align: right; }
+  .you-tag { font-size: 11px; font-weight: 700; color: var(--page); background: var(--ink); border-radius: 4px; padding: 1px 5px; }
+  .tip { position: absolute; pointer-events: none; background: #2a2a2a; border: 1px solid var(--axis);
+         border-radius: 8px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; }
+  #status { font-size: 12px; text-align: center; margin-top: 18px; }
+  .chartwrap { position: relative; }
+</style>
+</head>
+<body>
+
+<section class="card" id="you">
+  <div class="muted">Waiting for data…</div>
+</section>
+
+<h2>Your signal over time</h2>
+<section class="card">
+  <div class="chartwrap">
+    <svg id="chart" width="100%" height="180" role="img" aria-label="Your signal strength over time, coloured by access point"></svg>
+    <div class="tip" id="tip"></div>
+  </div>
+  <div class="legend" id="legend"></div>
+</section>
+
+<h2>Saved spots</h2>
+<section class="card">
+  <form id="spotform" class="row">
+    <input id="spotname" placeholder="Where are you? e.g. kitchen" autocomplete="off"
+      style="flex:1;min-width:0;background:var(--page);color:var(--ink);border:1px solid var(--axis);border-radius:10px;padding:10px;font:inherit">
+    <button style="background:var(--ink);color:var(--page);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600">Save this spot</button>
+  </form>
+  <div class="muted" id="spotmsg" style="font-size:12px;margin-top:6px">Stand still ~10 s first; saves your average over the last 10 s.</div>
+  <div id="spots" style="margin-top:10px"></div>
+</section>
+
+<h2>Mesh links between APs</h2>
+<section class="card" id="links"></section>
+
+<h2>All Wi-Fi devices</h2>
+<section class="card" id="clients"></section>
+
+<div id="status" class="muted"></div>
+
+<script>
+const AP_COLOR = { ap1: 'var(--ap1)', ap2: 'var(--ap2)', ap3: 'var(--ap3)' };
+const apColor = n => AP_COLOR[n] || 'var(--ink-2)';
+const MIN = -90, MAX = -30;           // dBm range shown
+const pct = s => Math.max(0, Math.min(100, (s - MIN) / (MAX - MIN) * 100));
+
+// Signal rating -> status colour + label + icon (never colour alone)
+function rate(s) {
+  if (s == null) return { label: 'no signal', cls: 'critical', icon: '✕' };
+  if (s >= -60) return { label: 'Excellent', cls: 'good', icon: '●' };
+  if (s >= -67) return { label: 'Good', cls: 'good', icon: '●' };
+  if (s >= -72) return { label: 'Fair', cls: 'warning', icon: '▲' };
+  if (s >= -78) return { label: 'Weak', cls: 'serious', icon: '▲' };
+  return { label: 'Poor', cls: 'critical', icon: '✕' };
+}
+const pill = s => { const r = rate(s); return `<span class="pill ${r.cls}" data-icon="${r.icon}" style="background:var(--${r.cls})">${r.label}</span>`; };
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const mbps = v => v == null ? '–' : (v >= 100 ? Math.round(v) : v.toFixed(1));
+
+function renderYou(d) {
+  const el = document.getElementById('you');
+  let me = null;
+  for (const ap of d.aps) for (const c of ap.clients) if (c.you) me = { ...c, ap: ap.name };
+  if (!d.you) {
+    el.innerHTML = `<div><b>Can't identify this device.</b></div>
+      <div class="muted" style="margin-top:6px">Viewing from ${esc(d.client_ip)}. Join the admin Wi-Fi network with DHCP so the router knows this phone.</div>`;
+    return;
+  }
+  if (!me) {
+    el.innerHTML = `<div><b>This phone isn't connected to any AP right now.</b></div>`;
+    return;
+  }
+  const r = rate(me.signal);
+  el.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <div class="row"><span class="apdot" style="background:${apColor(me.ap)}"></span>
+        <b style="font-size:18px">Connected to ${esc(me.ap.toUpperCase())}</b></div>
+      ${pill(me.signal)}
+    </div>
+    <div class="hero" style="margin-top:12px"><span class="num">${me.signal}</span><span class="unit">dBm</span></div>
+    <div class="meter" aria-hidden="true"><i style="width:${pct(me.signal)}%;background:var(--${r.cls})"></i></div>
+    <div class="ticks"><span>−90 poor</span><span>−72</span><span>−60</span><span>−30 strong</span></div>
+    <div class="meta">
+      <div>Band<b>${esc(me.band)}</b></div>
+      <div>Down Mbit/s<b>${mbps(me.tx)}</b></div>
+      <div>Up Mbit/s<b>${mbps(me.rx)}</b></div>
+    </div>`;
+}
+
+let chartPts = [];
+function renderChart(hist) {
+  const svg = document.getElementById('chart');
+  const W = svg.clientWidth || 340, H = 180, L = 34, R = 8, T = 8, B = 22;
+  const now = Date.now() / 1000, span = 300;  // last 5 minutes
+  const x = t => L + (1 - (now - t) / span) * (W - L - R);
+  const y = s => T + (1 - (Math.max(MIN, Math.min(MAX, s)) - MIN) / (MAX - MIN)) * (H - T - B);
+  let g = '';
+  for (const v of [-30, -60, -72, -90]) {
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>`;
+    g += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  g += `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--axis)"/>`;
+  for (const m of [5, 4, 3, 2, 1, 0]) g += `<text x="${x(now - m * 60)}" y="${H - 6}" text-anchor="middle">${m ? '−' + m + 'm' : 'now'}</text>`;
+  const pts = hist.filter(p => now - p[0] <= span);
+  chartPts = pts.map(p => ({ x: x(p[0]), y: y(p[1]), s: p[1], ap: p[2], t: p[0] }));
+  // one path per contiguous AP run, so colour follows the AP
+  let run = [], paths = '';
+  const flush = () => { if (run.length) paths += `<polyline fill="none" stroke="${apColor(run[0].ap)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${run.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ')}"/>`; };
+  for (const p of chartPts) { if (run.length && run[run.length - 1].ap !== p.ap) { flush(); run = [run[run.length - 1]]; run[0] = { ...run[0], ap: p.ap }; } run.push(p); }
+  flush();
+  const last = chartPts[chartPts.length - 1];
+  if (last) paths += `<circle cx="${last.x}" cy="${last.y}" r="5" fill="${apColor(last.ap)}" stroke="var(--surface)" stroke-width="2"/>`;
+  if (!pts.length) paths += `<text x="${(W + L) / 2}" y="${H / 2}" text-anchor="middle">No history yet</text>`;
+  svg.innerHTML = g + paths + `<line id="xh" y1="${T}" y2="${H - B}" stroke="var(--ink-2)" stroke-width="1" visibility="hidden"/>`;
+  const seen = [...new Set(pts.map(p => p[2]))].sort();
+  document.getElementById('legend').innerHTML = seen.length > 0
+    ? seen.map(a => `<span><span class="apdot" style="background:${apColor(a)}"></span>${a.toUpperCase()}</span>`).join('') : '';
+}
+
+// crosshair + tooltip (touch and mouse)
+(function () {
+  const svg = document.getElementById('chart'), tip = document.getElementById('tip');
+  function show(ev) {
+    if (!chartPts.length) return;
+    const rect = svg.getBoundingClientRect();
+    const px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+    const p = chartPts.reduce((a, b) => Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a);
+    const xh = document.getElementById('xh'); xh.setAttribute('x1', p.x); xh.setAttribute('x2', p.x); xh.setAttribute('visibility', 'visible');
+    const ago = Math.round(Date.now() / 1000 - p.t);
+    tip.innerHTML = `<b>${p.s} dBm</b> · ${rate(p.s).label}<br><span class="muted">${p.ap.toUpperCase()} · ${ago}s ago</span>`;
+    tip.style.display = 'block';
+    tip.style.left = Math.min(rect.width - tip.offsetWidth, Math.max(0, p.x - tip.offsetWidth / 2)) + 'px';
+    tip.style.top = Math.max(0, p.y - 52) + 'px';
+  }
+  function hide() { tip.style.display = 'none'; const xh = document.getElementById('xh'); if (xh) xh.setAttribute('visibility', 'hidden'); }
+  svg.addEventListener('mousemove', show); svg.addEventListener('touchstart', show, { passive: true });
+  svg.addEventListener('touchmove', show, { passive: true });
+  svg.addEventListener('mouseleave', hide); svg.addEventListener('touchend', () => setTimeout(hide, 1500));
+})();
+
+function renderLinks(links) {
+  // one row per AP pair, using the weaker direction
+  const pairs = {};
+  for (const l of links) {
+    const k = [l.from, l.to].sort().join(' ↔ ');
+    if (!pairs[k] || (l.signal ?? -999) < (pairs[k].signal ?? -999)) pairs[k] = l;
+  }
+  const rows = Object.entries(pairs).sort();
+  document.getElementById('links').innerHTML = rows.length ? rows.map(([k, l]) => {
+    const r = rate(l.signal);
+    return `<div class="link">
+      <div><b>${esc(k.toUpperCase())}</b></div>
+      <div class="val">${l.signal} dBm ${pill(l.signal)}</div>
+      <div class="bar"><i style="width:${pct(l.signal)}%;background:var(--${r.cls})"></i></div>
+    </div>`;
+  }).join('') : '<div class="muted">No mesh links reported.</div>';
+}
+
+function renderClients(aps) {
+  const rows = [];
+  for (const ap of aps) {
+    if (!ap.ok) { rows.push(`<div class="client"><div><b>${ap.name.toUpperCase()}</b> <span class="muted">unreachable</span></div><div></div></div>`); continue; }
+    for (const c of ap.clients) {
+      const r = rate(c.signal);
+      rows.push(`<div class="client">
+        <div class="row"><span class="apdot" style="background:${apColor(ap.name)}"></span>
+          <span><b>${esc(c.name || c.ip || c.mac)}</b> ${c.you ? '<span class="you-tag">YOU</span>' : ''}<br>
+          <span class="muted" style="font-size:12px">${ap.name.toUpperCase()} · ${esc(c.ssid)} · ${esc(c.band)}</span></span></div>
+        <div class="val">${c.signal} dBm<br>${pill(c.signal)}</div>
+        <div class="bar"><i style="width:${pct(c.signal)}%;background:var(--${r.cls})"></i></div>
+      </div>`);
+    }
+  }
+  document.getElementById('clients').innerHTML = rows.join('') || '<div class="muted">No clients.</div>';
+}
+
+function renderSpots(spots) {
+  const el = document.getElementById('spots');
+  el.innerHTML = spots.length ? spots.slice().reverse().map(s => {
+    const sig = +s.signal_avg, r = rate(sig);
+    return `<div class="client">
+      <div class="row"><span class="apdot" style="background:${apColor(s.ap)}"></span>
+        <span><b>${esc(s.spot)}</b><br><span class="muted" style="font-size:12px">${esc(String(s.ap).toUpperCase())} · ${esc(s.band)} · ${esc(String(s.time).slice(11, 16))} · range ${esc(s.signal_min)} to ${esc(s.signal_max)}</span></span></div>
+      <div class="val">${sig} dBm<br>${pill(sig)}</div>
+      <div class="bar"><i style="width:${pct(sig)}%;background:var(--${r.cls})"></i></div>
+    </div>`;
+  }).join('') : '';
+}
+
+document.getElementById('spotform').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const input = document.getElementById('spotname'), msg = document.getElementById('spotmsg');
+  msg.textContent = 'Saving…';
+  try {
+    const r = await (await fetch('/api/spot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ spot: input.value }) })).json();
+    if (r.ok) { msg.textContent = `Saved “${r.spot.spot}”: ${r.spot.signal_avg} dBm on ${r.spot.ap.toUpperCase()}`; input.value = ''; tick(); }
+    else msg.textContent = 'Not saved: ' + r.error;
+  } catch (e) { msg.textContent = 'Not saved: lost connection'; }
+});
+
+async function tick() {
+  try {
+    const d = await (await fetch('/api', { cache: 'no-store' })).json();
+    renderYou(d); renderChart(d.history); renderLinks(d.links); renderClients(d.aps); renderSpots(d.spots || []);
+    const age = Math.round(Date.now() / 1000 - d.updated);
+    document.getElementById('status').textContent = `Updated ${age}s ago · refreshes every 2s`;
+  } catch (e) {
+    document.getElementById('status').textContent = 'Lost connection to the dashboard server…';
+  }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

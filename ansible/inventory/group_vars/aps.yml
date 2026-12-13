@@ -26,3 +26,29 @@ wifi_htmode_2g: HE20
 mesh_enabled: true
 mesh_id: homenet-mesh      # broadcast in mesh beacons; not secret
 mesh_band: 5g
+
+# Extra packages installed on running APs (they're also in image/ap/image.conf for
+# fresh flashes). Fetched on the laptop - APs may have no internet - and checked
+# twice: sha256 here, then apk verifies OpenWrt's signature on the AP.
+ap_feed: https://downloads.openwrt.org/releases/25.12.6/packages/aarch64_cortex-a53
+ap_packages:
+  - name: usteer
+    file: packages/usteer-2025.10.04~1d6524c6-r1.apk
+    sha256: c0852a30f8caddb3bb787f3ce03537ecfa1c5f31e4e4e5adbe58f863efcd9254
+  - name: luci-app-usteer
+    file: luci/luci-app-usteer-26.345.78775~a82301f.apk
+    sha256: 455b35346b2913ccd8b6cc3f2cc5a9ba3cf1da4ed3407cb85b8b10102a43b41f
+
+# usteer: client steering between APs. The APs share what they hear over the
+# management network; a client that drops below roam_* is asked (802.11v BSS
+# transition) to move to an AP that hears it at least signal_diff_threshold dB
+# better, and disconnected if it ignores the request. Negative values are dBm.
+usteer:
+  roam_scan_snr: -60          # below this, ask the client to scan (802.11k beacon report)
+  roam_trigger_snr: -65       # below this, steer it to a better AP (walk-test: -75 left clients
+                              # at -80 to -88 before they moved)
+  roam_trigger_interval: 10000  # ms between steering attempts
+  signal_diff_threshold: 8    # only to an AP that is this many dB better (prevents ping-pong)
+  aggressiveness: 3           # BSS transition request with disassociation-imminent timer
+  band_steering_interval: 30000   # also nudge strong 2.4 GHz clients onto 5 GHz
+  band_steering_min_snr: -60

@@ -83,6 +83,89 @@
   when: rootpw_set is changed
   no_log: true
 
+# ---- extra packages (fetched on the laptop; the AP may have no internet) ----
+- name: Check installed packages
+  ansible.builtin.command: "apk info -e {{ ap_packages | map(attribute='name') | join(' ') }}"
+  register: pkgs_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Installed from a local copy of the feed: its signed index (packages.adb) plus
+# the package files. apk on the AP checks OpenWrt's signature on the index and
+# each package against it - same trust as installing over the internet.
+- name: Install missing packages
+  when: (ap_packages | map(attribute='name') | difference(pkgs_installed.stdout_lines)) | length > 0
+  vars:
+    cache: "{{ lookup('env', 'HOME') }}/.cache/home-network/apk"
+    feeds: "{{ ap_packages | map(attribute='file') | map('dirname') | unique | list }}"
+  block:
+    - name: Package cache on the laptop
+      ansible.builtin.file:
+        path: "{{ cache }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ feeds }}"
+      delegate_to: localhost
+      run_once: true
+      check_mode: false
+
+    - name: Download feed indexes (signed; verified on the AP)
+      ansible.builtin.get_url:
+        url: "{{ ap_feed }}/{{ item }}/packages.adb"
+        dest: "{{ cache }}/{{ item }}/packages.adb"
+        force: true
+        mode: "0644"
+      loop: "{{ feeds }}"
+      delegate_to: localhost
+      run_once: true
+      check_mode: false
+      changed_when: false
+
+    - name: Download packages (sha256 pinned)
+      ansible.builtin.get_url:
+        url: "{{ ap_feed }}/{{ item.file }}"
+        dest: "{{ cache }}/{{ item.file }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        mode: "0644"
+      loop: "{{ ap_packages }}"
+      delegate_to: localhost
+      run_once: true
+      check_mode: false
+
+    - name: Copy the local feed to the AP
+      ansible.builtin.copy:
+        src: "{{ cache }}/"
+        dest: /tmp/homenet-feed/
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Install packages from the local feed
+      ansible.builtin.command: >-
+        apk add --no-network --repositories-file /dev/null
+        {% for f in feeds %}--repository /tmp/homenet-feed/{{ f }}/packages.adb {% endfor %}
+        {{ ap_packages | map(attribute='name') | join(' ') }}
+      when: not ansible_check_mode
+
+    - name: Remove the local feed copy
+      ansible.builtin.file:
+        path: /tmp/homenet-feed
+        state: absent
+
+# ---- usteer (client steering) ----
+- name: Render usteer config
+  ansible.builtin.template:
+    src: usteer.j2
+    dest: /etc/config/usteer
+    mode: "0644"
+  register: usteer_config
+
+- name: Enable usteer
+  ansible.builtin.service:
+    name: usteer
+    enabled: true
+  when: not ansible_check_mode
+
 # ---- config files, applied with automatic rollback ----
 - name: Install rollback helper
   ansible.builtin.copy:
@@ -141,3 +224,9 @@
       ansible.builtin.command: start-stop-daemon -K -p /var/run/homenet-rollback.pid
       changed_when: false
       failed_when: false
+
+- name: Restart usteer (after Wi-Fi changes, so it picks up every interface)
+  ansible.builtin.service:
+    name: usteer
+    state: restarted
+  when: (usteer_config is changed or ap_wireless is changed) and not ansible_check_mode

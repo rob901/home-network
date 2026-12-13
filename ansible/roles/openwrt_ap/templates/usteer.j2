@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Source: ansible/inventory/group_vars/aps.yml (usteer)
+# Option reference: https://openwrt.org/docs/guide-user/network/wifi/usteer
+
+config usteer
+	option network '{{ mgmt.name }}'   # APs talk to each other on management
+	option syslog '1'
+	option local_mode '0'
+	option ipv6 '0'
+	option debug_level '2'
+{% for k, v in usteer | dictsort %}
+	option {{ k }} '{{ v }}'
+{% endfor %}

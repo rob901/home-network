@@ -21,7 +21,7 @@ export HOMENET_SECRETS HOMENET_PRIVATE SSH_KEY SOPS_AGE_KEY_FILE
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -45,6 +45,8 @@ help:
 	@echo "  router           apply router configuration"
 	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
 	@echo "  aps              apply access point configuration (LIMIT=ap1 for one)"
+	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
+	@echo "  wifi-web         live signal dashboard for a phone on the admin Wi-Fi (:8080)"
 	@echo "Safety"
 	@echo "  scan             secret scan of git history + staged changes"
 
@@ -120,6 +122,12 @@ aps-check:
 
 aps:
 	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT))
+
+wifi-status:
+	@tools/wifi-status.sh
+
+wifi-web:
+	@python3 tools/wifi-web/server.py
 
 # ---- safety ----
 scan:  ## committed history + staged changes (ignored files like build/ are excluded)

@@ -197,7 +197,19 @@ so guests can't reach each other across APs.
 ```bash
 make aps-check            # dry run, all APs
 make aps LIMIT=ap2        # apply to one AP
+make wifi-status          # mesh links + every client's AP, band, signal, speed
+make wifi-web             # live dashboard for a phone on the admin Wi-Fi (:8080);
+                          # records to ~/.local/share/home-network/wifi-survey/
 ```
+
+Roaming: **usteer** runs on every AP. The APs share what they hear over
+management and steer clients (802.11k/v) to an AP that hears them clearly
+better (thresholds in `group_vars/aps.yml`, tuned from walk-tests). Extra
+packages like usteer are installed offline: Ansible copies the feed's signed
+index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
+
+The dashboard needs the laptop to answer the admin network over its
+management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
 
 Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan1`
 (`192.168.109.10`, no router), uncomment it in `ansible/inventory/hosts.yml`,

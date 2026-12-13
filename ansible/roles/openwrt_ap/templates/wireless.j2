@@ -36,13 +36,16 @@ config wifi-iface '{{ n.name }}_{{ r.band }}'
 {% if w.isolate %}
 	option isolate '1'
 {% endif %}
+	# 802.11k (neighbor/beacon reports) + 802.11v (BSS transition): lets usteer
+	# ask a client to move to a better AP instead of just disconnecting it.
+	option ieee80211k '1'
+	option bss_transition '1'
 {% if w.roaming %}
+	# 802.11r fast transition: re-key in a few ms when moving between APs
 	option ieee80211r '1'
 	option mobility_domain '{{ (ssid | hash("md5"))[:4] }}'
 	option ft_over_ds '0'
 	option ft_psk_generate_local '1'
-	option ieee80211k '1'
-	option bss_transition '1'
 {% endif %}
 {% endfor %}
 {% endfor %}
