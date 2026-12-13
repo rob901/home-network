@@ -1,0 +1,77 @@
+# Pi-hole (Docker, host networking) on the dns VM. The router forwards all
+# DNS here first (dns_forwarders in network.yml), Quad9 as fallback.
+
+# Debian's systemd-resolved holds 127.0.0.53:53; stop its stub listener so
+# Pi-hole can bind port 53. The VM itself keeps resolving via the router.
+- name: dig (for the health check and troubleshooting)
+  ansible.builtin.apt:
+    name: bind9-dnsutils
+
+- name: resolved config directory
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    mode: "0755"
+
+- name: resolved - no local stub listener
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/no-stub.conf
+    mode: "0644"
+    content: |
+      [Resolve]
+      DNSStubListener=no
+  register: resolved_conf
+
+- name: resolved restarted
+  ansible.builtin.systemd_service:
+    name: systemd-resolved
+    state: restarted
+  when: resolved_conf is changed
+
+- name: resolv.conf points at the real upstream (not the stub)
+  ansible.builtin.file:
+    src: /run/systemd/resolve/resolv.conf
+    dest: /etc/resolv.conf
+    state: link
+    force: true
+
+- name: Pi-hole directory
+  ansible.builtin.file:
+    path: /opt/pihole
+    state: directory
+    mode: "0700"
+
+# Contains the admin password: root-only, and never shown in diffs.
+- name: Pi-hole compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /opt/pihole/compose.yml
+    mode: "0600"
+  diff: false
+  register: pihole_compose
+
+- name: Pi-hole running
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+  args:
+    chdir: /opt/pihole
+  register: up
+  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+  when: not ansible_check_mode
+
+- name: Pi-hole answering DNS
+  ansible.builtin.command: dig +short +time=2 +tries=15 @127.0.0.1 {{ pihole_test_domain }}
+  register: dig
+  changed_when: false
+  failed_when: dig.rc != 0 or dig.stdout == ''
+  retries: 10
+  delay: 3
+  until: dig.rc == 0 and dig.stdout != ''
+  when: not ansible_check_mode
+
+# Pi-hole silently falls back to defaults for invalid FTLCONF_* values.
+- name: Pi-hole accepted every setting
+  ansible.builtin.shell: docker logs --since 10m pihole-pihole-1 2>&1 | grep 'FTLCONF_.* is invalid' || true
+  register: ftl_invalid
+  changed_when: false
+  failed_when: ftl_invalid.stdout != ''
+  when: not ansible_check_mode

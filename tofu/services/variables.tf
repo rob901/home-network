@@ -23,6 +23,18 @@ variable "services_ip" {
   default = "10.10.10.5"
 }
 
+# Pi-hole. Static, outside the DHCP pool; named dns/pihole.home.arpa
+# (static_hosts in ansible/inventory/group_vars/all/network.yml).
+variable "dns_ip" {
+  type    = string
+  default = "10.10.10.53"
+}
+
+variable "dns_vm_id" {
+  type    = number
+  default = 111
+}
+
 variable "services_vm_id" {
   type    = number
   default = 110

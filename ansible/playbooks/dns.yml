@@ -1,0 +1,14 @@
+# Configure the dns VM: Debian + Docker + Pi-hole.
+#   make dns-check   # dry run with diff (the compose file's password is never shown)
+#   make dns         # apply
+- name: Configure dns VM (Pi-hole)
+  hosts: dns_vms
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - debian_docker
+    - pihole

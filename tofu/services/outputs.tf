@@ -1,7 +1,6 @@
-output "services" {
+output "vms" {
   value = {
-    vm_id = proxmox_virtual_environment_vm.services.vm_id
-    ip    = var.services_ip
-    ssh   = "ssh admin@${var.services_ip}"
+    dns      = { vm_id = module.dns.vm_id, ip = module.dns.ip, ssh = "ssh admin@${module.dns.ip}" }
+    services = { vm_id = module.services.vm_id, ip = module.services.ip, ssh = "ssh admin@${module.services.ip}" }
   }
 }

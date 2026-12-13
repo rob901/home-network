@@ -1,7 +1,10 @@
-# Services VM: Debian + Docker, on the servers network (vmbr2).
-# Hosts self-hosted apps: the LAN speed test now, the monitoring collectors
-# (Prometheus, Speedtest Tracker, modem scraper) next. Software inside is
-# managed by Ansible (make services); this stack only creates the VM.
+# VMs on the servers network (vmbr2), each from the same Debian cloud image
+# (tofu/modules/debian-vm). Software inside is managed by Ansible.
+#
+#   dns       10.10.10.53  Pi-hole (make dns). Its own VM: DNS is
+#                          infrastructure and must not restart with app updates.
+#   services  10.10.10.5   Docker apps: speed test, Wi-Fi dashboard, monitoring
+#                          collectors next (make services).
 
 # Debian 13 cloud image, downloaded by Proxmox itself into the import area.
 resource "proxmox_download_file" "debian" {
@@ -10,92 +13,47 @@ resource "proxmox_download_file" "debian" {
   content_type = "import"
   url          = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
   file_name    = "debian-13-genericcloud-amd64.qcow2"
-  overwrite    = false # a newer upstream image must not replace the VM
+  overwrite    = false # a newer upstream image must not replace the VMs
 }
 
-resource "proxmox_virtual_environment_vm" "services" {
-  node_name   = var.node_name
-  vm_id       = var.services_vm_id
-  name        = "services"
-  description = "Debian + Docker for self-hosted services. Managed by OpenTofu (tofu/services) + Ansible."
-  tags        = ["services", "debian"]
+locals {
+  ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
+}
 
-  # Start after the router (order 1) is up.
-  on_boot = true
-  startup {
-    order = 2
-  }
+module "dns" {
+  source         = "../modules/debian-vm"
+  node_name      = var.node_name
+  name           = "dns"
+  vm_id          = var.dns_vm_id
+  description    = "Pi-hole DNS filtering. Managed by OpenTofu (tofu/services) + Ansible (make dns)."
+  tags           = ["dns", "debian"]
+  image_id       = proxmox_download_file.debian.id
+  ip             = var.dns_ip
+  ssh_public_key = local.ssh_public_key
+  cores          = 1
+  memory_mb      = 1024
+  disk_gb        = 8
+  startup_order  = 2 # right after the router
+}
 
-  machine = "q35"
+module "services" {
+  source         = "../modules/debian-vm"
+  node_name      = var.node_name
+  name           = "services"
+  vm_id          = var.services_vm_id
+  description    = "Debian + Docker for self-hosted services. Managed by OpenTofu (tofu/services) + Ansible."
+  tags           = ["services", "debian"]
+  image_id       = proxmox_download_file.debian.id
+  ip             = var.services_ip
+  ssh_public_key = local.ssh_public_key
+  cores          = var.services_cores
+  memory_mb      = var.services_memory_mb
+  disk_gb        = var.services_disk_gb
+  startup_order  = 3
+}
 
-  cpu {
-    type  = "host"
-    cores = var.services_cores
-  }
-
-  memory {
-    dedicated = var.services_memory_mb
-  }
-
-  operating_system {
-    type = "l26"
-  }
-
-  # qemu-guest-agent is installed by Ansible (the cloud image lacks it).
-  # Until then the agent just doesn't answer; short timeout so tofu doesn't hang.
-  agent {
-    enabled = true
-    timeout = "1m"
-  }
-
-  disk {
-    interface    = "virtio0"
-    datastore_id = "local-lvm"
-    import_from  = proxmox_download_file.debian.id
-    size         = var.services_disk_gb
-    discard      = "on"
-    iothread     = true
-  }
-
-  boot_order = ["virtio0"]
-
-  # servers network only. No management NIC: Proxmox and the router are not
-  # reachable from here (servers -> mgmt is blocked by the router).
-  network_device {
-    bridge   = "vmbr2"
-    model    = "virtio"
-    firewall = false
-  }
-
-  serial_device {}
-  vga {
-    type = "serial0"
-  }
-
-  initialization {
-    datastore_id = "local-lvm"
-
-    ip_config {
-      ipv4 {
-        address = "${var.services_ip}/24"
-        gateway = "10.10.10.1"
-      }
-    }
-
-    dns {
-      domain  = "home.arpa"
-      servers = ["10.10.10.1"]
-    }
-
-    user_account {
-      username = "admin"
-      keys     = [trimspace(file(pathexpand(var.ssh_public_key_file)))]
-    }
-  }
-
-  started = true
-
-  lifecycle {
-    ignore_changes = [disk[0].import_from, initialization]
-  }
+# The services VM predates the module; keep the same VM (no rebuild).
+moved {
+  from = proxmox_virtual_environment_vm.services
+  to   = module.services.proxmox_virtual_environment_vm.this
 }

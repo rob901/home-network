@@ -1,0 +1,30 @@
+# Base for the Debian VMs on the servers network (tofu/modules/debian-vm):
+# first-boot wait, local time, guest agent, security updates, Docker.
+- name: Wait for cloud-init to finish first boot
+  ansible.builtin.command: cloud-init status --wait
+  register: ci
+  # 2 = done with warnings (Proxmox's generated user-data uses a deprecated key)
+  failed_when: ci.rc not in [0, 2]
+  changed_when: false
+  check_mode: false
+
+- name: Time zone (same as the router and APs)
+  community.general.timezone:
+    name: "{{ zonename | replace(' ', '_') }}"
+
+- name: Base packages
+  ansible.builtin.apt:
+    name:
+      - qemu-guest-agent        # lets Proxmox see the IP and shut down cleanly
+      - unattended-upgrades     # Debian security updates
+      - docker.io
+      - docker-compose
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Services enabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [qemu-guest-agent, docker, unattended-upgrades]

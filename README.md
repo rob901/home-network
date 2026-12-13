@@ -110,7 +110,8 @@ bootstrap/        one-time setup: Proxmox API token, secrets store
 image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
                   an image.conf + first-boot defaults; built by image/build.sh
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
-tofu/services/    OpenTofu stack: services VM (Debian + Docker) on the servers network
+tofu/services/    OpenTofu stack: dns + services VMs (Debian + Docker) on the servers network
+tofu/modules/     shared OpenTofu modules (debian-vm)
 tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
 Makefile          entry point for everything — run `make help`
@@ -148,6 +149,7 @@ make router               # apply (auto-rolls back within 90s if the router beco
 make plan STACK=services && make apply STACK=services
 make services-check       # dry run
 make services             # Docker, speed test, Wi-Fi dashboard
+make dns-check / make dns # Pi-hole VM
 
 make secrets-edit         # view/change secrets
 make scan                 # secret scan
@@ -245,7 +247,23 @@ Docker, unattended upgrades, and the guest agent. It has no management NIC.
 | --- | --- |
 | Wi-Fi + speed dashboard | `http://services.home.arpa:8080` |
 | OpenSpeedTest | `http://services.home.arpa` |
+| Pi-hole (dns VM) | `http://pihole.home.arpa/admin` |
 | iperf3 | `iperf3 -c services.home.arpa` |
+
+## DNS filtering (Pi-hole)
+
+`dns` (VM 111, `10.10.10.53`) runs Pi-hole in Docker (`make dns`). Its own VM
+because DNS is infrastructure: app updates on the services VM never touch it.
+
+- The router forwards every lookup it can't answer itself (all but
+  `*.home.arpa`) to Pi-hole first, so **every network is filtered, guest
+  included**, with no per-device setup (`dns_forwarders` in `network.yml`).
+- If Pi-hole is down, the router falls back to Quad9 (strict order): the
+  internet keeps working, unfiltered, with lookups ~3 s slower until it's back.
+- Pi-hole's upstream is Quad9. Blocked names get NXDOMAIN.
+- Admin UI: `http://pihole.home.arpa/admin` (password: `pihole_admin_password`
+  in secrets). Queries appear as coming from the router, not per device.
+- Image pinned in `group_vars/dns_vms.yml`; bump it deliberately.
 
 ## DHCP reservations
 
@@ -281,7 +299,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Swap day: modem → E5, retire the old Wi-Fi
 - [x] Services VM (Debian + Docker), DHCP reservations
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
-- [ ] DNS filtering (Pi-hole / AdGuard Home) on the servers network
+- [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
 - [ ] WireGuard remote access, SQM, monitoring (Prometheus + Grafana)
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

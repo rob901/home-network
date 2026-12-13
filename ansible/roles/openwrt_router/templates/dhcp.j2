@@ -16,7 +16,16 @@ config dnsmasq
 	option authoritative '1'
 	option readethers '1'
 	option leasefile '/tmp/dhcp.leases'
+{% if dns_forwarders | default([]) %}
+	# Upstream DNS: Pi-hole first, fallbacks only if it doesn't answer (network.yml)
+	option noresolv '1'
+	option strictorder '1'
+{% for f in dns_forwarders %}
+	list server '{{ f }}'
+{% endfor %}
+{% else %}
 	option resolvfile '/tmp/resolv.conf.d/resolv.conf.auto'
+{% endif %}
 	option nonwildcard '1'
 	option localservice '1'
 	option ednspacket_max '1232'

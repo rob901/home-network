@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+services:
+  pihole:
+    image: {{ pihole_image }}
+    restart: unless-stopped
+    network_mode: host          # DNS on :53, admin UI on :80 of this VM
+    environment:
+      TZ: "{{ zonename | replace(' ', '_') }}"
+      FTLCONF_webserver_api_password: "{{ pihole_admin_password }}"
+      FTLCONF_dns_upstreams: "{{ pihole_upstreams | join(';') }}"
+      # Answer queries from every network the router lets through (the router
+      # itself, plus devices on servers/internal/lab/admin asking directly).
+      FTLCONF_dns_listeningMode: "ALL"
+      # Blocked names get NXDOMAIN (not 0.0.0.0): the router's DNS-rebind
+      # protection would otherwise flag every blocked answer.
+      FTLCONF_dns_blocking_mode: "NX"
+      # Local names (*.home.arpa) and reverse lookups come from the router.
+      FTLCONF_dns_revServers: "true,10.10.0.0/16,10.10.10.1,{{ domain }}"
+    volumes:
+      - ./etc-pihole:/etc/pihole

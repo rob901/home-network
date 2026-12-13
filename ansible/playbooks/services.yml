@@ -4,4 +4,5 @@
 - name: Configure services VM
   hosts: service_vms
   roles:
+    - debian_docker
     - services_host

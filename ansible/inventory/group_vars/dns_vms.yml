@@ -1,0 +1,7 @@
+# Pi-hole on the dns VM (tofu/services). Admin UI: http://pihole.home.arpa/admin
+# (password: pihole_admin_password in secrets.sops.yaml).
+pihole_image: pihole/pihole:2026.11.0   # pinned; bump deliberately
+pihole_upstreams:           # Quad9: privacy-focused, blocks known malware domains
+  - 9.9.9.9
+  - 149.112.112.112
+pihole_test_domain: quad9.net
