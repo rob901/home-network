@@ -301,7 +301,7 @@ Prometheus + Grafana run on the Mac mini (`make mac`, `roles/mac_monitoring`):
 
 | Service | Address |
 | --- | --- |
-| Grafana | `http://grafana.home.arpa:3000` - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
+| Grafana | `http://grafana.home.arpa` (port 80) - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
 | Prometheus | Mac mini only (`127.0.0.1:9090`); UI via `ssh -L 9090:127.0.0.1:9090 <user>@mac-mini.home.arpa` |
 
 Grafana's admin password is applied when Grafana first creates its database;

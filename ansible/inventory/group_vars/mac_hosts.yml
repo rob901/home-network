@@ -35,4 +35,5 @@ mac_monitoring_dir: "/Users/{{ ansible_user }}/homenet/monitoring"
 prometheus_image: prom/prometheus:v3.17.0   # pinned; bump deliberately
 prometheus_max_size: 8GB
 grafana_image: grafana/grafana:13.3.3       # pinned; bump deliberately
-grafana_port: 3000                          # http://grafana.home.arpa:3000 (admin password: grafana_admin_password in secrets)
+grafana_port: 80                            # on the Mac (Grafana itself listens on 3000 inside its container)
+grafana_url: "http://grafana.home.arpa{{ '' if grafana_port | int == 80 else ':' ~ grafana_port }}"   # admin password: grafana_admin_password in secrets
