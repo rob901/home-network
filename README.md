@@ -265,9 +265,26 @@ Docker, unattended upgrades, and the guest agent. It has no management NIC.
   and new event-log entries (`/var/lib/modem-exporter/events.jsonl`, MAC
   addresses stripped). Metrics on `127.0.0.1:9105` for Prometheus. Password:
   `modem_password` in secrets, handed to the service as a systemd credential.
+- **Internet speed tests** (`tools/speedtest-exporter`, official Ookla CLI,
+  sha256-pinned): every 4 h (~1 GB per test at 600 Mbit/s - mind data caps),
+  results with Ookla's shareable link in `/var/lib/speedtest-exporter/results.jsonl`.
+  Run one now (e.g. during a slowdown): `make speedtest-now`.
+- **Constant pings** (smokeping_prober, pinned): every second to the modem,
+  the ISP's first answering router (`line_ping_targets_private` in
+  `private.yml` - it reveals your area), Cloudflare and Google. Latency and
+  packet loss per target; loss starting at the ISP hop points at the line.
+- **WAN traffic** (the router's built-in node exporter): byte/packet/error
+  counters for the WAN port only (`eth1`), so a slow speed test can be checked
+  against what the rest of the house was using at that moment. The exporter
+  listens only on the router's servers address (`10.10.10.1:9100`) and one
+  firewall rule (`router_metrics` in `group_vars/routers.yml`) lets only the
+  services VM reach that port. Nothing on the servers network can reach the
+  management network. WAN Mbit/s: `rate(node_network_receive_bytes_total{job="router"}[2m]) * 8 / 1e6`.
 - **Prometheus** (Docker, pinned): scrapes every 60 s. Useful queries:
   `min(modem_ds_power_dbmv)`, `rate(modem_ds_uncorrectable_total[15m])`,
-  share of OFDM codewords uncorrectable.
+  `modem_ofdm_mer_db`, `speedtest_download_mbps`, and ping loss:
+  `1 - rate(smokeping_response_duration_seconds_count[5m]) / rate(smokeping_requests_total[5m])`.
+  The Prometheus config is checked with promtool before it's installed.
 - **Retention: 30 days everywhere** - Prometheus (8 GB backstop), the modem
   event log, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
   Docker container logs capped at 3 x 10 MB each.
@@ -334,6 +351,8 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
 - [x] Modem monitoring: exporter + Prometheus (30 days)
-- [ ] Grafana (Mac mini), internet speed/latency recording, WireGuard, SQM
+- [x] Internet speed tests + constant pings (Prometheus)
+- [x] WAN traffic counters from the router (Prometheus)
+- [ ] Grafana (Mac mini), WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

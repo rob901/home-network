@@ -41,3 +41,12 @@ firewall_forwardings:
 # on the Internal Wi-Fi). Empty = management reachable only when wired into it.
 # Prefer the private admin network; this is for one-off exceptions.
 mgmt_admin_ips: []
+
+# Router metrics (prometheus-node-exporter-lua, in the image): served only on
+# the router's address in `interface`, and the firewall lets only `allow_from`
+# reach that port. Nothing is forwarded into management; this is the router
+# itself answering. Prometheus on the services VM keeps only the WAN numbers.
+router_metrics:
+  interface: servers          # listens on 10.10.10.1 only
+  port: 9100
+  allow_from: [10.10.10.5]    # services VM (Prometheus)

@@ -27,6 +27,20 @@ config zone
 	option masq '1'
 	option mtu_fix '1'
 
+{% if router_metrics is defined %}
+# Router metrics: only these hosts, only this port, only the router itself.
+{% for ip in router_metrics.allow_from %}
+config rule
+	option name 'Allow-Metrics-{{ ip }}'
+	option src '{{ router_metrics.interface }}'
+	option src_ip '{{ ip }}'
+	option proto 'tcp'
+	option dest_port '{{ router_metrics.port }}'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+{% endfor %}
+{% endif %}
 # ---------- allowed zone-to-zone traffic (everything else is blocked) ----------
 {% for f in all_firewall_forwardings %}
 config forwarding

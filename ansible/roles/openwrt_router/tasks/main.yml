@@ -120,3 +120,18 @@
       ansible.builtin.command: start-stop-daemon -K -p /var/run/homenet-rollback.pid
       changed_when: false
       failed_when: false
+
+# ---- router metrics (router_metrics in group_vars/routers.yml) ----
+- name: Metrics reader listens only where configured
+  ansible.builtin.template:
+    src: prometheus-node-exporter-lua.j2
+    dest: /etc/config/prometheus-node-exporter-lua
+    mode: "0644"
+  register: metrics_config
+
+- name: Metrics reader restarted on change
+  ansible.builtin.service:
+    name: prometheus-node-exporter-lua
+    enabled: true
+    state: restarted
+  when: metrics_config is changed and not ansible_check_mode

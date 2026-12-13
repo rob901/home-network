@@ -3,6 +3,11 @@
 #   Prometheus - stores everything for 30 days; Grafana (Mac mini) reads it
 # Everything is kept at most {{ monitoring_keep_days }} days.
 
+- name: Ping targets (public defaults + private ones, e.g. the ISP's routers)
+  ansible.builtin.set_fact:
+    line_ping_all: "{{ line_ping_targets + (line_ping_targets_private | default([])) }}"
+  tags: always
+
 # ---- modem exporter (systemd, no Docker: stdlib Python) ----
 - name: Modem exporter directories
   ansible.builtin.file:
@@ -76,6 +81,8 @@
     src: prometheus.yml.j2
     dest: /opt/prometheus/prometheus.yml
     mode: "0644"
+    # Rejected before install if Prometheus' own checker finds a problem.
+    validate: docker run --rm -v %s:/check.yml:ro --entrypoint promtool {{ prometheus_image }} check config /check.yml
   register: prom_config
 
 - name: Prometheus compose file
@@ -92,8 +99,116 @@
   changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
   when: not ansible_check_mode
 
-- name: Prometheus reloads changed config
-  ansible.builtin.command: docker compose kill -s HUP prometheus
+# Restart, not reload: Ansible replaces the file, and a container keeps
+# reading the old copy it mounted - a reload would not see the change.
+- name: Prometheus restarts on changed config
+  ansible.builtin.command: docker compose restart prometheus
   args:
     chdir: /opt/prometheus
   when: prom_config is changed and not ansible_check_mode and up is not changed
+
+# ---- internet speed tests (Ookla Speedtest CLI, tools/speedtest-exporter) ----
+- name: Ookla directory
+  ansible.builtin.file:
+    path: /opt/ookla
+    state: directory
+    mode: "0755"
+
+- name: Ookla Speedtest CLI (sha256 pinned)
+  ansible.builtin.get_url:
+    url: "{{ speedtest_cli_url }}"
+    dest: /opt/ookla/speedtest.tgz
+    checksum: "sha256:{{ speedtest_cli_sha256 }}"
+    mode: "0644"
+  register: speedtest_tgz
+
+- name: Unpack Speedtest CLI
+  ansible.builtin.unarchive:
+    src: /opt/ookla/speedtest.tgz
+    dest: /opt/ookla
+    remote_src: true
+    include: [speedtest]
+  when: speedtest_tgz is changed and not ansible_check_mode
+
+- name: Speedtest exporter app
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/speedtest-exporter/exporter.py"
+    dest: /opt/ookla/exporter.py
+    mode: "0644"
+  register: speedtest_app
+
+- name: Speedtest exporter service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/speedtest-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Internet speed tests every {{ speedtest_interval_hours }} h (metrics on 127.0.0.1:{{ speedtest_exporter_port }})
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Environment=SPEEDTEST_BIN=/opt/ookla/speedtest
+      Environment=INTERVAL={{ (speedtest_interval_hours * 3600) | int }}
+      Environment=PORT={{ speedtest_exporter_port }}
+      Environment=RESULTS_FILE=/var/lib/speedtest-exporter/results.jsonl
+      Environment=KEEP_DAYS={{ monitoring_keep_days }}
+      ExecStart=/usr/bin/python3 /opt/ookla/exporter.py
+      DynamicUser=yes
+      StateDirectory=speedtest-exporter
+      Restart=always
+      RestartSec=60
+      [Install]
+      WantedBy=multi-user.target
+  register: speedtest_unit
+
+- name: Speedtest exporter running
+  ansible.builtin.systemd_service:
+    name: speedtest-exporter
+    enabled: true
+    state: "{{ 'restarted' if (speedtest_app is changed or speedtest_unit is changed or speedtest_tgz is changed) else 'started' }}"
+    daemon_reload: "{{ speedtest_unit is changed }}"
+  when: not ansible_check_mode
+
+# ---- constant pings (smokeping_prober): latency + packet loss per target ----
+- name: Smokeping directory
+  ansible.builtin.file:
+    path: /opt/smokeping
+    state: directory
+    mode: "0755"
+
+- name: Smokeping config
+  ansible.builtin.copy:
+    dest: /opt/smokeping/config.yml
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/monitoring) - local changes are overwritten
+      targets:
+        - hosts: {{ line_ping_all | map(attribute='ip') | list | to_json }}
+          interval: {{ line_ping_interval }}
+          network: ip4
+          protocol: icmp
+  register: smokeping_config
+
+- name: Smokeping compose file
+  ansible.builtin.copy:
+    dest: /opt/smokeping/compose.yml
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/monitoring) - local changes are overwritten
+      services:
+        smokeping:
+          image: {{ smokeping_image }}
+          restart: unless-stopped
+          network_mode: host        # metrics on :9374
+          cap_add: [NET_RAW]
+          command: ["--config.file=/config.yml", "--web.listen-address=127.0.0.1:9374"]
+          volumes:
+            - ./config.yml:/config.yml:ro
+
+- name: Smokeping running
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans {{ '--force-recreate' if smokeping_config is changed else '' }}
+  args:
+    chdir: /opt/smokeping
+  register: up_smoke
+  changed_when: "'Started' in up_smoke.stderr or 'Recreated' in up_smoke.stderr or 'Created' in up_smoke.stderr"
+  when: not ansible_check_mode

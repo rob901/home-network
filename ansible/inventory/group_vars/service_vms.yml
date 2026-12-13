@@ -18,3 +18,23 @@ modem_url: http://192.168.100.1    # cable modem (Netgear CM1200), reached throu
 modem_user: admin                  # password: modem_password in secrets
 modem_poll_seconds: 300
 modem_exporter_port: 9105
+
+# Internet speed tests (Ookla). Each test moves ~1 GB at 600 Mbit/s, so every
+# 4 h is ~6 GB/day (~180 GB/month) - mind an ISP data cap before lowering it.
+# Run one now: make speedtest-now
+speedtest_interval_hours: 4
+speedtest_exporter_port: 9106
+speedtest_cli_url: https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-x86_64.tgz
+speedtest_cli_sha256: 5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
+
+# Constant pings: latency + loss. ISP-specific targets (they reveal your area)
+# go in private.yml as line_ping_targets_private.
+smokeping_image: quay.io/superq/smokeping-prober:v0.12.0   # pinned; bump deliberately
+line_ping_interval: 1s
+line_ping_targets:
+  - { name: modem, ip: 192.168.100.1 }        # the modem itself (local side)
+  - { name: cloudflare, ip: 1.1.1.1 }
+  - { name: google, ip: 8.8.8.8 }
+
+# Router's WAN port (as the router names it) - only its counters are kept.
+wan_device: eth1

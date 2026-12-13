@@ -23,7 +23,7 @@ export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services dns-check dns speedtest-now wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -49,6 +49,7 @@ help:
 	@echo "  aps              apply access point configuration (LIMIT=ap1 for one)"
 	@echo "  services-check   dry run for the services VM (Docker apps)"
 	@echo "  services         apply services VM configuration"
+	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
 	@echo "  dns-check        dry run for the dns VM (Pi-hole)"
 	@echo "  dns              apply dns VM configuration"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
@@ -134,6 +135,9 @@ services-check:
 
 services:
 	$(ANSIBLE) playbooks/services.yml --diff
+
+speedtest-now:
+	$(SSH) admin@10.10.10.5 'curl -s -X POST http://127.0.0.1:9106/run'
 
 dns-check:
 	$(ANSIBLE) playbooks/dns.yml --check --diff

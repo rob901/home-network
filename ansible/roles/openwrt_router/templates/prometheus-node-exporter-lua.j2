@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+config prometheus-node-exporter-lua 'main'
+	option listen_interface '{{ router_metrics.interface | default('loopback') }}'
+	option listen_port '{{ router_metrics.port | default(9100) }}'

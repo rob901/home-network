@@ -7,6 +7,32 @@ scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:{{ modem_exporter_port }}"]
 
+  - job_name: speedtest
+    static_configs:
+      - targets: ["127.0.0.1:{{ speedtest_exporter_port }}"]
+
+  # Continuous pings. Each target gets a readable `name` label.
+  - job_name: ping
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["127.0.0.1:9374"]
+    metric_relabel_configs:
+{% for t in line_ping_all %}
+      - source_labels: [host]
+        regex: '{{ t.ip | regex_escape }}'
+        target_label: name
+        replacement: '{{ t.name }}'
+{% endfor %}
+
+  # Router WAN port counters only (everything else the router reports is dropped).
+  - job_name: router
+    static_configs:
+      - targets: ["10.10.10.1:9100"]
+    metric_relabel_configs:
+      - source_labels: [__name__, device]
+        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}'
+        action: keep
+
   - job_name: prometheus
     static_configs:
       - targets: ["127.0.0.1:9090"]
