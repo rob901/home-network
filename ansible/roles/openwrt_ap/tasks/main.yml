@@ -41,6 +41,18 @@
     label: "{{ item.name }}"
   no_log: true
 
+- name: Check mesh inputs
+  ansible.builtin.assert:
+    that:
+      - mesh_key is defined
+      - mesh_key | length >= 16
+      - "\"'\" not in mesh_key"
+      - "\"'\" not in mesh_id"
+      - ap_radios | selectattr('band', 'equalto', mesh_band) | list | length == 1
+    quiet: true
+  when: mesh_enabled | default(false)
+  no_log: true
+
 - name: State directory
   ansible.builtin.file:
     path: /etc/homenet/rollback
@@ -109,11 +121,16 @@
         -x /etc/homenet/rollback.sh -- {{ rollback_seconds }}
       changed_when: false
 
+    # Fire-and-forget: the reload may cut this SSH session (e.g. a change to how
+    # management crosses the mesh). Reachability is checked in the next task.
     - name: Reload services
       ansible.builtin.shell: |
+        sleep 2
         /etc/init.d/system reload
         /etc/init.d/network reload
         wifi reload
+      async: 60
+      poll: 0
 
     - name: Confirm AP still reachable
       ansible.builtin.wait_for_connection:

@@ -3,6 +3,7 @@
 {% set uplink = ap_uplink_port | default('') %}
 {% set access = ap_port_network | dict2items | rejectattr('key', 'equalto', uplink) | list %}
 {% set vlan_networks = all_networks | selectattr('vlan', 'defined') | list %}
+{% set mesh = mesh_enabled | default(false) %}
 
 config interface 'loopback'
 	option device 'lo'
@@ -14,11 +15,19 @@ config globals 'globals'
 	option ula_prefix '{{ ap_ula_prefix }}'
 
 # One VLAN-aware bridge over every port. Wi-Fi joins it via the interfaces below.
+# Wired uplink (anchor only): a trunk - management untagged, every VLAN tagged.
+# Mesh: one bat0.<vlan> port per VLAN, untagged in its VLAN (see bat_* below).
 config device
 	option name 'br-lan'
 	option type 'bridge'
 {% if uplink %}
 	list ports '{{ uplink }}'
+{% endif %}
+{% if mesh %}
+	list ports 'bat0.1'
+{% for n in vlan_networks %}
+	list ports 'bat0.{{ n.vlan }}'
+{% endfor %}
 {% endif %}
 {% for p in access %}
 	list ports '{{ p.key }}'
@@ -31,6 +40,9 @@ config bridge-vlan
 {% if uplink %}
 	list ports '{{ uplink }}:u*'
 {% endif %}
+{% if mesh %}
+	list ports 'bat0.1:u*'
+{% endif %}
 {% for p in access if p.value == mgmt.name %}
 	list ports '{{ p.key }}:u*'
 {% endfor %}
@@ -42,6 +54,9 @@ config bridge-vlan
 	option vlan '{{ n.vlan }}'
 {% if uplink %}
 	list ports '{{ uplink }}:t'
+{% endif %}
+{% if mesh %}
+	list ports 'bat0.{{ n.vlan }}:u*'
 {% endif %}
 {% for p in access if p.value == n.name %}
 	list ports '{{ p.key }}:u*'
@@ -63,3 +78,38 @@ config interface '{{ n.name }}'
 	option device 'br-lan.{{ n.vlan }}'
 	option proto 'none'
 {% endfor %}
+{% if mesh %}
+
+# Mesh backhaul: batman-adv over the 802.11s link (wireless: 'mesh').
+config interface 'bat0'
+	option proto 'batadv'
+	option routing_algo 'BATMAN_V'
+	option bridge_loop_avoidance '1'
+	option distributed_arp_table '1'
+	option multicast_mode '1'
+	option gw_mode 'off'
+
+config interface 'mesh'
+	option proto 'batadv_hardif'
+	option master 'bat0'
+	option mtu '1536'
+
+# Each VLAN crosses the mesh as a bat0.<vlan> device, bridged untagged into its
+# VLAN on br-lan. (bat0 itself must NOT be a bridge port: batman-adv only
+# carries VLANs registered via these devices, and a registered bat0.<vlan>
+# would capture that VLAN's frames before the bridge saw them.)
+# ap_isolation: Wi-Fi clients of isolated networks can't reach each other
+# across APs either (hostapd's isolate only covers clients of the same AP).
+config interface 'bat_mgmt'
+	option proto 'batadv_vlan'
+	option device 'bat0.1'
+{% for n in vlan_networks %}
+
+config interface 'bat_{{ n.name }}'
+	option proto 'batadv_vlan'
+	option device 'bat0.{{ n.vlan }}'
+{% if (n.wifi | default({})).isolate | default(false) %}
+	option ap_isolation '1'
+{% endif %}
+{% endfor %}
+{% endif %}

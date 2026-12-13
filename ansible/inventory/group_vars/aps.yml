@@ -17,3 +17,12 @@ wifi_country: US
 wifi_channel_5g: 149       # fixed: the mesh backhaul needs one shared 5 GHz channel (non-DFS)
 wifi_htmode_5g: HE80
 wifi_htmode_2g: HE20
+
+# Wireless backhaul between APs: 802.11s mesh (SAE-encrypted) on the 5 GHz radio,
+# with batman-adv on top. bat0 is a trunk like the anchor's wired uplink:
+# management untagged, every VLAN tagged. The anchor (AP1) bridges it onto its
+# wired uplink; mesh nodes reach the router through it.
+# Mesh key: `mesh_key` in secrets.sops.yaml.
+mesh_enabled: true
+mesh_id: homenet-mesh      # broadcast in mesh beacons; not secret
+mesh_band: 5g

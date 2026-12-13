@@ -176,6 +176,38 @@ straight to the AP, E5 unplugged; set the Mac's adapter to a manual IP with
 Tip: if Cudy's upload page bounces back without flashing, retry in a private browser window.
 Use the standard image, not the `ubootmod` variant (that one rewrites the bootloader).
 
+## Access points and mesh
+
+AP1 is wired to the E5 (its `wan` port is the trunk). AP2 and AP3 reach it over
+an encrypted 802.11s mesh on the 5 GHz channel, with **batman-adv** on top so
+every network crosses the mesh. Every AP has the same wired ports:
+
+| Port | AP1 | AP2 / AP3 |
+| --- | --- | --- |
+| `wan` | uplink to the E5 (trunk) | servers |
+| `lan1` | management | management |
+| `lan2`–`lan4` | servers | servers |
+
+Each VLAN crosses the mesh as its own `bat0.<vlan>` device, bridged untagged
+into that VLAN (`bat0` itself is not a bridge port: batman-adv only carries
+VLANs registered this way, and a registered `bat0.<vlan>` captures its frames
+before the bridge would see them). Guest also gets batman-adv `ap_isolation`,
+so guests can't reach each other across APs.
+
+```bash
+make aps-check            # dry run, all APs
+make aps LIMIT=ap2        # apply to one AP
+```
+
+Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan1`
+(`192.168.109.10`, no router), uncomment it in `ansible/inventory/hosts.yml`,
+`make aps LIMIT=apN`. It needs the cable only for this first run. Allow a minute
+or two after a node joins for the mesh to learn where everything is.
+
+Changes to how **management** crosses the mesh must be applied from the AP1
+side first (laptop on AP1 `lan1`): a node configured differently from AP1 is
+unreachable over the mesh.
+
 ## Access
 
 | Target | Address |
@@ -189,7 +221,9 @@ Use the standard image, not the `ubootmod` variant (that one rewrites the bootlo
 - [x] Proxmox on the E5, WAN + servers bridges (OpenTofu)
 - [x] Custom OpenWrt router image + VM (Image Builder, OpenTofu)
 - [x] Router config: networks, VLANs, DHCP, DNS, firewall (Ansible)
-- [ ] AP image + flash, dumb-AP config, SSID ↔ VLAN mapping, mesh, roaming
+- [x] AP image + flash, dumb-AP config, SSID ↔ VLAN mapping (Ansible)
+- [x] Wireless mesh backhaul: 802.11s + batman-adv, every network carried
+- [ ] AP placement + coverage check, roaming tuning
 - [ ] Swap day: modem → E5, retire the old Wi-Fi
 - [ ] DNS filtering (Pi-hole / AdGuard Home) on the servers network
 - [ ] WireGuard remote access, SQM, monitoring (Prometheus + Grafana)

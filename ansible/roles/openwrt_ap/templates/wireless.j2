@@ -46,3 +46,18 @@ config wifi-iface '{{ n.name }}_{{ r.band }}'
 {% endif %}
 {% endfor %}
 {% endfor %}
+{% if mesh_enabled | default(false) %}
+{% for r in ap_radios if r.band == mesh_band %}
+
+# Mesh backhaul (802.11s, SAE). Forwarding is batman-adv's job, not 802.11s's.
+config wifi-iface 'mesh_{{ r.band }}'
+	option device '{{ r.name }}'
+	option mode 'mesh'
+	option network 'mesh'
+	option mesh_id '{{ mesh_id }}'
+	option encryption 'sae'
+	option key '{{ mesh_key }}'
+	option mesh_fwding '0'
+	option mesh_rssi_threshold '0'
+{% endfor %}
+{% endif %}

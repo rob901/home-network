@@ -65,6 +65,7 @@ admin_wifi_password:w5
 internal_wifi_password:w4
 guest_wifi_password:0
 lab_wifi_password:w4
+mesh_key:32
 "
 
 if [ ! -f "$SECRETS" ]; then
