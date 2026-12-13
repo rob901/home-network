@@ -6,9 +6,6 @@
 #   nic0 (LAN)    -> vmbr0 -> OpenWrt LAN + Proxmox mgmt (192.168.109.2)
 #   (no port)     -> vmbr2 -> OpenWrt "servers" zone + services VMs
 #
-# vmbr0 was created by the Proxmox installer and carries the management IP.
-# It is intentionally NOT managed here yet: a mistake on it would cut off
-# access to Proxmox. We'll import it once the rest is proven.
 
 # WAN: only the OpenWrt VM attaches here. No address => Proxmox itself is
 # never reachable from the internet side.
@@ -27,4 +24,25 @@ resource "proxmox_network_linux_bridge" "services" {
   name      = "vmbr2"
   comment   = "Services - internal only, routed by OpenWrt"
   autostart = true
+}
+
+# LAN / management: nic0 + the router's LAN port + the Proxmox host IP.
+# Created by the installer, imported here once it was made VLAN-aware
+# (bootstrap/vmbr0-vlan-aware.sh, rehearsed first on a throwaway bridge).
+# VLAN-aware so a VM NIC can sit directly on one network with a tag (e.g.
+# admin) and the router port stays a trunk. Careful: a bad change here cuts
+# off access to Proxmox - plan must show no surprises before any apply.
+import {
+  to = proxmox_network_linux_bridge.lan
+  id = "${var.node_name}:vmbr0"
+}
+
+resource "proxmox_network_linux_bridge" "lan" {
+  node_name  = var.node_name
+  name       = "vmbr0"
+  address    = "192.168.109.2/24"
+  gateway    = "192.168.109.1"
+  ports      = ["nic0"]
+  vlan_aware = true
+  autostart  = true
 }

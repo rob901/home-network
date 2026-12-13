@@ -28,7 +28,7 @@ through the OpenWrt VM.
 
 | Bridge | Physical NIC | Purpose |
 | --- | --- | --- |
-| `vmbr0` | `nic0` | LAN trunk to the anchor AP. Management untagged, user VLANs tagged. Proxmox mgmt IP lives here. |
+| `vmbr0` | `nic0` | LAN trunk to the anchor AP. Management untagged, user VLANs tagged. Proxmox mgmt IP lives here. VLAN-aware, so a VM can join one VLAN with a tag on its NIC (`bridge`/`vlan_id` in `tofu/modules/debian-vm`). Made VLAN-aware once with `bootstrap/vmbr0-vlan-aware.sh` (auto-rollback), then imported into `tofu/core`. |
 | `vmbr1` | `nic1` | WAN — modem. OpenWrt only, no host IP. |
 | `vmbr2` | none | Servers network for service VMs. The router bridges it with VLAN 10, so VMs and wired hosts on AP ports share one network. |
 

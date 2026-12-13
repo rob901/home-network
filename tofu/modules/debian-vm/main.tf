@@ -1,5 +1,6 @@
-# A Debian cloud-image VM on the servers network (vmbr2), static IP via
-# cloud-init, SSH key login as `admin`. Software inside is managed by Ansible.
+# A Debian cloud-image VM on one network, static IP via cloud-init, SSH key
+# login as `admin`. Default is the servers network (vmbr2); set `bridge` and
+# `vlan_id` to put it on a VLAN of the VLAN-aware LAN bridge (e.g. admin). Software inside is managed by Ansible.
 
 terraform {
   required_providers {
@@ -19,12 +20,22 @@ variable "image_id" {
   type        = string
 }
 variable "ip" {
-  description = "Static IPv4 on the servers network (outside the DHCP pool)"
+  description = "Static IPv4 on the VM's network (outside the DHCP pool)"
   type        = string
 }
 variable "gateway" {
   type    = string
   default = "10.10.10.1"
+}
+variable "bridge" {
+  description = "Proxmox bridge for the single NIC"
+  type        = string
+  default     = "vmbr2"
+}
+variable "vlan_id" {
+  description = "VLAN tag on the NIC (access port); null = untagged"
+  type        = number
+  default     = null
 }
 variable "ssh_public_key" { type = string }
 variable "cores" {
@@ -89,10 +100,12 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   boot_order = ["virtio0"]
 
-  # servers network only. No management NIC: Proxmox and the router are not
-  # reachable from here (servers -> mgmt is blocked by the router).
+  # One network only, no management NIC: the router's firewall decides what
+  # the VM can reach. With vlan_id set, Proxmox makes the port an access port
+  # for that VLAN alone (rehearsed: other VLANs are unreachable).
   network_device {
-    bridge   = "vmbr2"
+    bridge   = var.bridge
+    vlan_id  = var.vlan_id
     model    = "virtio"
     firewall = false
   }
