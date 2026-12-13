@@ -12,3 +12,5 @@
 
   roles:
     - openwrt_router
+    - role: openwrt_wifipush
+      vars: { wifipush_kind: router }

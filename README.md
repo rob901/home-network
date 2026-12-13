@@ -98,7 +98,7 @@ Nothing secret or private is committed. Everything lives under your home directo
 | `.env` (repo root, gitignored) | `PROXMOX_VE_API_TOKEN`, `SSH_KEY` path | Created by `make bootstrap-token` |
 | `~/.config/sops/age/keys.txt` | age private key | **Back up in a password manager.** Losing it loses the secrets. |
 | `~/.config/home-network/secrets.sops.yaml` | Router root password, Wi-Fi passphrases | Encrypted with SOPS/age; safe to back up |
-| `~/.config/home-network/private.yml` | Private network definitions | Not secret, just not public |
+| `~/.config/home-network/private.yml` | Private network definitions, DHCP reservations (MACs) | Not secret, just not public |
 
 Guards: `.gitignore` excludes all of the above patterns; a **gitleaks
 pre-commit hook** blocks commits containing secrets; `make scan` scans history.
@@ -110,12 +110,14 @@ bootstrap/        one-time setup: Proxmox API token, secrets store
 image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
                   an image.conf + first-boot defaults; built by image/build.sh
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
+tofu/services/    OpenTofu stack: services VM (Debian + Docker) on the servers network
+tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
 Makefile          entry point for everything — run `make help`
 ```
 
 OpenTofu stacks are split by blast radius: `tofu/core` holds the network
-foundation; each service area gets its own stack later (`make plan STACK=...`).
+foundation; `tofu/services` holds the services VM (`make plan STACK=services`).
 
 ## Common tasks
 
@@ -141,6 +143,11 @@ make ap-images            # ap1, ap2, ap3
 # router configuration
 make router-check         # dry run with diffs
 make router               # apply (auto-rolls back within 90s if the router becomes unreachable)
+
+# services VM (servers network, 10.10.10.5)
+make plan STACK=services && make apply STACK=services
+make services-check       # dry run
+make services             # Docker, speed test, Wi-Fi dashboard
 
 make secrets-edit         # view/change secrets
 make scan                 # secret scan
@@ -198,8 +205,7 @@ so guests can't reach each other across APs.
 make aps-check            # dry run, all APs
 make aps LIMIT=ap2        # apply to one AP
 make wifi-status          # mesh links + every client's AP, band, signal, speed
-make wifi-web             # live dashboard for a phone on the admin Wi-Fi (:8080);
-                          # records to ~/.local/share/home-network/wifi-survey/
+make wifi-web             # laptop copy of the dashboard (polls over SSH, admin Wi-Fi only)
 ```
 
 Roaming: **usteer** runs on every AP. The APs share what they hear over
@@ -208,8 +214,17 @@ better (thresholds in `group_vars/aps.yml`, tuned from walk-tests). Extra
 packages like usteer are installed offline: Ansible copies the feed's signed
 index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 
-The dashboard needs the laptop to answer the admin network over its
-management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
+**Wi-Fi + speed dashboard** — always on at `http://services.home.arpa:8080`,
+reachable from internal, lab and admin. It shows your phone's signal, AP and
+history, mesh links and every client; "Save this spot" can include a speed test
+(phone ↔ E5: Wi-Fi + mesh + router, not the internet). Each AP and the router
+run a small push service (`openwrt_wifipush` role) that POSTs readings to the
+VM every 2 s — management may reach servers, so nothing is opened into
+management and the VM holds no keys. Pushes are accepted only from the APs' and
+router's addresses. Recordings: `/var/lib/wifi-web` on the VM.
+
+The laptop copy (`make wifi-web`) needs the laptop to answer the admin network
+over its management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
 
 Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan1`
 (`192.168.109.10`, no router), uncomment it in `ansible/inventory/hosts.yml`,
@@ -220,13 +235,40 @@ Changes to how **management** crosses the mesh must be applied from the AP1
 side first (laptop on AP1 `lan1`): a node configured differently from AP1 is
 unreachable over the mesh.
 
+## Services VM
+
+`services` (VM 110, `10.10.10.5`) runs on the servers network: Debian 13 cloud
+image created by `tofu/services`, configured by Ansible (`make services`) with
+Docker, unattended upgrades, and the guest agent. It has no management NIC.
+
+| Service | Address |
+| --- | --- |
+| Wi-Fi + speed dashboard | `http://services.home.arpa:8080` |
+| OpenSpeedTest | `http://services.home.arpa` |
+| iperf3 | `iperf3 -c services.home.arpa` |
+
+## DHCP reservations
+
+Fixed addresses live in `private.yml` (MAC addresses stay out of this repo):
+
+```yaml
+dhcp_reservations:
+  - { name: media-mac, mac: "aa:bb:cc:dd:ee:ff", ip: 10.10.10.10, description: "Media Mac" }
+```
+
+Each device gets the IP and a DNS name (`media-mac.home.arpa`). Use addresses
+outside the automatic pool (`.100–.249`); `make router` refuses entries inside
+it, duplicates, or malformed MACs. Quote descriptions that contain commas.
+Current leases: LuCI → Status → Overview → Active DHCP Leases (view only —
+`make router` replaces anything added in LuCI).
+
 ## Access
 
 | Target | Address |
 | --- | --- |
 | Proxmox UI | `https://192.168.109.2:8006` |
 | Router (LuCI) | `https://192.168.109.1` |
-| SSH | `ssh -i <your key> root@192.168.109.1` (router), `root@192.168.109.2` (Proxmox) |
+| SSH | `ssh -i <your key> root@192.168.109.1` (router), `root@192.168.109.2` (Proxmox), `admin@10.10.10.5` (services VM) |
 
 ## Status / roadmap
 
@@ -235,8 +277,10 @@ unreachable over the mesh.
 - [x] Router config: networks, VLANs, DHCP, DNS, firewall (Ansible)
 - [x] AP image + flash, dumb-AP config, SSID ↔ VLAN mapping (Ansible)
 - [x] Wireless mesh backhaul: 802.11s + batman-adv, every network carried
-- [ ] AP placement + coverage check, roaming tuning
-- [ ] Swap day: modem → E5, retire the old Wi-Fi
+- [x] Roaming (usteer, 802.11k/v/r), Wi-Fi + speed dashboard
+- [x] Swap day: modem → E5, retire the old Wi-Fi
+- [x] Services VM (Debian + Docker), DHCP reservations
+- [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [ ] DNS filtering (Pi-hole / AdGuard Home) on the servers network
 - [ ] WireGuard remote access, SQM, monitoring (Prometheus + Grafana)
 

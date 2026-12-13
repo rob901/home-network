@@ -66,6 +66,8 @@ dhcp_defaults:
   leasetime: 12h
 
 # Fixed names resolvable from every network (router serves DNS).
+# Devices with a DHCP reservation get their name automatically (dhcp_reservations
+# in private.yml - MAC addresses are kept out of this public repo).
 static_hosts:
   - { name: router, ip: 192.168.109.1 }
   - { name: pve,    ip: 192.168.109.2 }

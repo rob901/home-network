@@ -67,3 +67,12 @@ config domain
 	option name '{{ h.name }}'
 	option ip '{{ h.ip }}'
 {% endfor %}
+{% for r in dhcp_reservations | default([]) %}
+
+# Reservation: {{ r.name }}{{ ' - ' ~ r.description if r.description is defined else '' }}
+config host
+	option name '{{ r.name }}'
+	option mac '{{ r.mac | lower }}'
+	option ip '{{ r.ip }}'
+	option dns '1'
+{% endfor %}

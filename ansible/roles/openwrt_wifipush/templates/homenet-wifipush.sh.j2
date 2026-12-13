@@ -1,0 +1,27 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Posts this device's readings to the Wi-Fi dashboard every {{ wifipush_interval }}s.
+# Read-only: it only collects and sends. Failures are ignored (dashboard down).
+URL='{{ wifipush_url }}/{{ inventory_hostname }}'
+OUT=/tmp/homenet-wifipush.txt
+
+collect() {
+{% if wifipush_kind == 'ap' %}
+	# Same format the dashboard's SSH mode reads (tools/wifi-web/server.py AP_CMD)
+	echo "MESHMAC $(cat /sys/class/net/phy1-mesh0/address 2>/dev/null)"
+	for i in $(iw dev | awk '/Interface phy/{print $2}'); do
+		ch=$(iw dev "$i" info | awk '/channel/{print $2; exit}')
+		ssid=$(iw dev "$i" info | sed -n 's/^\tssid //p')
+		echo "IFACE $i $ch $ssid"
+		iw dev "$i" station dump
+	done
+{% else %}
+	cat /tmp/dhcp.leases
+{% endif %}
+}
+
+while true; do
+	collect > "$OUT.new" 2>/dev/null && mv "$OUT.new" "$OUT"
+	uclient-fetch -q -T 3 -O /dev/null --post-file="$OUT" "$URL" >/dev/null 2>&1
+	sleep {{ wifipush_interval }}
+done

@@ -48,6 +48,11 @@ usteer:
   roam_trigger_snr: -65       # below this, steer it to a better AP (walk-test: -75 left clients
                               # at -80 to -88 before they moved)
   roam_trigger_interval: 10000  # ms between steering attempts
+  # Speed of a roam (2026-12-13: defaults 10s/3 tries/10s took ~2 min to move a
+  # phone back from AP2 to AP1 after walking away):
+  roam_scan_interval: 5000    # ms between scan requests while below roam_scan_snr
+  roam_scan_tries: 2          # scan requests per round before deciding
+  roam_kick_delay: 5000       # ms from picking a better AP to sending the move request
   signal_diff_threshold: 8    # only to an AP that is this many dB better (prevents ping-pong)
   aggressiveness: 3           # BSS transition request with disassociation-imminent timer
   band_steering_interval: 30000   # also nudge strong 2.4 GHz clients onto 5 GHz

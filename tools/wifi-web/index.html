@@ -76,7 +76,16 @@
       style="flex:1;min-width:0;background:var(--page);color:var(--ink);border:1px solid var(--axis);border-radius:10px;padding:10px;font:inherit">
     <button style="background:var(--ink);color:var(--page);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600">Save this spot</button>
   </form>
-  <div class="muted" id="spotmsg" style="font-size:12px;margin-top:6px">Stand still ~10 s first; saves your average over the last 10 s.</div>
+  <label class="row" style="margin-top:10px;font-size:14px;gap:8px">
+    <input type="checkbox" id="withspeed" checked style="width:18px;height:18px;accent-color:var(--ap1)">
+    Include a speed test (~12 s, phone ↔ E5)
+  </label>
+  <div id="speedlive" class="meta" style="display:none">
+    <div>Ping ms<b id="sp-ping">–</b></div>
+    <div>Down Mbit/s<b id="sp-down">–</b></div>
+    <div>Up Mbit/s<b id="sp-up">–</b></div>
+  </div>
+  <div class="muted" id="spotmsg" style="font-size:12px;margin-top:6px">Stand still while it runs. Signal is averaged over the last 10 s; the speed test measures your Wi-Fi + mesh to the E5, not the internet.</div>
   <div id="spots" style="margin-top:10px"></div>
 </section>
 
@@ -113,7 +122,7 @@ function renderYou(d) {
   for (const ap of d.aps) for (const c of ap.clients) if (c.you) me = { ...c, ap: ap.name };
   if (!d.you) {
     el.innerHTML = `<div><b>Can't identify this device.</b></div>
-      <div class="muted" style="margin-top:6px">Viewing from ${esc(d.client_ip)}. Join the admin Wi-Fi network with DHCP so the router knows this phone.</div>`;
+      <div class="muted" style="margin-top:6px">Viewing from ${esc(d.client_ip)}. This phone isn't in the router's DHCP list yet - make sure it got its address automatically.</div>`;
     return;
   }
   if (!me) {
@@ -132,8 +141,8 @@ function renderYou(d) {
     <div class="ticks"><span>−90 poor</span><span>−72</span><span>−60</span><span>−30 strong</span></div>
     <div class="meta">
       <div>Band<b>${esc(me.band)}</b></div>
-      <div>Down Mbit/s<b>${mbps(me.tx)}</b></div>
-      <div>Up Mbit/s<b>${mbps(me.rx)}</b></div>
+      <div>Link rate ↓<b>${mbps(me.tx)}</b></div>
+      <div>Link rate ↑<b>${mbps(me.rx)}</b></div>
     </div>`;
 }
 
@@ -228,25 +237,114 @@ function renderSpots(spots) {
   const el = document.getElementById('spots');
   el.innerHTML = spots.length ? spots.slice().reverse().map(s => {
     const sig = +s.signal_avg, r = rate(sig);
+    const speed = s.down_mbps !== '' && s.down_mbps != null
+      ? `<br><span style="font-size:13px;font-variant-numeric:tabular-nums">↓ ${esc(mbps(+s.down_mbps))} · ↑ ${esc(mbps(+s.up_mbps))} Mbit/s${s.ping_ms !== '' && s.ping_ms != null ? ' · ' + esc(Math.round(+s.ping_ms)) + ' ms' : ''}</span>` : '';
     return `<div class="client">
       <div class="row"><span class="apdot" style="background:${apColor(s.ap)}"></span>
-        <span><b>${esc(s.spot)}</b><br><span class="muted" style="font-size:12px">${esc(String(s.ap).toUpperCase())} · ${esc(s.band)} · ${esc(String(s.time).slice(11, 16))} · range ${esc(s.signal_min)} to ${esc(s.signal_max)}</span></span></div>
+        <span><b>${esc(s.spot)}</b>${speed}<br><span class="muted" style="font-size:12px">${esc(String(s.ap).toUpperCase())} · ${esc(s.band)} · ${esc(String(s.time).slice(11, 16))} · range ${esc(s.signal_min)} to ${esc(s.signal_max)}</span></span></div>
       <div class="val">${sig} dBm<br>${pill(sig)}</div>
       <div class="bar"><i style="width:${pct(sig)}%;background:var(--${r.cls})"></i></div>
     </div>`;
   }).join('') : '';
 }
 
+// ---- speed test: phone <-> this server (Wi-Fi + mesh + router), not the internet ----
+const STREAMS = 4, PHASE = 6, WARMUP = 1;  // parallel connections, seconds per phase, ignored ramp-up
+const setLive = (id, v) => { document.getElementById(id).textContent = v; };
+
+async function pingTest() {
+  const times = [];
+  for (let i = 0; i < 6; i++) {
+    const t0 = performance.now();
+    await fetch('/api/speed/ping?' + Math.random(), { cache: 'no-store' });
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  return times[Math.floor(times.length / 2)];  // median, skips the connection setup
+}
+
+// Runs `start(add)` on STREAMS connections for PHASE s; returns Mbit/s after warm-up.
+async function measure(start, liveId) {
+  let bytes = 0, base = null;
+  const add = n => { bytes += n; };
+  const t0 = performance.now(), stops = [];
+  for (let i = 0; i < STREAMS; i++) stops.push(start(add));
+  return new Promise(resolve => {
+    const timer = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      if (base == null && t >= WARMUP) base = { t, bytes };
+      if (base && t > base.t) setLive(liveId, mbps((bytes - base.bytes) * 8 / 1e6 / (t - base.t)));
+      if (t >= PHASE) {
+        clearInterval(timer); stops.forEach(s => s());
+        resolve((bytes - base.bytes) * 8 / 1e6 / (t - base.t));
+      }
+    }, 200);
+  });
+}
+
+function downStream(add) {
+  const ctl = new AbortController();
+  (async () => {
+    try {
+      const res = await fetch('/api/speed/down?' + Math.random(), { cache: 'no-store', signal: ctl.signal });
+      const rd = res.body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done) break; add(value.length); }
+    } catch (e) { /* aborted */ }
+  })();
+  return () => ctl.abort();
+}
+
+const UP_BLOB = (() => {  // 8 MB of random data (random so nothing can compress it)
+  const b = new Uint8Array(8 << 20);
+  for (let i = 0; i < b.length; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536));
+  return new Blob([b]);
+})();
+function upStream(add) {
+  let stopped = false, xhr = null;
+  const next = () => {
+    if (stopped) return;
+    let sent = 0;
+    xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/speed/up?' + Math.random());
+    xhr.upload.onprogress = e => { add(e.loaded - sent); sent = e.loaded; };
+    xhr.onloadend = next;
+    xhr.send(UP_BLOB);
+  };
+  next();
+  return () => { stopped = true; if (xhr) xhr.abort(); };
+}
+
+async function speedTest(msg) {
+  document.getElementById('speedlive').style.display = '';
+  ['sp-ping', 'sp-down', 'sp-up'].forEach(id => setLive(id, '–'));
+  msg.textContent = 'Testing latency…';
+  const ping = await pingTest(); setLive('sp-ping', Math.round(ping));
+  msg.textContent = 'Testing download…';
+  const down = await measure(downStream, 'sp-down'); setLive('sp-down', mbps(down));
+  msg.textContent = 'Testing upload…';
+  const up = await measure(upStream, 'sp-up'); setLive('sp-up', mbps(up));
+  return { ping, down, up };
+}
+
+let busy = false;
 document.getElementById('spotform').addEventListener('submit', async ev => {
   ev.preventDefault();
+  if (busy) return;
+  busy = true;
   const input = document.getElementById('spotname'), msg = document.getElementById('spotmsg');
-  msg.textContent = 'Saving…';
+  const btn = ev.target.querySelector('button'); btn.disabled = true; btn.style.opacity = .5;
   try {
+    const speed = document.getElementById('withspeed').checked ? await speedTest(msg) : null;
+    msg.textContent = 'Saving…';
     const r = await (await fetch('/api/spot', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ spot: input.value }) })).json();
-    if (r.ok) { msg.textContent = `Saved “${r.spot.spot}”: ${r.spot.signal_avg} dBm on ${r.spot.ap.toUpperCase()}`; input.value = ''; tick(); }
-    else msg.textContent = 'Not saved: ' + r.error;
+      body: JSON.stringify({ spot: input.value, speed }) })).json();
+    if (r.ok) {
+      msg.textContent = `Saved “${r.spot.spot}”: ${r.spot.signal_avg} dBm on ${r.spot.ap.toUpperCase()}` +
+        (speed ? ` · ↓ ${mbps(speed.down)} ↑ ${mbps(speed.up)} Mbit/s` : '');
+      input.value = ''; tick();
+    } else msg.textContent = 'Not saved: ' + r.error;
   } catch (e) { msg.textContent = 'Not saved: lost connection'; }
+  finally { busy = false; btn.disabled = false; btn.style.opacity = 1; }
 });
 
 async function tick() {

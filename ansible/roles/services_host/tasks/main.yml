@@ -1,0 +1,120 @@
+- name: Wait for cloud-init to finish first boot
+  ansible.builtin.command: cloud-init status --wait
+  register: ci
+  # 2 = done with warnings (Proxmox's generated user-data uses a deprecated key)
+  failed_when: ci.rc not in [0, 2]
+  changed_when: false
+  check_mode: false
+
+- name: Time zone (same as the router and APs)
+  community.general.timezone:
+    name: "{{ zonename | replace(' ', '_') }}"
+
+- name: Base packages
+  ansible.builtin.apt:
+    name:
+      - qemu-guest-agent        # lets Proxmox see the IP and shut down cleanly
+      - unattended-upgrades     # Debian security updates
+      - docker.io
+      - docker-compose
+      - iperf3                  # CLI speed tests: iperf3 -c services.home.arpa
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Services enabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [qemu-guest-agent, docker, unattended-upgrades]
+
+- name: iperf3 server service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/iperf3-server.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=iperf3 server
+      After=network-online.target
+      [Service]
+      ExecStart=/usr/bin/iperf3 --server
+      DynamicUser=yes
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+  register: iperf_unit
+
+- name: iperf3 server running
+  ansible.builtin.systemd_service:
+    name: iperf3-server
+    enabled: true
+    state: "{{ 'restarted' if iperf_unit.changed else 'started' }}"
+    daemon_reload: "{{ iperf_unit.changed }}"
+
+- name: Speed test app directory
+  ansible.builtin.file:
+    path: /opt/speedtest
+    state: directory
+    mode: "0755"
+
+- name: Speed test compose file
+  ansible.builtin.template:
+    src: speedtest-compose.yml.j2
+    dest: /opt/speedtest/compose.yml
+    mode: "0644"
+  register: speedtest_compose
+
+- name: Speed test running
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+  args:
+    chdir: /opt/speedtest
+  register: up
+  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+  when: not ansible_check_mode
+
+# ---- Wi-Fi dashboard (tools/wifi-web) in push mode ----
+# The APs and router POST readings here (openwrt_wifipush role); recordings
+# are kept in /var/lib/wifi-web.
+- name: Wi-Fi dashboard directory
+  ansible.builtin.file:
+    path: /opt/wifi-web
+    state: directory
+    mode: "0755"
+
+- name: Wi-Fi dashboard app
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/wifi-web/{{ item }}"
+    dest: "/opt/wifi-web/{{ item }}"
+    mode: "0644"
+  loop: [server.py, index.html]
+  register: wifiweb_app
+
+- name: Wi-Fi dashboard service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/wifi-web.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Wi-Fi signal dashboard (http://services.home.arpa:{{ wifiweb_port }})
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Environment=WIFI_SOURCE=push
+      Environment=WIFI_WEB_BIND=0.0.0.0
+      Environment=WIFI_WEB_PORT={{ wifiweb_port }}
+      Environment=WIFI_SURVEY_DIR=/var/lib/wifi-web
+      ExecStart=/usr/bin/python3 /opt/wifi-web/server.py
+      DynamicUser=yes
+      StateDirectory=wifi-web
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+  register: wifiweb_unit
+
+- name: Wi-Fi dashboard running
+  ansible.builtin.systemd_service:
+    name: wifi-web
+    enabled: true
+    state: "{{ 'restarted' if (wifiweb_app is changed or wifiweb_unit is changed) else 'started' }}"
+    daemon_reload: "{{ wifiweb_unit is changed }}"
+  when: not ansible_check_mode

@@ -17,11 +17,13 @@ SOPS_AGE_KEY_FILE ?= $(HOME)/.config/sops/age/keys.txt
 # Private (non-secret) network config, e.g. the hidden admin network
 HOMENET_PRIVATE ?= $(HOME)/.config/home-network/private.yml
 export HOMENET_SECRETS HOMENET_PRIVATE SSH_KEY SOPS_AGE_KEY_FILE
+# VMs get the matching public key (tofu/services)
+export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services wifi-status wifi-web scan
 
 help:
 	@echo "Setup (one-time)"
@@ -31,7 +33,7 @@ help:
 	@echo "Secrets"
 	@echo "  secrets-edit     view/edit secrets (decrypts in your \$$EDITOR)"
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
-	@echo "Infrastructure (OpenTofu, STACK=$(STACK))"
+	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the services VM)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
 	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"
 	@echo "Images"
@@ -45,6 +47,8 @@ help:
 	@echo "  router           apply router configuration"
 	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
 	@echo "  aps              apply access point configuration (LIMIT=ap1 for one)"
+	@echo "  services-check   dry run for the services VM (Docker apps)"
+	@echo "  services         apply services VM configuration"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
 	@echo "  wifi-web         live signal dashboard for a phone on the admin Wi-Fi (:8080)"
 	@echo "Safety"
@@ -122,6 +126,12 @@ aps-check:
 
 aps:
 	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT))
+
+services-check:
+	$(ANSIBLE) playbooks/services.yml --check --diff
+
+services:
+	$(ANSIBLE) playbooks/services.yml --diff
 
 wifi-status:
 	@tools/wifi-status.sh

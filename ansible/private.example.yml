@@ -32,3 +32,10 @@ wifi_ssids:
   internal: example-internal
   guest: example-guest
   lab: example-lab
+
+# DHCP reservations: fixed IP + DNS name (<name>.home.arpa) per device.
+# Use an address OUTSIDE the network's automatic pool (.100-.249), i.e. .2-.99.
+# Find MACs in LuCI: Status -> Overview -> Active DHCP Leases.
+dhcp_reservations:
+  - { name: services, mac: "bc:24:11:00:00:00", ip: 10.10.10.5, description: Services VM }
+  - { name: media-mac, mac: "aa:bb:cc:dd:ee:ff", ip: 10.10.10.10 }

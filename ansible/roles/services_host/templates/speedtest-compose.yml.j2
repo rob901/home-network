@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+services:
+  speedtest:
+    image: {{ speedtest_image }}
+    restart: unless-stopped
+    ports:
+      - "{{ speedtest_port }}:3000"

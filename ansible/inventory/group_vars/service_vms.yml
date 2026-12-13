@@ -1,0 +1,11 @@
+# Apps run with Docker Compose under /opt/<name>.
+#
+# OpenSpeedTest: browser speed test between a device and this VM - measures
+# the home network (Wi-Fi + mesh + router), not the internet line.
+# Open http://services.home.arpa (or http://10.10.10.5) from a phone on
+# fbi-internal, fbi-lab or the admin network.
+speedtest_image: openspeedtest/latest
+speedtest_port: 80
+
+# Wi-Fi signal dashboard: http://services.home.arpa:8080 (fed by the APs).
+wifiweb_port: 8080

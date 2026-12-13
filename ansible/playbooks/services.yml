@@ -1,0 +1,7 @@
+# Configure the services VM (Debian + Docker) and its apps.
+#   make services-check   # dry run with diff
+#   make services         # apply
+- name: Configure services VM
+  hosts: service_vms
+  roles:
+    - services_host

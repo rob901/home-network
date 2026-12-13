@@ -50,6 +50,31 @@
   no_log: true
 
 # ---- config files, applied with automatic rollback ----
+# ---- DHCP reservations (private.yml: dhcp_reservations) ----
+# Each must be in a DHCP network and OUTSIDE its automatic pool, so the
+# router never hands the same address to another device.
+- name: Check DHCP reservations
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - r.name is match('^[a-z0-9][a-z0-9-]*$')
+      - r.mac | lower is match('^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+      - (r.ip | regex_replace('\\.[0-9]+$', '')) in (all_networks | map(attribute='subnet'))
+      - r_host < (r_net.dhcp_start | default(dhcp_defaults.start)) or
+        r_host >= (r_net.dhcp_start | default(dhcp_defaults.start)) + (r_net.dhcp_limit | default(dhcp_defaults.limit))
+      - r_host > 1
+      - (dhcp_reservations | map(attribute='ip') | select('equalto', r.ip) | list | length) == 1
+      - (dhcp_reservations | map(attribute='mac') | map('lower') | select('equalto', r.mac | lower) | list | length) == 1
+      - (dhcp_reservations | map(attribute='name') | select('equalto', r.name) | list | length) == 1
+    fail_msg: >-
+      Bad reservation {{ r }}: needs a lowercase name, a MAC like aa:bb:cc:dd:ee:ff,
+      an IP in a DHCP network outside its pool (default .2-.99), and unique name/MAC/IP.
+  loop: "{{ dhcp_reservations | default([]) }}"
+  loop_control: { loop_var: r, label: "{{ r.name }}" }
+  vars:
+    r_host: "{{ r.ip.split('.')[-1] | int }}"
+    r_net: "{{ all_networks | selectattr('subnet', 'equalto', r.ip | regex_replace('\\.[0-9]+$', '')) | first | default({}) }}"
+
 - name: Install rollback helper
   ansible.builtin.copy:
     src: rollback.sh
