@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f2e8d8">
 <title>Wi-Fi signal</title>
 <style>
   :root {
-    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
-    --grid: #303030; --axis: #474747;
+    /* warm sepia theme */
+    --page: #f2e8d8; --surface: #fbf6ec; --ink: #3b2f24; --ink-2: #76644f;
+    --grid: #e6dac6; --axis: #c9b79c; --tipbg: #fffaf2; --on-dark: #fffaf2;
     /* APs: categorical slots 1-3 (dark) */
-    --ap1: #338ced; --ap2: #e76624; --ap3: #00a888;
+    --ap1: #2d5296; --ap2: #b4532a; --ap3: #0b9488;   /* validated: CVD + contrast on --surface */
     /* status (reserved for signal quality; always shown with a label) */
-    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --good: #3f7a34; --warning: #d8a21e; --serious: #e39a5a; --critical: #a93a30;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--ink);
@@ -20,7 +22,7 @@
          padding: max(12px, env(safe-area-inset-top)) 12px 24px; }
   h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); text-transform: uppercase;
        letter-spacing: .04em; margin: 20px 4px 8px; }
-  .card { background: var(--surface); border-radius: 14px; padding: 14px; }
+  .card { background: var(--surface); border-radius: 14px; padding: 14px; box-shadow: 0 1px 2px rgba(59, 47, 36, .08); }
   .muted { color: var(--ink-2); }
   .row { display: flex; align-items: center; gap: 10px; }
   .hero { display: flex; align-items: baseline; gap: 10px; }
@@ -28,8 +30,8 @@
                font-variant-numeric: tabular-nums; line-height: 1; }
   .hero .unit { font-size: 20px; color: var(--ink-2); }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
-          border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; }
-  .pill.warning { color: #0b0b0b; }
+          border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--on-dark); }
+  .pill.warning, .pill.serious { color: var(--ink); }
   .pill::before { content: attr(data-icon); }
   .apdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .meter { position: relative; height: 10px; border-radius: 5px; background: var(--grid); margin-top: 14px; }
@@ -48,7 +50,7 @@
   .bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
   .val { font-variant-numeric: tabular-nums; text-align: right; }
   .you-tag { font-size: 11px; font-weight: 700; color: var(--page); background: var(--ink); border-radius: 4px; padding: 1px 5px; }
-  .tip { position: absolute; pointer-events: none; background: #2a2a2a; border: 1px solid var(--axis);
+  .tip { position: absolute; pointer-events: none; background: var(--tipbg); border: 1px solid var(--axis); box-shadow: 0 2px 8px rgba(59, 47, 36, .15);
          border-radius: 8px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; }
   #status { font-size: 12px; text-align: center; margin-top: 18px; }
   .chartwrap { position: relative; }
@@ -62,7 +64,7 @@
   .iconbtn { width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0;
              color: var(--ink); border-radius: 10px; cursor: pointer; padding: 0; }
   .iconbtn:focus-visible, #drawer a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  #scrim { position: fixed; inset: 0; z-index: 9; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none;
+  #scrim { position: fixed; inset: 0; z-index: 9; background: rgba(59, 47, 36, .35); opacity: 0; pointer-events: none;
            transition: opacity .2s; }
   #drawer { position: fixed; z-index: 10; top: 0; bottom: 0; left: 0; width: min(80vw, 300px); background: var(--surface);
             transform: translateX(-100%); visibility: hidden; transition: transform .2s ease-out, visibility 0s linear .2s;
