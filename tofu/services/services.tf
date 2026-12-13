@@ -1,10 +1,10 @@
-# VMs on the servers network (vmbr2), each from the same Debian cloud image
-# (tofu/modules/debian-vm). Software inside is managed by Ansible.
+# Service VMs, each from the same Debian cloud image (tofu/modules/debian-vm).
+# Software inside is managed by Ansible.
 #
-#   dns       10.10.10.53  Pi-hole (make dns). Its own VM: DNS is
-#                          infrastructure and must not restart with app updates.
-#   services  10.10.10.5   Docker apps: speed test, Wi-Fi dashboard, monitoring
-#                          collectors next (make services).
+#   pihole    admin network (address in private.yml)  Pi-hole (make dns). Its
+#             own VM: DNS is infrastructure and must not restart with app updates.
+#   services  10.10.10.5 (servers)  Docker apps: speed test, Wi-Fi dashboard,
+#             monitoring collectors (make services).
 
 # Debian 13 cloud image, downloaded by Proxmox itself into the import area.
 resource "proxmox_download_file" "debian" {
@@ -18,17 +18,27 @@ resource "proxmox_download_file" "debian" {
 
 locals {
   ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
+  # The admin network's VLAN and addresses are private: read them from
+  # private.yml (outside the repo) instead of committing them.
+  private   = yamldecode(file(pathexpand(var.private_file)))
+  pihole_vm = local.private.pihole_vm
 }
 
-module "dns" {
+# Pi-hole on the private admin network: the router forwards every lookup to
+# it, and only admin devices can open its page. A tagged NIC on the
+# VLAN-aware LAN bridge makes it an access port for that VLAN alone.
+module "pihole" {
   source         = "../modules/debian-vm"
   node_name      = var.node_name
-  name           = "dns"
-  vm_id          = var.dns_vm_id
-  description    = "Pi-hole DNS filtering. Managed by OpenTofu (tofu/services) + Ansible (make dns)."
-  tags           = ["dns", "debian"]
+  name           = "pihole"
+  vm_id          = var.pihole_vm_id
+  description    = "Pi-hole DNS filtering on the admin network. Managed by OpenTofu (tofu/services) + Ansible (make dns)."
+  tags           = ["dns", "admin", "debian"]
   image_id       = proxmox_download_file.debian.id
-  ip             = var.dns_ip
+  bridge         = "vmbr0"
+  vlan_id        = local.pihole_vm.vlan
+  ip             = local.pihole_vm.ip
+  gateway        = local.pihole_vm.gateway
   ssh_public_key = local.ssh_public_key
   cores          = 1
   memory_mb      = 1024

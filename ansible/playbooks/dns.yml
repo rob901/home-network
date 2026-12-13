@@ -1,7 +1,7 @@
-# Configure the dns VM: Debian + Docker + Pi-hole.
+# Configure the Pi-hole VM (admin network): Debian + Docker + Pi-hole.
 #   make dns-check   # dry run with diff (the compose file's password is never shown)
 #   make dns         # apply
-- name: Configure dns VM (Pi-hole)
+- name: Configure Pi-hole VM
   hosts: dns_vms
 
   pre_tasks:

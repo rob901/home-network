@@ -8,8 +8,8 @@ services:
       TZ: "{{ zonename | replace(' ', '_') }}"
       FTLCONF_webserver_api_password: "{{ pihole_admin_password }}"
       FTLCONF_dns_upstreams: "{{ pihole_upstreams | join(';') }}"
-      # Answer queries from every network the router lets through (the router
-      # itself, plus devices on servers/internal/lab/admin asking directly).
+      # Answer whatever reaches it: the router (which forwards every network's
+      # lookups) and admin devices. Nothing else can route to the admin network.
       FTLCONF_dns_listeningMode: "ALL"
       # Blocked names get NXDOMAIN (not 0.0.0.0): the router's DNS-rebind
       # protection would otherwise flag every blocked answer.
@@ -17,6 +17,6 @@ services:
       # Local names (*.home.arpa) and reverse lookups come from the router.
       # Query history kept 30 days (default 91).
       FTLCONF_database_maxDBdays: "30"
-      FTLCONF_dns_revServers: "true,10.10.0.0/16,10.10.10.1,{{ domain }}"
+      FTLCONF_dns_revServers: "true,10.10.0.0/16,{{ pihole_vm.gateway }},{{ domain }}"
     volumes:
       - ./etc-pihole:/etc/pihole

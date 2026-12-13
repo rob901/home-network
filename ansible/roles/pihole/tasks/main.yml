@@ -1,4 +1,4 @@
-# Pi-hole (Docker, host networking) on the dns VM. The router forwards all
+# Pi-hole (Docker, host networking) on the pihole VM (admin network). The router forwards all
 # DNS here first (dns_forwarders in network.yml), Quad9 as fallback.
 
 # Debian's systemd-resolved holds 127.0.0.53:53; stop its stub listener so

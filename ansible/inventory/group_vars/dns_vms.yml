@@ -1,5 +1,9 @@
-# Pi-hole on the dns VM (tofu/services). Admin UI: http://pihole.home.arpa/admin
-# (password: pihole_admin_password in secrets.sops.yaml).
+# Pi-hole VM (tofu/services) on the private admin network. Admin UI, from
+# admin only: http://pihole.home.arpa/admin (password: pihole_admin_password
+# in secrets.sops.yaml).
+# Its address is private (pihole_vm in private.yml), read straight from the
+# file because it is needed to connect, before load-config runs.
+ansible_host: "{{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOMENET_PRIVATE', default='~/.config/home-network/private.yml') | expanduser) | from_yaml).pihole_vm.ip }}"
 pihole_image: pihole/pihole:2026.11.0   # pinned; bump deliberately
 pihole_upstreams:           # Quad9: privacy-focused, blocks known malware domains
   - 9.9.9.9

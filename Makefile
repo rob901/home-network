@@ -19,6 +19,8 @@ HOMENET_PRIVATE ?= $(HOME)/.config/home-network/private.yml
 export HOMENET_SECRETS HOMENET_PRIVATE SSH_KEY SOPS_AGE_KEY_FILE
 # VMs get the matching public key (tofu/services)
 export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
+# Private addresses (e.g. the Pi-hole VM on the admin network) for tofu/services
+export TF_VAR_private_file := $(HOMENET_PRIVATE)
 
 ANSIBLE  := cd ansible && ansible-playbook
 
@@ -50,8 +52,8 @@ help:
 	@echo "  services-check   dry run for the services VM (Docker apps)"
 	@echo "  services         apply services VM configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
-	@echo "  dns-check        dry run for the dns VM (Pi-hole)"
-	@echo "  dns              apply dns VM configuration"
+	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
+	@echo "  dns              apply Pi-hole VM configuration"
 	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Grafana)"
 	@echo "  mac              apply Mac mini configuration"
 	@echo "  mac-admin        one-time Mac admin setup (power, start Colima at boot); asks for the Mac password"

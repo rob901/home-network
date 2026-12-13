@@ -280,7 +280,6 @@ Docker, unattended upgrades, and the guest agent. It has no management NIC.
 | --- | --- |
 | Wi-Fi + speed dashboard | `http://services.home.arpa:8080` |
 | OpenSpeedTest | `http://services.home.arpa` |
-| Pi-hole (dns VM) | `http://pihole.home.arpa/admin` |
 | iperf3 | `iperf3 -c services.home.arpa` |
 | Prometheus | `http://services.home.arpa:9090` (Grafana data source) |
 
@@ -334,8 +333,12 @@ compose CLIs. Published ports are reachable from the network
 
 ## DNS filtering (Pi-hole)
 
-`dns` (VM 111, `10.10.10.53`) runs Pi-hole in Docker (`make dns`). Its own VM
-because DNS is infrastructure: app updates on the services VM never touch it.
+`pihole` (VM 121) runs Pi-hole in Docker (`make dns`). Its own VM because DNS
+is infrastructure: app updates on other VMs never touch it. It sits on the
+**private admin network** (a VLAN-tagged NIC on `vmbr0`), so its address comes
+from `pihole_vm` in `private.yml` (read by `tofu/services` and Ansible) rather
+than this repo, and only admin devices can open its page. Other networks still
+get filtering through the router, which is the only thing that talks to it.
 
 - The router forwards every lookup it can't answer itself (all but
   `*.home.arpa`) to Pi-hole first, so **every network is filtered, guest
@@ -354,8 +357,8 @@ because DNS is infrastructure: app updates on the services VM never touch it.
   only listed by `make dns` as "not in code yet".
 - Per-device Query Log: the router tags each lookup with the device's address
   (EDNS client subnet) and doesn't cache, so Pi-hole sees every lookup per device.
-- Admin UI: `http://pihole.home.arpa/admin` (password: `pihole_admin_password`
-  in secrets).
+- Admin UI, from the admin network only: `http://pihole.home.arpa/admin`
+  (password: `pihole_admin_password` in secrets). Run `make dns` from admin too.
 - Image pinned in `group_vars/dns_vms.yml`; bump it deliberately.
 
 ## DHCP reservations
@@ -393,6 +396,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Services VM (Debian + Docker), DHCP reservations
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
+- [x] VLAN-aware LAN bridge; Pi-hole moved to the private admin network
 - [x] Modem monitoring: exporter + Prometheus (30 days)
 - [x] Internet speed tests + constant pings (Prometheus)
 - [x] WAN traffic counters from the router (Prometheus)

@@ -74,15 +74,19 @@ static_hosts:
   - { name: ap1,    ip: 192.168.109.11 }
   - { name: ap2,    ip: 192.168.109.12 }
   - { name: ap3,    ip: 192.168.109.13 }
-  - { name: dns,    ip: 10.10.10.53 }      # Pi-hole VM (tofu/services)
-  - { name: pihole, ip: 10.10.10.53 }      # http://pihole.home.arpa/admin
+  - { name: dns,    ip: "{{ pihole_ip }}" }  # Pi-hole VM (tofu/services)
+  - { name: pihole, ip: "{{ pihole_ip }}" }  # http://pihole.home.arpa/admin (from admin)
+
+# Pi-hole lives on the private admin network, so its address is private too:
+# pihole_vm.ip in private.yml (loaded by every playbook's load-config step).
+pihole_ip: "{{ pihole_vm.ip }}"
 
 # Where the router sends DNS lookups it can't answer itself (everything
 # except *.home.arpa). Tried strictly in this order: Pi-hole first (ad and
 # tracker blocking for every network, guest included), then Quad9 directly
-# so the internet keeps working if the dns VM is down. Empty = the ISP's DNS.
+# so the internet keeps working if the Pi-hole VM is down. Empty = the ISP's DNS.
 dns_forwarders:
-  - 10.10.10.53       # Pi-hole (dns VM)
+  - "{{ pihole_ip }}"  # Pi-hole VM
   - 9.9.9.9           # Quad9 - fallback only
   - 149.112.112.112   # Quad9 - fallback only
 
