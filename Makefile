@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -36,6 +36,7 @@ help:
 	@echo "  secrets-edit     view/edit secrets (decrypts in your \$$EDITOR)"
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
 	@echo "  ntfy-phone       login for the ntfy Android app (notifications)"
+	@echo "  backup           everything outside the repo -> ~/Downloads/files.zip (keep it offline)"
 	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the service VMs)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
 	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"
@@ -82,6 +83,10 @@ secrets-edit:
 
 wifi-passwords:
 	@bootstrap/wifi-passwords.sh
+
+# Everything outside the repo needed to rebuild access, as one zip
+backup:
+	@bootstrap/backup.sh
 
 # Login for the ntfy Android app (prints to your terminal only)
 ntfy-phone:

@@ -101,6 +101,15 @@ Nothing secret or private is committed. Everything lives under your home directo
 | `~/.config/home-network/private.yml` | Private network definitions, DHCP reservations (MACs), retired SSH keys | Not secret, just not public |
 | `~/.ssh/<key>` (path = `SSH_KEY` in `.env`) | SSH login key for every device | **Back up with the age key.** Personal key, used only for this network. |
 
+**Backup:** `make backup` puts all of the above in one zip,
+`~/Downloads/files.zip`. It also includes `~/.config/home-network/backups`
+(AP flash dumps) and the OpenTofu state, plus `RESTORE.txt` with the restore
+steps. It refuses to write the zip if the age key can't open the secrets.
+The zip is unencrypted and holds the keys to everything: upload it to the
+offline location, then delete it. Re-run it after changing secrets,
+`private.yml`, keys or infrastructure. The Proxmox root password is not in it
+(keep that in the password manager).
+
 Guards: `.gitignore` excludes all of the above patterns; a **gitleaks
 pre-commit hook** blocks commits containing secrets; `make scan` scans history.
 
