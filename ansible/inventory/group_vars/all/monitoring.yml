@@ -1,5 +1,5 @@
 # Line monitoring, shared by the collectors (server-services VM,
-# roles/monitoring) and Prometheus + Grafana (Mac mini, roles/mac_monitoring).
+# roles/monitoring) and Prometheus + Grafana (Mac mini, roles/mac_services).
 
 monitoring_keep_days: 30          # Prometheus, modem event log, speed test results
 server_services_ip: 10.10.10.5    # where the collectors run
@@ -21,3 +21,9 @@ line_ping_targets:
 
 # Router's WAN port (as the router names it) - only its counters are kept.
 wan_device: eth1
+
+# ntfy (Mac mini) topics: alerts go to the phone; the phone's buttons post
+# commands back on the control topic (read by the modem watchdog).
+ntfy_url: http://ntfy.home.arpa
+ntfy_alert_topic: homenet-alerts
+ntfy_control_topic: homenet-control

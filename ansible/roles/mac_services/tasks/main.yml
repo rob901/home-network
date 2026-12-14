@@ -1,6 +1,8 @@
-# Prometheus + Grafana on the Mac mini (Docker via Colima, roles/mac_docker).
-# Prometheus scrapes the collectors on server-services and the router's WAN
-# counters; Grafana shows them. Nothing from the admin network comes here.
+# Services on the Mac mini (Docker via Colima, roles/mac_docker):
+#   Prometheus + Grafana - line monitoring (collectors on server-services and
+#     the router's WAN counters). Nothing from the admin network comes here.
+#   ntfy - push notifications to the Android app (modem watchdog alerts).
+#   Caddy - port 80, one name per app.
 
 - name: Ping targets (public defaults + private ones, e.g. the ISP's routers)
   ansible.builtin.set_fact:
@@ -48,6 +50,22 @@
   no_log: true
   diff: false
 
+# Contains password hashes: owner-only, never shown in diffs.
+- name: ntfy config
+  ansible.builtin.template:
+    src: ntfy-server.yml.j2
+    dest: "{{ mac_monitoring_dir }}/ntfy-server.yml"
+    mode: "0600"
+  diff: false
+  register: ntfy_config
+
+- name: Caddy config
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ mac_monitoring_dir }}/Caddyfile"
+    mode: "0644"
+  register: caddy_config
+
 - name: Compose file
   ansible.builtin.template:
     src: compose.yml.j2
@@ -71,6 +89,8 @@
   loop:
     - { svc: prometheus, changed: "{{ prom_config is changed }}" }
     - { svc: grafana, changed: "{{ grafana_ds is changed }}" }
+    - { svc: ntfy, changed: "{{ ntfy_config is changed }}" }
+    - { svc: caddy, changed: "{{ caddy_config is changed }}" }
   loop_control: { label: "{{ item.svc }}" }
   when: item.changed | bool and up is not changed and not ansible_check_mode
 
@@ -79,6 +99,16 @@
     url: "http://127.0.0.1:{{ grafana_port }}/api/health"
   register: _health
   until: _health.status == 200
+  retries: 20
+  delay: 3
+  when: not ansible_check_mode
+
+- name: ntfy answering
+  ansible.builtin.uri:
+    url: http://127.0.0.1/v1/health
+    headers: { Host: ntfy.home.arpa }
+  register: _ntfy_health
+  until: _ntfy_health.status == 200
   retries: 20
   delay: 3
   when: not ansible_check_mode

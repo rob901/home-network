@@ -2,7 +2,7 @@
 #   modem-exporter (tools/modem-exporter) - reads the cable modem every 5 min
 #   speedtest-exporter (Ookla CLI) - internet speed test every few hours
 #   smokeping_prober - constant pings: latency + loss
-# Prometheus + Grafana run on the Mac mini (roles/mac_monitoring) and are the
+# Prometheus + Grafana run on the Mac mini (roles/mac_services) and are the
 # only thing allowed to read these (collectors_reader, nftables below).
 # Local files are kept at most {{ monitoring_keep_days }} days.
 

@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# Port 80 on the Mac mini: one name per service, no port numbers.
+{
+	auto_https off
+	admin off
+}
+
+http://ntfy.home.arpa {
+	reverse_proxy ntfy:80
+}
+
+# Grafana: grafana.home.arpa, and anything else that reaches port 80
+:80 {
+	reverse_proxy grafana:3000
+}

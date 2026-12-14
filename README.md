@@ -314,12 +314,25 @@ the Mac mini** (`collectors_reader`): an nftables table of its own drops their
 ports for everyone else (Debian's `nftables.service` is not used - it would
 flush Docker's rules).
 
-Prometheus + Grafana run on the Mac mini (`make mac`, `roles/mac_monitoring`):
+Prometheus + Grafana and ntfy run on the Mac mini (`make mac`,
+`roles/mac_services`), behind Caddy on port 80 (one name per app):
 
 | Service | Address |
 | --- | --- |
-| Grafana | `http://grafana.home.arpa` (port 80) - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
+| Grafana | `http://grafana.home.arpa` - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
+| ntfy (push notifications) | `http://ntfy.home.arpa` - see below |
 | Prometheus | Mac mini only (`127.0.0.1:9090`); UI via `ssh -L 9090:127.0.0.1:9090 <user>@mac-mini.home.arpa` |
+
+**Notifications (ntfy).** Alerts (e.g. from the modem watchdog) appear on the
+phone through the ntfy Android app, on the home network (internal or admin).
+Nobody gets in without an account (`auth-default-access: deny-all`); two
+accounts are defined in its config, passwords in secrets, only bcrypt hashes on
+the Mac: `phone` reads `homenet-alerts` and may post to `homenet-control` (the
+notification buttons: cancel / reboot now), `watchdog` the reverse. Nothing
+connects into the admin network: the watchdog on admin-services posts out and
+reads its commands from ntfy. Phone setup: install **ntfy** (Play Store or
+F-Droid), Settings → Manage users → add `http://ntfy.home.arpa` with the login
+from `make ntfy-phone`, then subscribe to `homenet-alerts` on that server.
 
 Grafana's admin password is applied when Grafana first creates its database;
 afterwards change it in Grafana. Nothing from the admin network (Wi-Fi,

@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+# ntfy: push notifications to the ntfy Android app (home network only).
+base-url: "http://ntfy.home.arpa"
+listen-http: ":80"
+behind-proxy: true
+
+cache-file: /var/cache/ntfy/cache.db   # phones get messages they missed
+cache-duration: "{{ ntfy_keep_hours }}h"
+
+# Nobody gets in without an account. Accounts are defined here (passwords in
+# secrets.sops.yaml; only their bcrypt hashes are on the Mac).
+auth-file: /var/lib/ntfy/user.db
+auth-default-access: deny-all
+auth-users:
+  - "phone:{{ ntfy_phone_hash }}:user"
+  - "watchdog:{{ ntfy_watchdog_hash }}:user"
+auth-access:
+  # the phone reads alerts and may only post commands (cancel / reboot now)
+  - "phone:{{ ntfy_alert_topic }}:ro"
+  - "phone:{{ ntfy_control_topic }}:wo"
+  # the modem watchdog (admin-services) posts alerts and reads commands
+  - "watchdog:{{ ntfy_alert_topic }}:wo"
+  - "watchdog:{{ ntfy_control_topic }}:ro"
+
+enable-signup: false
+attachment-cache-dir: ""
+log-level: info

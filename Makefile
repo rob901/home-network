@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone scan
 
 help:
 	@echo "Setup (one-time)"
@@ -35,6 +35,7 @@ help:
 	@echo "Secrets"
 	@echo "  secrets-edit     view/edit secrets (decrypts in your \$$EDITOR)"
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
+	@echo "  ntfy-phone       login for the ntfy Android app (notifications)"
 	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the service VMs)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
 	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"
@@ -81,6 +82,13 @@ secrets-edit:
 
 wifi-passwords:
 	@bootstrap/wifi-passwords.sh
+
+# Login for the ntfy Android app (prints to your terminal only)
+ntfy-phone:
+	@echo "Server:   http://ntfy.home.arpa   (Android app: Settings -> Manage users / Default server)"
+	@echo "Topic:    homenet-alerts"
+	@echo "User:     phone"
+	@printf "Password: "; cd $(dir $(HOMENET_SECRETS)) && sops -d --extract '["ntfy_phone_password"]' $(notdir $(HOMENET_SECRETS)); echo
 
 ansible-deps:
 	cd ansible && ansible-galaxy collection install -r requirements.yml

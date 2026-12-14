@@ -1,7 +1,28 @@
 # {{ ansible_managed }}
-# Prometheus (stores the line monitoring, {{ monitoring_keep_days }} days) + Grafana
-# ({{ grafana_url }}). Data lives in Docker volumes in the Colima VM.
+# Mac mini services. Caddy on port 80 sends each name to its app:
+#   {{ grafana_url }}  Grafana (+ Prometheus behind it, {{ monitoring_keep_days }} days)
+#   http://ntfy.home.arpa      ntfy push notifications
+# Data lives in Docker volumes in the Colima VM.
 services:
+  caddy:
+    image: {{ caddy_image }}
+    restart: unless-stopped
+    ports:
+      - "{{ grafana_port }}:80"   # servers, internal and admin can reach it
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
+  ntfy:
+    image: {{ ntfy_image }}
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      TZ: "{{ zonename | replace(' ', '_') }}"
+    volumes:
+      - ./ntfy-server.yml:/etc/ntfy/server.yml:ro
+      - ntfy-cache:/var/cache/ntfy
+      - ntfy-lib:/var/lib/ntfy
+
   prometheus:
     image: {{ prometheus_image }}
     restart: unless-stopped
@@ -30,8 +51,6 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_DATE_FORMATS_DEFAULT_TIMEZONE: "{{ zonename | replace(' ', '_') }}"
-    ports:
-      - "{{ grafana_port }}:3000"   # servers, internal and admin can reach it
     volumes:
       - ./grafana-provisioning:/etc/grafana/provisioning:ro
       - grafana-data:/var/lib/grafana
@@ -39,3 +58,5 @@ services:
 volumes:
   prometheus-data:
   grafana-data:
+  ntfy-cache:
+  ntfy-lib:
