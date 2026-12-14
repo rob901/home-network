@@ -1,0 +1,70 @@
+# Daily version check of the pinned software (tools/update-checker), on
+# server-services. Results go out through this VM's node_exporter
+# (roles/host_agent must run first: it provides the textfile folder).
+- name: Version check directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/opt/update-checks, /etc/update-checks]
+
+- name: Version check script
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/update-checker/versions.py"
+    dest: /opt/update-checks/versions.py
+    mode: "0644"
+  register: versions_script
+
+- name: Pinned versions (from the repo)
+  ansible.builtin.copy:
+    dest: /etc/update-checks/versions.json
+    mode: "0644"
+    content: "{{ tracked_software | to_nice_json }}\n"
+  register: versions_list
+
+- name: Version check service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/homenet-version-check.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=Newer releases of pinned software? (check only)
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        Environment=VERSIONS_FILE=/etc/update-checks/versions.json
+        Environment=OUT_FILE={{ host_agent_textfile_dir | default('/var/lib/prometheus/node-exporter') }}/versions.prom
+        ExecStart=/usr/bin/python3 /opt/update-checks/versions.py
+        ProtectSystem=strict
+        ReadWritePaths={{ host_agent_textfile_dir | default('/var/lib/prometheus/node-exporter') }}
+        PrivateTmp=yes
+        NoNewPrivileges=yes
+    - ext: timer
+      content: |
+        [Unit]
+        Description=Version check daily
+        [Timer]
+        OnCalendar={{ update_check_time }}
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.ext }}" }
+  register: version_units
+
+- name: Version check timer running
+  ansible.builtin.systemd_service:
+    name: homenet-version-check.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ version_units is changed }}"
+  when: not ansible_check_mode
+
+- name: Run the version check now (script or list changed)
+  ansible.builtin.systemd_service:
+    name: homenet-version-check.service
+    state: started
+  when: (versions_script is changed or versions_list is changed or version_units is changed) and not ansible_check_mode

@@ -454,6 +454,26 @@ Adding a host: add it to `monitored_hosts` (and a colour in
 `tools/grafana-dashboards/build.py`), set up its exporter, then `make mac`.
 History is kept 30 days, like everything else; it is lab data and not backed up.
 
+## Update status (Updates dashboard)
+
+What is out of date, everywhere, on one Grafana dashboard (**Updates**). Check
+only: nothing installs from here.
+
+- **OS packages, per Debian host** (`roles/host_agent`): every 6 h each host
+  refreshes its package list and simulates an upgrade, then writes the result
+  for its node_exporter (`apt.prom`). That covers every waiting package and
+  whether it's a security fix or a new kernel, whether a restart is needed,
+  and when it last checked and last installed. It reaches Prometheus like
+  the host's other stats.
+- **Pinned software** (`roles/update_checks`, on server-services): daily at
+  06:15 it compares each version pinned in the repo (`tracked_software` in
+  `group_vars/all/updates.yml`: containers, the E5's agent, OpenWrt images)
+  with the newest release on GitHub or downloads.openwrt.org.
+
+server-services is in host monitoring too (read directly; its firewall allows
+only the Mac mini). Not covered yet: the Mac mini's macOS, the admin-network
+VMs, the Windows PC.
+
 ## Mac mini (servers network)
 
 `mac-mini.home.arpa` (DHCP reservation) runs Docker for extra services:

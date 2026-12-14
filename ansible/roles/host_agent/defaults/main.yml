@@ -1,10 +1,15 @@
-# Host stats for a Linux host in a network that nothing may connect into
-# (e.g. management): node_exporter on loopback + Prometheus in agent mode,
-# which pushes to the Mac mini (metrics_push_url) with this host's own login.
+# Host stats + OS update status for a Debian host (node_exporter). How the
+# numbers reach Prometheus on the Mac mini:
+#   host_agent_push: true   networks nothing may connect into (management):
+#       node_exporter on loopback + Prometheus in agent mode, pushing to
+#       metrics_push_url with this host's own login
+#   host_agent_push: false  same network as Prometheus (servers): node_exporter
+#       on the network, read directly (the host's firewall allows only the Mac)
 host_agent_name: "{{ inventory_hostname }}"   # the `host` label; must be in monitored_hosts
+host_agent_push: true
+host_agent_listen: "{{ '127.0.0.1' if host_agent_push else '0.0.0.0' }}"
 
-prometheus_agent_version: 3.17.0     # same as the Mac mini's Prometheus
-prometheus_agent_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
+# Agent release: prometheus_agent_version / _sha256 in group_vars/all/monitoring.yml
 prometheus_agent_url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_agent_version }}/prometheus-{{ prometheus_agent_version }}.linux-amd64.tar.gz"
 prometheus_agent_port: 9091          # its own status page, loopback only
 
@@ -12,3 +17,6 @@ prometheus_agent_port: 9091          # its own status page, loopback only
 host_agent_lvm_thin: false
 host_agent_textfile_dir: /var/lib/prometheus/node-exporter   # Debian package default
 host_agent_apt_update: true   # refresh the package list before installing
+
+# OS update status (pending / security / reboot needed), checked this often
+host_agent_apt_check_every: 6h

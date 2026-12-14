@@ -1,0 +1,57 @@
+# Pinned software the daily version check (roles/update_checks, on
+# server-services) compares with the newest release. `current` is read from the
+# pin in this repo, so the list can't drift from what is deployed.
+#   source: github:<owner/repo> (latest release) | openwrt (latest stable) | none (not checked)
+update_check_time: "*-*-* 06:15"   # daily, after the night's quiet hours
+
+tracked_software:
+  - component: OpenWrt (router)
+    runs_on: router
+    kind: firmware
+    current: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../image/router/image.conf') | regex_search('OPENWRT_VERSION=(\\S+)', '\\1') | first }}"
+    source: openwrt
+  - component: OpenWrt (access points)
+    runs_on: ap1, ap2, ap3
+    kind: firmware
+    current: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../image/ap/image.conf') | regex_search('OPENWRT_VERSION=(\\S+)', '\\1') | first }}"
+    source: openwrt
+  - component: Grafana
+    runs_on: mac-mini
+    kind: container
+    current: "{{ hostvars[groups['mac_hosts'][0]].grafana_image.split(':')[-1] }}"
+    source: github:grafana/grafana
+  - component: Prometheus
+    runs_on: mac-mini
+    kind: container
+    current: "{{ hostvars[groups['mac_hosts'][0]].prometheus_image.split(':')[-1] }}"
+    source: github:prometheus/prometheus
+  - component: Caddy
+    runs_on: mac-mini
+    kind: container
+    current: "{{ hostvars[groups['mac_hosts'][0]].caddy_image.split(':')[-1] }}"
+    source: github:caddyserver/caddy
+  - component: ntfy
+    runs_on: mac-mini
+    kind: container
+    current: "{{ hostvars[groups['mac_hosts'][0]].ntfy_image.split(':')[-1] }}"
+    source: github:binwiederhier/ntfy
+  - component: Prometheus agent
+    runs_on: e5
+    kind: binary
+    current: "{{ prometheus_agent_version }}"
+    source: github:prometheus/prometheus
+  - component: smokeping_prober
+    runs_on: server-services
+    kind: container
+    current: "{{ hostvars[groups['service_vms'][0]].smokeping_image.split(':')[-1] }}"
+    source: github:superq/smokeping_prober
+  - component: Ookla Speedtest CLI
+    runs_on: server-services
+    kind: binary
+    current: "{{ hostvars[groups['service_vms'][0]].speedtest_cli_url | regex_search('ookla-speedtest-([0-9.]+)-', '\\1') | first }}"
+    source: none
+  - component: OpenSpeedTest
+    runs_on: admin-services
+    kind: container
+    current: "{{ hostvars[groups['admin_service_vms'][0]].speedtest_image.split(':')[-1] if ':' in hostvars[groups['admin_service_vms'][0]].speedtest_image else 'latest' }}"
+    source: none

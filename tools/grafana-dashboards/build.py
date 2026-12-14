@@ -164,7 +164,7 @@ modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal 
 # Built on the host:* stats (Prometheus rules: the same for every OS), so a new
 # host appears here by itself. Give it a colour in HOST_COLORS.
 pid[0] = 0
-HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888"}
+HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05"}
 hcolors = [{"matcher": {"id": "byRegexp", "options": f"^{h}( .*)?$"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]} for h, c in HOST_COLORS.items()]
 H = 'host=~"$host"'
@@ -242,7 +242,113 @@ hosts["templating"] = {"list": [{
     "definition": "label_values(host:uptime:seconds, host)", "refresh": 2,
     "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"}, "sort": 1}]}
 
+# ------------------------------------------------------------ Updates
+# What is out of date, everywhere. Each Debian host checks itself every 6 h
+# (roles/host_agent: apt.prom); server-services checks the repo's pinned
+# versions daily (roles/update_checks: versions.prom). Check only.
+pid[0] = 0
+by = "host"
+def tq(expr, ref=None):
+    return {"expr": expr, "instant": True, "format": "table"}
+
+ok_steps = lambda warn_at=1: [(None, GOOD), (warn_at, WARN)]
+upd_tiles = [
+    stat("OS updates waiting", 0, 0, 6, 4, 'count(apt_upgrade_pending_info) or vector(0)',
+         "Packages with a newer version waiting, all monitored Debian hosts together."),
+    stat("Security fixes waiting", 6, 0, 6, 4, 'count(apt_upgrade_pending_info{security="yes"}) or vector(0)',
+         "Of those, how many are security fixes.", steps=ok_steps()),
+    stat("Hosts needing a reboot", 12, 0, 6, 4, 'sum(node_reboot_required) or vector(0)',
+         "Installed updates that only take effect after a restart (new kernel, or Debian's reboot-required flag).", steps=ok_steps()),
+    stat("Newer releases out", 18, 0, 6, 4, 'count(software_update_available == 1) or vector(0)',
+         "Pinned software (containers, agent, OpenWrt) with a newer release than the repo uses.", steps=ok_steps()),
+]
+
+zero_if_checked = f"(0 * max by ({by}) (apt_last_check_timestamp_seconds))"
+machines = panel("table", "Machines: OS updates", 0, 4, 24, 6, [
+    tq(f"count by ({by}) (apt_upgrade_pending_info) or {zero_if_checked}"),
+    tq(f'count by ({by}) (apt_upgrade_pending_info{{security="yes"}}) or {zero_if_checked}'),
+    tq(f'count by ({by}) (apt_upgrade_pending_info{{kernel="yes"}}) or {zero_if_checked}'),
+    tq(f"max by ({by}) (node_reboot_required)"),
+    tq(f"time() - max by ({by}) (apt_last_check_timestamp_seconds)"),
+    tq(f"1000 * max by ({by}) (apt_last_change_timestamp_seconds)"),
+    tq(f"max by ({by}) (host:uptime:seconds)"),
+], "One row per Debian host. 'New kernel waiting': installing will need a restart. 'Restart needed now': already installed, "
+   "waiting for a restart. Last check turns red after 2 days (the check runs every 6 h).",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [{"matcher": {"id": "byName", "options": "Security fixes"}, "properties": [
+        {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 1}]}},
+        {"id": "color", "value": {"mode": "thresholds"}}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+     {"matcher": {"id": "byName", "options": "New kernel waiting"}, "properties": [
+        {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "no"}}},
+                                     {"type": "range", "options": {"from": 1, "to": 1e9, "result": {"text": "yes - restart after install"}}}]}]},
+     {"matcher": {"id": "byName", "options": "Restart needed now"}, "properties": [
+        {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "no", "color": "text"},
+                                                                    "1": {"text": "⚠ yes", "color": WARN}}}]},
+        {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+     {"matcher": {"id": "byName", "options": "Last check"}, "properties": [
+        {"id": "unit", "value": "dtdurations"},
+        {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": CRIT, "value": 172800}]}},
+        {"id": "color", "value": {"mode": "thresholds"}}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+     {"matcher": {"id": "byName", "options": "Last install"}, "properties": [{"id": "unit", "value": "dateTimeFromNow"}]},
+     {"matcher": {"id": "byName", "options": "Up for"}, "properties": [{"id": "unit", "value": "dtdurations"}]}],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Host", "desc": False}]},
+    transformations=[
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+            "excludeByName": {"Time": True},
+            "indexByName": {"host": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3, "Value #D": 4, "Value #E": 5, "Value #F": 6, "Value #G": 7},
+            "renameByName": {"host": "Host", "Value #A": "Updates waiting", "Value #B": "Security fixes", "Value #C": "New kernel waiting",
+                             "Value #D": "Restart needed now", "Value #E": "Last check", "Value #F": "Last install", "Value #G": "Up for"}}}])
+
+packages = panel("table", "Waiting packages", 0, 22, 24, 10,
+    [tq('max by (host, package, current, candidate, security, kernel) (apt_upgrade_pending_info{host=~"$host"})')],
+    "Every package with an upgrade waiting: installed version and the new one. Security fixes first.",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [{"matcher": {"id": "byName", "options": "Security fix"}, "properties": [
+        {"id": "mappings", "value": [{"type": "value", "options": {"yes": {"text": "⚠ yes", "color": WARN}, "no": {"text": "no", "color": "text"}}}]},
+        {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}],
+    {"showHeader": True, "cellHeight": "sm",
+     "sortBy": [{"displayName": "Security fix", "desc": True}]},
+    transformations=[{"id": "organize", "options": {
+        "excludeByName": {"Time": True, "Value": True},
+        "indexByName": {"host": 0, "package": 1, "current": 2, "candidate": 3, "security": 4, "kernel": 5},
+        "renameByName": {"host": "Host", "package": "Package", "current": "Installed", "candidate": "New version",
+                         "security": "Security fix", "kernel": "Kernel"}}}])
+
+software = panel("table", "Pinned software (repo versions vs newest release)", 0, 10, 24, 12,
+    [tq("max by (component, runs_on, kind, current, latest, level, status, source) (software_version_info)")],
+    "Versions pinned in the repo (containers, agent, OpenWrt images) against the newest release, checked daily at 06:15 "
+    "from server-services. Updating one = change the pin in the repo, deploy, test. 'not checked': no release feed for it.",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [{"matcher": {"id": "byName", "options": "Status"}, "properties": [
+        {"id": "mappings", "value": [{"type": "value", "options": {
+            "update available": {"text": "⬆ update available", "color": WARN},
+            "up to date": {"text": "✓ up to date", "color": GOOD},
+            "not checked": {"text": "? not checked", "color": GRAY}}}]},
+        {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Status", "desc": False}]},
+    transformations=[{"id": "organize", "options": {
+        "excludeByName": {"Time": True, "Value": True},
+        "indexByName": {"component": 0, "runs_on": 1, "kind": 2, "current": 3, "latest": 4, "status": 5, "level": 6, "source": 7},
+        "renameByName": {"component": "Software", "runs_on": "Runs on", "kind": "Kind", "current": "Pinned",
+                         "latest": "Newest", "status": "Status", "level": "Change", "source": "Checked against"}}}])
+
+coverage = panel("text", "Not covered yet", 0, 32, 24, 4, [], "",
+    options={"mode": "markdown", "content":
+        "- **Mac mini (macOS)** - out of scope for now.\n"
+        "- **admin-services, Pi-hole** - waiting on the decision to let admin VMs' host stats leave the admin network.\n"
+        "- **Windows PC** - not monitored yet.\n"
+        "- **Router + access points** - covered by the OpenWrt rows above (they run the image version pinned in the repo)."})
+
+updates = dashboard("homenet-updates", "Updates", "What is out of date everywhere: OS packages per host and pinned software versions. Check only - nothing installs from here.",
+                    upd_tiles + [machines, software, packages, coverage])
+updates["templating"] = {"list": [{
+    "name": "host", "label": "Host", "type": "query", "datasource": DS,
+    "query": {"query": "label_values(apt_last_check_timestamp_seconds, host)", "refId": "host"},
+    "definition": "label_values(apt_last_check_timestamp_seconds, host)", "refresh": 2,
+    "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"}, "sort": 1}]}
+
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts)):
+for name, d in (("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

@@ -1,0 +1,41 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# OS update status for node_exporter's textfile collector. Check only: the
+# package list is refreshed, upgrades are simulated, nothing is installed.
+out={{ host_agent_textfile_dir }}/apt.prom
+tmp=$out.$$
+
+apt-get update -qq >/dev/null 2>&1 && ok=1 || ok=0
+sim=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | grep '^Inst ')
+
+# Reboot needed: Debian's flag file, or a newer kernel installed than running
+reboot=0
+[ -f /run/reboot-required ] && reboot=1
+newest=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|^/boot/vmlinuz-||' | sort -V | tail -1)
+[ -n "$newest" ] && [ "$newest" != "$(uname -r)" ] && reboot=1
+
+{
+  echo "# HELP apt_update_success 1 if the last package-list refresh worked"
+  echo "# TYPE apt_update_success gauge"
+  echo "apt_update_success $ok"
+  echo "# HELP apt_last_check_timestamp_seconds When the update status was last checked"
+  echo "# TYPE apt_last_check_timestamp_seconds gauge"
+  echo "apt_last_check_timestamp_seconds $(date +%s)"
+  echo "# HELP apt_last_change_timestamp_seconds When packages were last installed or upgraded"
+  echo "# TYPE apt_last_change_timestamp_seconds gauge"
+  echo "apt_last_change_timestamp_seconds $(stat -c %Y /var/lib/dpkg/status)"
+  echo "# HELP node_reboot_required 1 if a reboot is needed for installed updates to take effect"
+  echo "# TYPE node_reboot_required gauge"
+  echo "node_reboot_required $reboot"
+  echo "# HELP apt_upgrade_pending_info One series per package with an upgrade waiting"
+  echo "# TYPE apt_upgrade_pending_info gauge"
+  # Inst pkg [current] (candidate origin [arch])
+  echo "$sim" | awk 'NF {
+    pkg = $2; cur = ""; i = 3
+    if ($3 ~ /^\[/) { cur = $3; gsub(/[][]/, "", cur); i = 4 }
+    cand = $i; sub(/^\(/, "", cand); origin = $(i + 1)
+    sec = (origin ~ /[Ss]ecurity/) ? "yes" : "no"
+    kern = (pkg ~ /^(linux-image|proxmox-kernel|pve-kernel)/) ? "yes" : "no"
+    printf "apt_upgrade_pending_info{package=\"%s\",current=\"%s\",candidate=\"%s\",security=\"%s\",kernel=\"%s\"} 1\n", pkg, cur, cand, sec, kern
+  }'
+} > "$tmp" && mv "$tmp" "$out"

@@ -1,0 +1,47 @@
+# Proxmox host basics (make pve).
+
+# Kept, not deleted: Proxmox upgrades would put the file back, enabled.
+- name: Enterprise source off (needs a subscription)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/pve-enterprise.sources
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host) - needs a subscription, so off.
+      Types: deb
+      URIs: https://enterprise.proxmox.com/debian/pve
+      Suites: {{ proxmox_suite }}
+      Components: pve-enterprise
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      Enabled: no
+  register: src_enterprise
+
+- name: Proxmox no-subscription source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host)
+      Types: deb
+      URIs: {{ proxmox_repo_url }}/pve
+      Suites: {{ proxmox_suite }}
+      Components: pve-no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+  register: src_pve
+
+- name: Ceph client packages from the no-subscription source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/ceph.sources
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host)
+      Types: deb
+      URIs: {{ proxmox_repo_url }}/{{ proxmox_ceph_release }}
+      Suites: {{ proxmox_suite }}
+      Components: no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+  register: src_ceph
+
+- name: Package list refreshes cleanly
+  ansible.builtin.apt:
+    update_cache: true
+  when: (src_enterprise is changed or src_pve is changed or src_ceph is changed) and not ansible_check_mode

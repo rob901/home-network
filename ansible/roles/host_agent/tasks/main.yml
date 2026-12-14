@@ -5,15 +5,15 @@
     fail_msg: "add {{ host_agent_name }} to monitored_hosts (group_vars/all/monitoring.yml)"
 
 # ---- node_exporter (Debian package: security updates with the system) ----
-# Written before the package is installed, so it never listens on the network
-# (apt keeps an existing config file).
-- name: Exporter listens on this host only
+# Written before the package is installed, so it never listens anywhere else
+# first (apt keeps an existing config file).
+- name: Exporter listen address
   ansible.builtin.copy:
     dest: /etc/default/prometheus-node-exporter
     mode: "0644"
     content: |
       # Managed by Ansible (roles/host_agent) - local changes are overwritten
-      ARGS="--web.listen-address=127.0.0.1:{{ node_exporter_port }} --collector.textfile.directory={{ host_agent_textfile_dir }}"
+      ARGS="--web.listen-address={{ host_agent_listen }}:{{ node_exporter_port }} --collector.textfile.directory={{ host_agent_textfile_dir }}"
   register: nodeexp_args
 
 - name: Host stats exporter
@@ -73,77 +73,133 @@
         daemon_reload: "{{ thin_units is changed }}"
       when: not ansible_check_mode
 
-# ---- Prometheus agent (pinned release, sha256 checked) ----
-- name: Agent directories
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: directory
-    mode: "{{ item.mode }}"
-  loop:
-    - { path: /opt/prometheus-agent, mode: "0755" }
-    - { path: /etc/prometheus-agent, mode: "0755" }   # config only; the password file inside is 0600
-
-- name: Prometheus release
-  ansible.builtin.get_url:
-    url: "{{ prometheus_agent_url }}"
-    dest: /opt/prometheus-agent/prometheus.tar.gz
-    checksum: "sha256:{{ prometheus_agent_sha256 }}"
-    mode: "0644"
-  register: agent_tgz
-
-- name: Unpack the prometheus binary
-  ansible.builtin.unarchive:
-    src: /opt/prometheus-agent/prometheus.tar.gz
-    dest: /opt/prometheus-agent
-    remote_src: true
-    extra_opts: [--strip-components=1]
-    include: ["prometheus-{{ prometheus_agent_version }}.linux-amd64/prometheus"]
-  when: agent_tgz is changed and not ansible_check_mode
-
-- name: Agent config
+# ---- OS update status (textfile collector) ----
+# Pending upgrades (and which are security fixes), whether a reboot is needed,
+# when it last checked. Checking only - nothing is installed here.
+- name: Update status script
   ansible.builtin.template:
-    src: agent.yml.j2
-    dest: /etc/prometheus-agent/agent.yml
-    mode: "0644"
-  register: agent_config
+    src: apt-updates.sh.j2
+    dest: /usr/local/sbin/homenet-apt-updates-metrics
+    mode: "0755"
 
-# Root-only file, handed to the service as a credential.
-- name: Push login
+- name: Update status service + timer
   ansible.builtin.copy:
-    dest: /etc/prometheus-agent/push-password
-    content: "{{ lookup('vars', 'metrics_push_' ~ (host_agent_name | replace('-', '_')) ~ '_password') }}"
-    mode: "0600"
-  no_log: true
-  diff: false
-  register: agent_pw
-
-- name: Agent service
-  ansible.builtin.copy:
-    dest: /etc/systemd/system/prometheus-agent.service
+    dest: "/etc/systemd/system/homenet-apt-updates-metrics.{{ item.ext }}"
     mode: "0644"
-    content: |
-      [Unit]
-      Description=Prometheus agent: this host's stats -> {{ metrics_push_url }}
-      After=network-online.target prometheus-node-exporter.service
-      Wants=network-online.target
-      [Service]
-      ExecStart=/opt/prometheus-agent/prometheus --agent \
-        --config.file=/etc/prometheus-agent/agent.yml \
-        --storage.agent.path=/var/lib/prometheus-agent \
-        --web.listen-address=127.0.0.1:{{ prometheus_agent_port }}
-      LoadCredential=push-password:/etc/prometheus-agent/push-password
-      DynamicUser=yes
-      StateDirectory=prometheus-agent
-      Restart=always
-      RestartSec=30
-      [Install]
-      WantedBy=multi-user.target
-  register: agent_unit
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=OS update status for node_exporter (check only)
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        Nice=10
+        ExecStart=/usr/local/sbin/homenet-apt-updates-metrics
+    - ext: timer
+      content: |
+        [Unit]
+        Description=OS update status every {{ host_agent_apt_check_every }}
+        [Timer]
+        OnBootSec=3min
+        OnUnitActiveSec={{ host_agent_apt_check_every }}
+        RandomizedDelaySec=10min
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.ext }}" }
+  register: apt_units
 
-- name: Agent running
+- name: Update status timer running
   ansible.builtin.systemd_service:
-    name: prometheus-agent
+    name: homenet-apt-updates-metrics.timer
     enabled: true
-    state: "{{ 'restarted' if (agent_tgz is changed or agent_config is changed or agent_pw is changed or agent_unit is changed) else 'started' }}"
-    daemon_reload: "{{ agent_unit is changed }}"
+    state: started
+    daemon_reload: "{{ apt_units is changed }}"
   when: not ansible_check_mode
+
+# Fill it in now rather than at the next timer run.
+- name: First update status
+  ansible.builtin.systemd_service:
+    name: homenet-apt-updates-metrics.service
+    state: started
+  when: apt_units is changed and not ansible_check_mode
+
+# ---- Prometheus agent (push mode only; pinned release, sha256 checked) ----
+- name: Prometheus agent
+  when: host_agent_push
+  block:
+    - name: Agent directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /opt/prometheus-agent, mode: "0755" }
+        - { path: /etc/prometheus-agent, mode: "0755" }   # config only; the password file inside is 0600
+
+    - name: Prometheus release
+      ansible.builtin.get_url:
+        url: "{{ prometheus_agent_url }}"
+        dest: /opt/prometheus-agent/prometheus.tar.gz
+        checksum: "sha256:{{ prometheus_agent_sha256 }}"
+        mode: "0644"
+      register: agent_tgz
+
+    - name: Unpack the prometheus binary
+      ansible.builtin.unarchive:
+        src: /opt/prometheus-agent/prometheus.tar.gz
+        dest: /opt/prometheus-agent
+        remote_src: true
+        extra_opts: [--strip-components=1]
+        include: ["prometheus-{{ prometheus_agent_version }}.linux-amd64/prometheus"]
+      when: agent_tgz is changed and not ansible_check_mode
+
+    - name: Agent config
+      ansible.builtin.template:
+        src: agent.yml.j2
+        dest: /etc/prometheus-agent/agent.yml
+        mode: "0644"
+      register: agent_config
+
+    # Root-only file, handed to the service as a credential.
+    - name: Push login
+      ansible.builtin.copy:
+        dest: /etc/prometheus-agent/push-password
+        content: "{{ lookup('vars', 'metrics_push_' ~ (host_agent_name | replace('-', '_')) ~ '_password') }}"
+        mode: "0600"
+      no_log: true
+      diff: false
+      register: agent_pw
+
+    - name: Agent service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus-agent.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus agent: this host's stats -> {{ metrics_push_url }}
+          After=network-online.target prometheus-node-exporter.service
+          Wants=network-online.target
+          [Service]
+          ExecStart=/opt/prometheus-agent/prometheus --agent \
+            --config.file=/etc/prometheus-agent/agent.yml \
+            --storage.agent.path=/var/lib/prometheus-agent \
+            --web.listen-address=127.0.0.1:{{ prometheus_agent_port }}
+          LoadCredential=push-password:/etc/prometheus-agent/push-password
+          DynamicUser=yes
+          StateDirectory=prometheus-agent
+          Restart=always
+          RestartSec=30
+          [Install]
+          WantedBy=multi-user.target
+      register: agent_unit
+
+    - name: Agent running
+      ansible.builtin.systemd_service:
+        name: prometheus-agent
+        enabled: true
+        state: "{{ 'restarted' if (agent_tgz is changed or agent_config is changed or agent_pw is changed or agent_unit is changed) else 'started' }}"
+        daemon_reload: "{{ agent_unit is changed }}"
+      when: not ansible_check_mode

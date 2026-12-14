@@ -9,7 +9,3 @@ ssh_keys_path: /etc/pve/priv/authorized_keys
 # nothing may connect into, so its own agent pushes to the Mac mini.
 host_agent_name: e5           # `host` label (monitored_hosts)
 host_agent_lvm_thin: true     # local-lvm: the VMs' disks
-# The E5's Proxmox *enterprise* package sources need a subscription, so a
-# package-list refresh fails; install from the existing list until the
-# sources are switched to no-subscription (see TODO).
-host_agent_apt_update: false

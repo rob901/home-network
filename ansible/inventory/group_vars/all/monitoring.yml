@@ -43,6 +43,11 @@ ntfy_control_topic: homenet-control
 monitored_hosts:
   - { host: mac-mini, zone: servers,    os: macos, role: server,     scrape: "host.docker.internal:9100" }
   - { host: e5,       zone: management, os: linux, role: hypervisor, push: true }
+  - { host: server-services, zone: servers, os: linux, role: server, scrape: "{{ server_services_ip }}:{{ node_exporter_port }}" }
 
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100
+
+# Prometheus agent on push hosts (roles/host_agent): same release as the Mac mini
+prometheus_agent_version: 3.17.0
+prometheus_agent_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427

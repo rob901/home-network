@@ -1,4 +1,5 @@
-# Configure the server-services VM: Debian + Docker + line monitoring collectors.
+# Configure the server-services VM: Debian + Docker + line monitoring collectors,
+# host stats + update status, and the daily version check (roles/update_checks).
 #   make services-check   # dry run with diff
 #   make services         # apply
 - name: Configure server-services VM
@@ -12,3 +13,5 @@
   roles:
     - debian_docker
     - monitoring
+    - host_agent
+    - update_checks

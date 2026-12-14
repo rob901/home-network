@@ -1,0 +1,7 @@
+# Proxmox package sources. Without a subscription the *enterprise* sources
+# refuse (401), so no updates arrive at all - not even Debian's security fixes,
+# because every package-list refresh fails. Use Proxmox's free no-subscription
+# sources instead (same packages, released there a little earlier).
+proxmox_suite: trixie                 # Debian release under Proxmox VE 9
+proxmox_ceph_release: ceph-tentacle   # the Ceph line Proxmox set up (client packages only; Ceph itself isn't used)
+proxmox_repo_url: http://download.proxmox.com/debian
