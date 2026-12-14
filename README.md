@@ -377,6 +377,17 @@ reads its commands from ntfy. Phone setup: install **ntfy** (Play Store or
 F-Droid), Settings → Manage users → add `http://ntfy.home.arpa` with the login
 from `make ntfy-phone`, then subscribe to `homenet-alerts` on that server.
 
+**Dashboards** (Grafana → Dashboards → Home network) are code: written by
+`tools/grafana-dashboards/build.py` into `roles/mac_services/files/dashboards`,
+installed by `make mac`, read-only in Grafana. To change one: edit `build.py`,
+run it, then `make mac`.
+
+- **Internet line**: status tiles, then speed tests, ping latency and loss per
+  target, and whole-house WAN traffic.
+- **Cable modem signal**: downstream power/SNR by frequency (tilt) and over
+  time, upstream power, OFDM MER/power/uncorrectable %, codeword errors, modem
+  log events, uptime.
+
 Grafana's admin password is applied when Grafana first creates its database;
 afterwards change it in Grafana. Nothing from the admin network (Wi-Fi,
 Pi-hole) goes to Grafana: those stay in their own pages, so nothing has to
@@ -503,6 +514,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Dashboard: menu, Connections (all devices by network + details), Join Guest QR
 - [x] server-services VM (collectors only) + Prometheus/Grafana on the Mac mini
 - [x] Device blocking / timed pauses from the dashboard
-- [ ] Grafana dashboards, WireGuard, SQM
+- [x] Grafana dashboards (internet line, cable modem)
+- [ ] WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

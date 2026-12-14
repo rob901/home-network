@@ -17,6 +17,8 @@
     - "{{ mac_monitoring_dir }}"
     - "{{ mac_monitoring_dir }}/grafana-provisioning"
     - "{{ mac_monitoring_dir }}/grafana-provisioning/datasources"
+    - "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards"
+    - "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards/homenet"
 
 - name: Prometheus config
   ansible.builtin.template:
@@ -39,6 +41,32 @@
     dest: "{{ mac_monitoring_dir }}/grafana-provisioning/datasources/prometheus.yml"
     mode: "0644"
   register: grafana_ds
+
+# Dashboards are code (files/dashboards, made by tools/grafana-dashboards/build.py),
+# read-only in Grafana. Grafana picks up changed files by itself within 30 s.
+- name: Grafana dashboard provider
+  ansible.builtin.copy:
+    dest: "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards/homenet.yml"
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/mac_services) - local changes are overwritten
+      apiVersion: 1
+      providers:
+        - name: homenet
+          folder: Home network
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /etc/grafana/provisioning/dashboards/homenet
+  register: grafana_dash_provider
+
+- name: Grafana dashboards
+  ansible.builtin.copy:
+    src: dashboards/
+    dest: "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards/homenet/"
+    mode: "0644"
 
 # Only used when Grafana creates its database (first start); change the
 # password later in Grafana itself or by resetting it with grafana cli.
@@ -88,7 +116,7 @@
     chdir: "{{ mac_monitoring_dir }}"
   loop:
     - { svc: prometheus, changed: "{{ prom_config is changed }}" }
-    - { svc: grafana, changed: "{{ grafana_ds is changed }}" }
+    - { svc: grafana, changed: "{{ grafana_ds is changed or grafana_dash_provider is changed }}" }
     - { svc: ntfy, changed: "{{ ntfy_config is changed }}" }
     - { svc: caddy, changed: "{{ caddy_config is changed }}" }
   loop_control: { label: "{{ item.svc }}" }

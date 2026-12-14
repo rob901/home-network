@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Grafana dashboards as code: writes the JSON files that roles/mac_services
+installs (ansible/roles/mac_services/files/dashboards). Edit here, run
+`python3 tools/grafana-dashboards/build.py`, then `make mac`.
+
+Colours are fixed per thing (each ping target, download/upload) so a colour
+means the same in every panel; status colours (green/yellow/red) are only
+used for "is this OK" stats, which also say it in words.
+"""
+import json, sys
+from pathlib import Path
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "ansible/roles/mac_services/files/dashboards"
+DS = {"type": "prometheus", "uid": "prometheus"}
+# Colours (dark theme): fixed per entity, same in every panel.
+TARGET = {"modem": "#338ced", "comcast-hop": "#e76624", "cloudflare": "#00a888", "google": "#d28e05"}
+DOWN, UP = "#338ced", "#9887ef"
+GOOD, WARN, SERIOUS, CRIT, GRAY = "#0aac23", "#fbb315", "#f18a59", "#dc3c3d", "#9c9c9c"
+BLUE_DARK, BLUE, BLUE_LIGHT = "#1b64be", "#338ced", "#84b9f3"
+SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05"]
+
+pid = [0]
+def panel(kind, title, x, y, w, h, targets, desc="", defaults=None, overrides=(), options=None, **extra):
+    pid[0] += 1
+    p = {"id": pid[0], "type": kind, "title": title, "description": desc, "datasource": DS,
+         "gridPos": {"x": x, "y": y, "w": w, "h": h},
+         "targets": [{"datasource": DS, "refId": chr(65 + i), **t} for i, t in enumerate(targets)],
+         "fieldConfig": {"defaults": defaults or {}, "overrides": list(overrides)},
+         "options": options or {}}
+    p.update(extra)
+    return p
+
+def color(c):
+    return {"matcher": {"id": "byName", "options": c[0]}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c[1]}}]}
+
+def ts(title, x, y, w, h, targets, unit, desc="", colors=(), fixed=None, lines=None, step=False, bars=False, stack=False, minv=None, maxv=None, decimals=None):
+    custom = {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "spanNulls": True,
+              "lineInterpolation": "stepAfter" if step else "linear", "axisSoftMin": minv, "axisSoftMax": maxv}
+    if bars:
+        custom.update({"drawStyle": "bars", "fillOpacity": 90, "lineWidth": 1})
+    if stack:
+        custom["stacking"] = {"mode": "normal", "group": "A"}
+    d = {"unit": unit, "custom": {k: v for k, v in custom.items() if v is not None},
+         "color": {"mode": "fixed", "fixedColor": fixed or BLUE}}
+    if decimals is not None:
+        d["decimals"] = decimals
+    if lines:  # reference lines, drawn dashed
+        d["thresholds"] = {"mode": "absolute", "steps": [{"color": "transparent", "value": None}] + [{"color": GRAY, "value": v} for v in lines]}
+        d["custom"]["thresholdsStyle"] = {"mode": "dashed"}
+    return panel("timeseries", title, x, y, w, h, targets, desc, d, [color(c) for c in colors],
+                 {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
+                  "tooltip": {"mode": "multi", "sort": "desc"}})
+
+def stat(title, x, y, w, h, expr, desc="", unit="none", steps=None, mappings=None, decimals=None):
+    d = {"unit": unit, "mappings": mappings or []}
+    if decimals is not None:
+        d["decimals"] = decimals
+    if steps:
+        d["thresholds"] = {"mode": "absolute", "steps": [{"color": c, "value": v} for v, c in steps]}
+        d["color"] = {"mode": "thresholds"}
+    else:
+        d["color"] = {"mode": "fixed", "fixedColor": "text"}
+    return panel("stat", title, x, y, w, h, [{"expr": expr, "instant": True}], desc, d, (),
+                 {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+                  "colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center",
+                  "showPercentChange": False})
+
+def bars_by_freq(title, x, y, w, h, metric, unit, desc, lines):
+    d = {"unit": unit, "color": {"mode": "fixed", "fixedColor": BLUE},
+         "custom": {"fillOpacity": 90, "lineWidth": 0, "thresholdsStyle": {"mode": "dashed"}},
+         "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": None}] + [{"color": GRAY, "value": v} for v in lines]}}
+    return panel("barchart", title, x, y, w, h, [{"expr": metric, "instant": True, "format": "table"}], desc, d, (),
+                 {"xField": "freq_mhz", "orientation": "vertical", "barWidth": 0.8, "groupWidth": 0.7,
+                  "showValue": "never", "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
+                  "tooltip": {"mode": "single"}, "xTickLabelSpacing": 100},
+                 transformations=[{"id": "organize", "options": {"includeByName": {"freq_mhz": True, "Value": True},
+                                                                  "renameByName": {"Value": title.split(" now")[0]}}},
+                                  {"id": "convertFieldType", "options": {"conversions": [{"targetField": "freq_mhz", "destinationType": "number"}]}},
+                                  {"id": "sortBy", "options": {"sort": [{"field": "freq_mhz"}]}},
+                                  {"id": "convertFieldType", "options": {"conversions": [{"targetField": "freq_mhz", "destinationType": "string"}]}}])
+
+def dashboard(uid, title, desc, panels):
+    return {"uid": uid, "title": title, "description": desc, "tags": ["homenet"], "editable": False,
+            "time": {"from": "now-24h", "to": "now"}, "refresh": "1m", "schemaVersion": 39, "timezone": "",
+            "graphTooltip": 1, "links": [{"type": "dashboards", "tags": ["homenet"], "title": "Home network", "asDropdown": False}],
+            "panels": panels}
+
+# ------------------------------------------------------------ Internet line
+pid[0] = 0
+loss = lambda sel, r: f'100 * (1 - sum by (name) (rate(smokeping_response_duration_seconds_count{sel}[{r}])) / sum by (name) (rate(smokeping_requests_total{sel}[{r}])))'
+line = dashboard("homenet-line", "Internet line", "Is the internet OK right now, and how has it been? Speeds, pings, modem state, WAN traffic.", [
+    stat("Modem", 0, 0, 3, 4, "modem_operational", "Netgear CM1200 status page: Operational = registered with Comcast.",
+         steps=[(None, CRIT), (1, GOOD)],
+         mappings=[{"type": "value", "options": {"1": {"text": "✓ Operational"}, "0": {"text": "✗ Not operational"}}},
+                   {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]),
+    stat("Downstream channels (of 32)", 3, 0, 3, 4, "modem_ds_channels_locked", "SC-QAM channels locked. The modem normally locks 32.", steps=[(None, CRIT), (32, GOOD)]),
+    stat("Upstream channels (of 4)", 6, 0, 3, 4, "modem_us_channels_locked", "Upstream channels locked. Normally 4.", steps=[(None, CRIT), (4, GOOD)]),
+    stat("OFDM channels", 9, 0, 3, 4, "count(modem_ofdm_mer_db) or vector(0)", "DOCSIS 3.1 downstream channels locked (690 MHz; sometimes also 957 MHz)."),
+    stat("Last download", 12, 0, 3, 4, "speedtest_download_mbps", "Latest Ookla speed test from server-services. Below 400 counts as slow for the watchdog.",
+         unit="Mbits", steps=[(None, CRIT), (400, WARN), (600, GOOD)], decimals=0),
+    stat("Last upload", 15, 0, 3, 4, "speedtest_upload_mbps", "Latest Ookla speed test.", unit="Mbits", decimals=0),
+    stat("Ping loss to ISP (1 h)", 18, 0, 3, 4, loss('{name="comcast-hop"}', "1h"),
+         "Lost pings to Comcast's first router over the last hour.", unit="percent", steps=[(None, GOOD), (1, WARN), (5, CRIT)], decimals=1),
+    stat("Modem uptime", 21, 0, 3, 4, "modem_uptime_seconds", "Time since the modem last restarted.", unit="dtdurations"),
+    ts("Download speed (speed tests)", 0, 4, 12, 8, [{"expr": "speedtest_download_mbps", "legendFormat": "Download"}], "Mbits",
+       "Ookla speed test every 4 h (plus confirmation tests the watchdog asks for). Dashed line: 400 Mbit/s, the watchdog's 'slow' limit.",
+       fixed=DOWN, lines=[400], step=True, minv=0),
+    ts("Upload speed (speed tests)", 12, 4, 12, 8, [{"expr": "speedtest_upload_mbps", "legendFormat": "Upload"}], "Mbits",
+       "Ookla speed test every 4 h.", fixed=UP, step=True, minv=0),
+    ts("Ping latency (average)", 0, 12, 12, 8,
+       [{"expr": "1000 * sum by (name) (rate(smokeping_response_duration_seconds_sum[5m])) / sum by (name) (rate(smokeping_response_duration_seconds_count[5m]))", "legendFormat": "{{name}}"}],
+       "ms", "Pings every second from server-services. A jump at the modem points at the house side; a jump starting at the ISP hop points at the line or Comcast.",
+       colors=TARGET.items(), minv=0),
+    ts("Ping loss", 12, 12, 12, 8, [{"expr": loss("", "5m"), "legendFormat": "{{name}}"}], "percent",
+       "Share of pings lost (5 min windows).", colors=TARGET.items(), minv=0, maxv=5),
+    ts("WAN traffic (whole house)", 0, 20, 24, 8,
+       [{"expr": "rate(node_network_receive_bytes_total{job=\"router\"}[2m]) * 8 / 1e6", "legendFormat": "Download"},
+        {"expr": "rate(node_network_transmit_bytes_total{job=\"router\"}[2m]) * 8 / 1e6", "legendFormat": "Upload"}],
+       "Mbits", "What the router's WAN port carried - check a slow speed test against what the rest of the house was doing.",
+       colors=[("Download", DOWN), ("Upload", UP)], minv=0),
+])
+
+# ------------------------------------------------------------ Cable modem signal
+pid[0] = 0
+ofdm_unc = ('100 * sum by (freq_mhz) (rate(modem_ofdm_codewords_total{result="uncorrectable"}[15m]))'
+            ' / sum by (freq_mhz) (rate(modem_ofdm_codewords_total[15m]))')
+modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal levels, read every 5 min. Dashed lines are the usual DOCSIS ranges.", [
+    bars_by_freq("Downstream power now, by frequency", 0, 0, 12, 9, "modem_ds_power_dbmv", "dBmV",
+                 "Power per SC-QAM channel, low to high frequency. Should be flat-ish and within -7..+7 dBmV (dashed). A slope down to the right is 'tilt' (often cable/splitter loss).", [-7, 7]),
+    bars_by_freq("Downstream SNR now, by frequency", 12, 0, 12, 9, "modem_ds_snr_db", "dB",
+                 "SNR/MER per SC-QAM channel. 33 dB or more is healthy (dashed) for 256-QAM.", [33]),
+    ts("Downstream power over time", 0, 9, 12, 8,
+       [{"expr": "min(modem_ds_power_dbmv)", "legendFormat": "Lowest channel"},
+        {"expr": "avg(modem_ds_power_dbmv)", "legendFormat": "Average"},
+        {"expr": "max(modem_ds_power_dbmv)", "legendFormat": "Highest channel"}], "dBmV",
+       "Spread across the 32 downstream channels. Dashed: -7 and +7 dBmV.",
+       colors=[("Lowest channel", BLUE_DARK), ("Average", BLUE), ("Highest channel", BLUE_LIGHT)], lines=[-7, 7]),
+    ts("Downstream SNR over time", 12, 9, 12, 8,
+       [{"expr": "min(modem_ds_snr_db)", "legendFormat": "Lowest channel"},
+        {"expr": "avg(modem_ds_snr_db)", "legendFormat": "Average"}], "dB",
+       "Dashed: 33 dB.", colors=[("Lowest channel", BLUE_DARK), ("Average", BLUE)], lines=[33]),
+    ts("Upstream transmit power", 0, 17, 12, 8,
+       [{"expr": "modem_us_power_dbmv", "legendFormat": "ch {{channel}} ({{freq_mhz}} MHz)"}], "dBmV",
+       "How loud the modem has to shout to reach Comcast. Dashed: 51 dBmV, about the top of the normal range with 4 channels; near or above it the line has too much loss.",
+       lines=[51]),
+    ts("OFDM (DOCSIS 3.1) MER", 12, 17, 12, 8,
+       [{"expr": "modem_ofdm_mer_db", "legendFormat": "{{freq_mhz}} MHz"}], "dB",
+       "Signal quality of the DOCSIS 3.1 downstream channel(s). A gap = channel lost."),
+    ts("OFDM (DOCSIS 3.1) power", 0, 25, 12, 8,
+       [{"expr": "modem_ofdm_power_dbmv", "legendFormat": "{{freq_mhz}} MHz"}], "dBmV", "Dashed: -7 dBmV.", lines=[-7]),
+    ts("OFDM uncorrectable codewords", 12, 25, 12, 8, [{"expr": ofdm_unc, "legendFormat": "{{freq_mhz}} MHz"}], "percent",
+       "Share of DOCSIS 3.1 data blocks that arrived too damaged to fix (15 min windows). Should be near 0%.", minv=0),
+    ts("SC-QAM uncorrectable codewords per minute", 0, 33, 12, 8,
+       [{"expr": "60 * sum(rate(modem_ds_uncorrectable_total[15m]))", "legendFormat": "All 32 channels"}], "short",
+       "Data blocks on the regular downstream channels that could not be repaired.", minv=0),
+    ts("Modem log events per hour", 12, 33, 12, 8,
+       [{"expr": "sum by (level) (increase(modem_events_total[1h]))", "legendFormat": "{{level}}", "interval": "1h"}], "short",
+       "New entries in the modem's event log, by level (counted by the exporter; the modem only keeps ~50).",
+       colors=[("critical", CRIT), ("error", SERIOUS), ("warning", WARN), ("notice", GRAY)], bars=True, stack=True, decimals=0),
+    ts("Modem uptime", 0, 41, 24, 6, [{"expr": "modem_uptime_seconds", "legendFormat": "Uptime"}], "dtdurations",
+       "Drops to zero = the modem restarted (by the watchdog, by hand, or by itself).", minv=0),
+])
+
+OUT.mkdir(parents=True, exist_ok=True)
+for name, d in (("internet-line.json", line), ("cable-modem.json", modem)):
+    (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+    print(name, len(d["panels"]), "panels")
