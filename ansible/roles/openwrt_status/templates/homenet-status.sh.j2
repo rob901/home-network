@@ -2,7 +2,7 @@
 # {{ ansible_managed }}
 # Prints this device's readings for the Wi-Fi dashboard (tools/wifi-web) in one
 # round trip. Read-only. The dashboard's SSH key may run ONLY this command
-# (forced command in /etc/dropbear/authorized_keys).
+# (forced command homenet-remote in /etc/dropbear/authorized_keys).
 {% if status_kind == 'ap' %}
 # Mesh link, each Wi-Fi interface + its stations (parse_ap in server.py)
 echo "MESHMAC $(cat /sys/class/net/phy1-mesh0/address 2>/dev/null)"
@@ -36,4 +36,5 @@ fi
 echo "@LEASES"; cat /tmp/dhcp.leases
 echo "@NEIGH"; ip -4 -s neigh show
 echo "@STATIC"; cat "$STATIC" 2>/dev/null
+echo "@BLOCKED"; /usr/bin/homenet-block list
 {% endif %}

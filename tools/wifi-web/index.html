@@ -110,6 +110,17 @@
   dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
   dl.kv dt { color: var(--ink-2); }
   dl.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* blocking */
+  .tag.blocked { color: var(--on-dark); background: var(--critical); border-color: var(--critical); }
+  .btn.danger { background: var(--critical); color: var(--on-dark); }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btnrow .btn { flex: 1 1 auto; }
+  .brow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 0;
+          border-top: 1px solid var(--grid); }
+  .brow:first-child { border-top: 0; padding-top: 0; }
+  .brow a { color: inherit; text-decoration: none; }
+  .brow .sub { font-size: 12px; color: var(--ink-2); }
+  #blockmsg { font-size: 13px; margin: 8px 4px 0; }
 </style>
 </head>
 <body>
@@ -126,6 +137,7 @@
   <a href="#speed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-5"/><path d="M4 18a9 9 0 1 1 16 0"/></svg>Speed Check</a>
   <a href="#mesh"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="6" r="2"/><path d="M6.5 15.5l4.3-7.8M17.5 15.5l-4.3-7.8M7 17h10"/></svg>Mesh Link</a>
   <a href="#connections"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Connections</a>
+  <a href="#blocked"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Blocked Devices</a>
   <a href="#guest"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h3v-3"/></svg>Join Guest</a>
 </nav>
 
@@ -176,6 +188,12 @@
 <div id="nets"><section class="card muted">Waiting for data…</section></div>
 </div>
 
+<div data-view="blocked">
+<h2>Blocked devices</h2>
+<section class="card" id="blockedlist"><div class="muted">Waiting for data…</div></section>
+<div class="muted" style="font-size:12px;margin:8px 4px 0">A blocked device can't use the internet or reach other networks. It stays connected (Wi-Fi or cable), so unblocking works straight away. Block a device from its page in Connections.</div>
+</div>
+
 <div data-view="guest">
 <section class="card" style="text-align:center" id="guestcard">
   <div class="muted">Loading…</div>
@@ -188,6 +206,7 @@
   <span class="t" id="dtitle"></span><span></span>
 </header>
 <div id="detail"></div>
+<div id="blockmsg" role="status" aria-live="polite"></div>
 </div>
 
 <div id="status" class="muted"></div>
@@ -344,7 +363,7 @@ function renderConnections(nets) {
         : `<div class="val muted" style="font-size:13px">${d.status === 'online' ? 'Online' : 'Idle'}</div>`;
       return `<a class="dev" href="#device/${encodeURIComponent(d.mac)}">
         <div class="row" style="min-width:0">${devDot(d)}<span style="min-width:0">
-          <b>${esc(d.name)}</b> ${d.you ? '<span class="you-tag">YOU</span>' : ''} ${d.status === 'idle' ? '<span class="tag">IDLE</span>' : ''}<br>
+          <b>${esc(d.name)}</b> ${d.you ? '<span class="you-tag">YOU</span>' : ''} ${d.status === 'idle' ? '<span class="tag">IDLE</span>' : ''} ${d.blocked_until != null ? '<span class="tag blocked">BLOCKED</span>' : ''}<br>
           <span class="sub">${esc(d.ip || 'no address yet')} · ${esc(connText(d))}</span></span></div>
         ${right}<span class="chev" aria-hidden="true">›</span></a>`;
     }).join('');
@@ -373,7 +392,7 @@ function renderDetail(d, hist, nets) {
   let html = `<section class="card">
     <div class="row" style="justify-content:space-between">
       <div class="row" style="min-width:0">${devDot(d)}<b style="font-size:18px">${esc(d.name)}</b> ${d.you ? '<span class="you-tag">YOU</span>' : ''}</div>
-      <span class="tag" style="font-size:12px">${d.status === 'online' ? 'ONLINE' : 'IDLE'}</span>
+      <span>${d.blocked_until != null ? '<span class="tag blocked" style="font-size:12px">BLOCKED</span> ' : ''}<span class="tag" style="font-size:12px">${d.status === 'online' ? 'ONLINE' : 'IDLE'}</span></span>
     </div>
     <div class="muted" style="margin-top:4px;font-size:13px">${esc(connText(d))}${net ? ' · ' + esc(net.label) + ' network' : ''}</div>
   </section>`;
@@ -419,6 +438,7 @@ function renderDetail(d, hist, nets) {
     ['Name shown from', esc(d.name_source)],
     net ? ['Network', `${esc(net.label)} · ${esc(net.cidr)}${net.vlan ? ' · VLAN ' + net.vlan : ''}`] : null,
   ])}</section>`;
+  html += blockSection(d);
   el.innerHTML = html;
   if (c.type === 'wifi') { renderChart(hist || [], 'dchart', 'dlegend'); attachTip('dchart', 'dtip'); }
 }
@@ -537,8 +557,64 @@ document.getElementById('spotform').addEventListener('submit', async ev => {
   finally { busy = false; btn.disabled = false; btn.style.opacity = 1; }
 });
 
+// ---- blocking ----
+function untilText(until) {
+  if (!until) return 'until you unblock it';
+  const t = new Date(until * 1000), now = new Date();
+  const time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return t.toDateString() === now.toDateString() ? `until ${time}`
+    : `until ${t.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+}
+function blockSection(d) {
+  let body;
+  if (d.blocked_until != null) {
+    body = `<div><b>Blocked ${untilText(d.blocked_until)}.</b></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">It can't use the internet or reach other networks, but stays connected.</div>
+      <div class="btnrow"><button class="btn" type="button" data-unblock="${esc(d.mac)}">Unblock</button></div>`;
+  } else if (!d.blockable) {
+    body = `<div class="muted">${d.you ? "This is the device you're using, so it can't be blocked from here."
+      : "Network equipment (access points, the E5 and its VMs, management) can't be blocked here."}</div>`;
+  } else {
+    body = `<div class="muted" style="font-size:13px">Stops this device using the internet and reaching other networks. It stays connected, so unblocking works straight away.</div>
+      <div class="btnrow">
+        <button class="btn ghost" type="button" data-block="${esc(d.mac)}" data-min="30">Pause 30 min</button>
+        <button class="btn ghost" type="button" data-block="${esc(d.mac)}" data-min="60">Pause 1 hour</button>
+        <button class="btn ghost" type="button" data-block="${esc(d.mac)}" data-min="120">Pause 2 hours</button>
+      </div>
+      <div class="btnrow"><button class="btn danger" type="button" data-block="${esc(d.mac)}" data-min="0" data-name="${esc(d.name)}">Block device connection</button></div>`;
+  }
+  return `<h2>Block device</h2><section class="card">${body}</section>`;
+}
+function renderBlocked(list) {
+  const el = document.getElementById('blockedlist');
+  if (!list) return;
+  el.innerHTML = list.length ? list.map(b => `<div class="brow">
+      <a href="#device/${encodeURIComponent(b.mac)}"><b>${esc(b.name)}</b><br>
+        <span class="sub">${esc(b.network ? b.network.charAt(0).toUpperCase() + b.network.slice(1) + ' network' : 'Not connected now · ' + b.mac)} · ${esc(untilText(b.until))}</span></a>
+      <button class="btn ghost" type="button" data-unblock="${esc(b.mac)}">Unblock</button></div>`).join('')
+    : '<div class="muted">No devices are blocked.</div>';
+}
+async function sendBlock(path, body) {
+  const msg = document.getElementById('blockmsg');
+  msg.textContent = 'Working…';
+  try {
+    const r = await (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    msg.textContent = r.ok ? '' : r.error || 'That didn\'t work.';
+    if (!r.ok && location.hash === '#blocked') alert(msg.textContent);
+  } catch (e) { msg.textContent = 'Lost connection to the dashboard server…'; }
+  tick();
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-block],[data-unblock]');
+  if (!b) return;
+  if (b.dataset.unblock) { sendBlock('/api/unblock', { mac: b.dataset.unblock }); return; }
+  const min = Number(b.dataset.min);
+  if (min === 0 && !confirm(`Block ${b.dataset.name} until you unblock it?`)) return;
+  sendBlock('/api/block', { mac: b.dataset.block, minutes: min });
+});
+
 // ---- pages (#home, #speed, #mesh, #devices) ----
-const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', connections: 'Connections', guest: 'Join Guest', device: 'Device' };
+const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', connections: 'Connections', blocked: 'Blocked Devices', guest: 'Join Guest', device: 'Device' };
 let lastData = null, detailMac = null, cameFromList = false;
 function showPage() {
   let page = location.hash.slice(1);
@@ -555,7 +631,7 @@ function showPage() {
   document.title = PAGES[page];
   if (page === 'home' && lastData) renderChart(lastData.history);  // was hidden: redraw at real width
   if (page === 'guest') loadGuest();
-  if (page === 'device') { document.getElementById('detail').innerHTML = ''; document.getElementById('dtitle').textContent = ''; tick(); }
+  if (page === 'device') { document.getElementById('blockmsg').textContent = ''; document.getElementById('detail').innerHTML = ''; document.getElementById('dtitle').textContent = ''; tick(); }
 }
 // ---- Join Guest: QR code another phone scans to join the guest Wi-Fi ----
 async function loadGuest() {
@@ -606,7 +682,7 @@ async function tick() {
     const d = await (await fetch('/api' + (mac ? '?mac=' + encodeURIComponent(mac) : ''), { cache: 'no-store' })).json();
     lastData = d;
     renderYou(d); renderChart(d.history); renderLinks(d.links); renderSpots(d.spots || []);
-    renderConnections(d.networks);
+    renderConnections(d.networks); renderBlocked(d.blocked);
     if (mac && mac === detailMac) {
       const dev = (d.networks || []).flatMap(g => g.devices).find(x => x.mac === mac);
       renderDetail(dev, d.detail_history, d.networks || []);

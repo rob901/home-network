@@ -1,0 +1,88 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Block / pause devices by MAC address: the router drops everything they send
+# through it (internet and other networks). They stay on Wi-Fi and keep their
+# address. Timed blocks expire on their own (nft set timeouts).
+#   homenet-block list                      BLOCKED <mac> <until epoch, 0 = until unblocked>
+#   homenet-block block <mac> <minutes>     0 minutes = until unblocked
+#   homenet-block unblock <mac>
+#   homenet-block apply                     rebuild from the saved list (at boot)
+# Blocks are runtime state, kept in {{ block_state_file }}, not in the repo.
+set -f
+STATE={{ block_state_file }}
+MAX_MIN={{ block_max_minutes }}
+now=$(date +%s)
+
+usage() { echo "usage: homenet-block list | block <mac> <minutes> | unblock <mac>" >&2; exit 2; }
+valid_mac() { echo "$1" | grep -qxE '([0-9a-f]{2}:){5}[0-9a-f]{2}'; }
+
+# Saved blocks that haven't expired: "<mac> <until>"
+current() { [ -f "$STATE" ] && awk -v now="$now" 'NF == 2 && ($2 == 0 || $2 > now)' "$STATE"; }
+
+save() {  # save <mac> [until]: replace that MAC's entry
+	{ current | awk -v m="$1" '$1 != m'; [ -n "$2" ] && echo "$1 $2"; } > "$STATE.new"
+	mv "$STATE.new" "$STATE"
+}
+
+load_table() {
+	nft -f - <<'NFT'
+table inet homenet_block
+delete table inet homenet_block
+table inet homenet_block {
+	set blocked {
+		type ether_addr
+		flags timeout
+	}
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		ether saddr @blocked counter drop
+	}
+}
+NFT
+}
+
+ensure_table() { nft list set inet homenet_block blocked >/dev/null 2>&1 || apply; }
+
+nft_add() {  # nft_add <mac> <until>
+	nft delete element inet homenet_block blocked "{ $1 }" 2>/dev/null
+	if [ "$2" = 0 ]; then
+		nft add element inet homenet_block blocked "{ $1 }"
+	else
+		nft add element inet homenet_block blocked "{ $1 timeout $(($2 - now))s }"
+	fi
+}
+
+apply() {
+	load_table || exit 1
+	current > "$STATE.live" 2>/dev/null
+	while read -r m u; do nft_add "$m" "$u"; done < "$STATE.live"
+	mv "$STATE.live" "$STATE"
+}
+
+case "$1" in
+list)
+	current | while read -r m u; do echo "BLOCKED $m $u"; done
+	;;
+block)
+	valid_mac "$2" || usage
+	case "$3" in '' | *[!0-9]*) usage ;; esac
+	[ "$3" -le "$MAX_MIN" ] || usage
+	if [ "$3" -eq 0 ]; then until=0; else until=$((now + $3 * 60)); fi
+	ensure_table
+	nft_add "$2" "$until" && save "$2" "$until" && echo OK
+	logger -t homenet-block "block $2 for ${3} min (0 = until unblocked)"
+	;;
+unblock)
+	valid_mac "$2" || usage
+	ensure_table
+	nft delete element inet homenet_block blocked "{ $2 }" 2>/dev/null
+	save "$2" && echo OK
+	logger -t homenet-block "unblock $2"
+	;;
+apply)
+	apply
+	;;
+*)
+	usage
+	;;
+esac

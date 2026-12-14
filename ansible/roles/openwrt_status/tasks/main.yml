@@ -1,19 +1,56 @@
-# Read-only status for the Wi-Fi dashboard on the admin-services VM: one
-# script, and that VM's key allowed to run nothing else.
+# What the dashboard on the admin-services VM may do on the router and APs:
+# read status (all), and block devices (router only). Its key runs nothing else.
 - name: Status command
   ansible.builtin.template:
     src: homenet-status.sh.j2
     dest: /usr/bin/homenet-status
     mode: "0755"
 
-# Dropbear options: the key can only run homenet-status - no shell, no
-# forwarding, no terminal. Matched by comment so a new key replaces the old.
+# Allow-list of what the dashboard's key may run (status; on the router also
+# device blocking).
+- name: Command gate for the dashboard key
+  ansible.builtin.template:
+    src: homenet-remote.sh.j2
+    dest: /usr/bin/homenet-remote
+    mode: "0755"
+
+# ---- device blocking (router) ----
+- name: Block command
+  ansible.builtin.template:
+    src: homenet-block.sh.j2
+    dest: /usr/bin/homenet-block
+    mode: "0755"
+  when: status_kind == 'router'
+
+- name: Blocks restored at boot
+  ansible.builtin.template:
+    src: homenet-block.init.j2
+    dest: /etc/init.d/homenet-block
+    mode: "0755"
+  when: status_kind == 'router'
+  register: block_init
+
+- name: Block service enabled at boot
+  ansible.builtin.service:
+    name: homenet-block
+    enabled: true
+  when: status_kind == 'router' and not ansible_check_mode
+
+- name: Block table loaded
+  ansible.builtin.shell: nft list table inet homenet_block >/dev/null 2>&1 || { /usr/bin/homenet-block apply && echo loaded; }
+  register: _block_table
+  changed_when: "'loaded' in _block_table.stdout"
+  when: status_kind == 'router' and not ansible_check_mode
+
+# Dropbear options: the key can only run homenet-remote (the gate above) - no
+# shell, no forwarding, no terminal. Matched by comment so a new key replaces
+# the old.
 - name: Dashboard key, restricted to the status command
   ansible.builtin.lineinfile:
     path: "{{ status_authorized_keys }}"
     regexp: " {{ status_reader_comment | regex_escape }}$"
     line: >-
-      command="/usr/bin/homenet-status",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty
+      command="/usr/bin/homenet-remote",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty
       {{ status_reader_key.split()[0] }} {{ status_reader_key.split()[1] }} {{ status_reader_comment }}
     mode: "0600"
   when: status_reader_key | length > 0

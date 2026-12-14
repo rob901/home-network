@@ -12,12 +12,18 @@ Every AP and the router is read over SSH by running `homenet-status` there
     handed over as systemd credentials with the devices' known host keys.
   - admin laptop (make wifi-web): your own SSH key.
 
+Blocking: on the router, `homenet-block` drops everything a device (MAC)
+sends through it - internet and other networks - for a while or until
+unblocked. The device stays on Wi-Fi. The dashboard refuses to block the
+device you're using, the access points, the E5's VMs and management.
+
 Records (outside the repo - they include device names), in WIFI_SURVEY_DIR
 (default ~/.local/share/home-network/wifi-survey):
   samples-<date>.csv  every reading
   spots.csv           "Save this spot"
+  blocks.csv          every block / unblock (who asked, from which address)
 
-Stdlib only. Read-only on the devices.
+Stdlib only. Read-only on the devices, except blocking on the router.
 """
 import csv
 import ipaddress
@@ -49,6 +55,8 @@ SPOT_FIELDS = ["time", "spot", "ap", "signal_avg", "signal_min", "signal_max",
                "down_mbps", "up_mbps", "ping_ms", "device", "mac"]
 SPEED_CHUNK = os.urandom(1 << 20)  # served repeatedly for download tests
 SPEED_MAX = 4 << 30                # cap per download / upload request
+BLOCK_MAX_MIN = 30 * 24 * 60       # longest timed pause; 0 = until unblocked
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
        "-o", "ControlMaster=auto", "-o", "ControlPersist=120",
@@ -73,7 +81,7 @@ FDB_MAX_AGE = 300  # seconds a wired MAC counts as present on an AP port
 OUI_FILE = Path(os.environ.get("OUI_FILE", "/usr/share/ieee-data/oui.csv"))
 
 lock = threading.Lock()
-state = {"aps": {}, "leases": {}, "router": None, "updated": 0}
+state = {"aps": {}, "leases": {}, "router": None, "blocked": {}, "updated": 0}
 history = {}  # mac -> deque of [t, signal, ap]
 port_seen = {}  # mac -> (ap, port, time): APs forget a quiet wired device after ~5 min
 PORT_MEMORY = 86400
@@ -192,7 +200,7 @@ def parse_router(text):
     """Router homenet-status: @LEASES / @NEIGH / @STATIC sections (or just leases)."""
     if "@LEASES" not in text:
         return {"leases": parse_leases(text), "neigh": {}, "nets": [], "hosts": {}, "domains": {}}
-    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": []}
+    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": [], "@BLOCKED": []}
     for line in text.splitlines():
         if line.strip() in parts:
             sec = line.strip()
@@ -221,7 +229,18 @@ def parse_router(text):
         if kind == "domain" and "ip" in v:
             domains.setdefault(v["ip"], v["name"])
     return {"leases": parse_leases("\n".join(parts["@LEASES"])), "neigh": neigh,
-            "nets": nets, "hosts": hosts, "domains": domains}
+            "nets": nets, "hosts": hosts, "domains": domains,
+            "blocked": parse_blocked("\n".join(parts["@BLOCKED"]))}
+
+
+def parse_blocked(text):
+    """homenet-block list: 'BLOCKED <mac> <until epoch, 0 = until unblocked>'."""
+    out = {}
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) == 3 and f[0] == "BLOCKED" and MAC_RE.match(f[1].lower()) and f[2].isdigit():
+            out[f[1].lower()] = int(f[2])
+    return out
 
 
 _oui = None
@@ -298,6 +317,7 @@ def poller():
             if router is not None:
                 state["router"] = router
                 state["leases"] = router["leases"]
+                state["blocked"] = router["blocked"]
             state["updated"] = t0
             mesh_names = {a["mesh_mac"]: n for n, a in aps.items() if a.get("mesh_mac")}
             stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0))
@@ -435,9 +455,18 @@ def snapshot(client_ip, detail=None):
         networks = build_devices(aps, state["router"], mesh_macs)
         you = next((d["mac"] for g in networks for d in g["devices"] if d["ip"] == client_ip), None) \
             or next((m for m, l in leases.items() if l["ip"] == client_ip), None)
+        blocked = dict(state["blocked"])
         for g in networks:
             for d in g["devices"]:
                 d["you"] = d["mac"] == you
+                d["blocked_until"] = blocked.get(d["mac"])
+                d["blockable"] = block_refusal(d, you) is None
+        seen = {d["mac"]: d for g in networks for d in g["devices"]}
+        blocked_list = sorted(({"mac": m, "until": u, "name": seen[m]["name"] if m in seen
+                                else leases.get(m, {}).get("name") or "Unknown device",
+                                "network": seen[m]["network"] if m in seen else "",
+                                "online": m in seen and seen[m]["status"] == "online"}
+                               for m, u in blocked.items()), key=lambda b: b["name"].lower())
         out_aps, links = [], []
         for name, _ in APS:
             ap = aps.get(name, {"ok": False, "error": "no data yet", "stations": []})
@@ -458,6 +487,7 @@ def snapshot(client_ip, detail=None):
         detail = (detail or "").lower()
         return {"updated": state["updated"], "you": you, "client_ip": client_ip,
                 "aps": out_aps, "links": links, "spots": spots[-50:], "networks": networks,
+                "blocked": blocked_list,
                 "history": list(history.get(you, [])) if you else [],
                 "detail_history": list(history.get(detail, [])) if detail else []}
 
@@ -516,6 +546,58 @@ def guest_join():
     return {"ok": True, "ssid": g["ssid"], "password": g["password"], "svg": svg}
 
 
+def block_refusal(d, you):
+    """Why this device can't be blocked from the dashboard, or None."""
+    if d["mac"] == you:
+        return "That's the device you're using."
+    if d["conn"]["type"] in ("ap", "vm") or d["network"] == "lan":
+        return "Network equipment (access points, the E5 and its VMs, management) can't be blocked here."
+    return None
+
+
+def set_block(client_ip, mac, minutes):
+    """Block (minutes >= 0) or unblock (minutes None) a device on the router."""
+    mac = str(mac or "").strip().lower()
+    if not MAC_RE.match(mac):
+        return False, "Not a valid MAC address."
+    snap = snapshot(client_ip)
+    dev = next((d for g in snap["networks"] for d in g["devices"] if d["mac"] == mac), None)
+    if minutes is not None:
+        try:
+            minutes = int(minutes)
+        except (TypeError, ValueError):
+            return False, "Not a valid duration."
+        if not 0 <= minutes <= BLOCK_MAX_MIN:
+            return False, "Not a valid duration."
+        if dev is None:
+            return False, "That device isn't connected right now."
+        why = block_refusal(dev, snap["you"])
+        if why:
+            return False, why
+        cmd = f"homenet-block block {mac} {minutes}"
+    else:
+        cmd = f"homenet-block unblock {mac}"
+    try:
+        out = run(ROUTER, cmd)
+    except Exception as e:  # noqa: BLE001
+        return False, f"The router didn't accept it: {str(e)[:120]}"
+    if "OK" not in out.split():
+        return False, "The router didn't confirm it."
+    with lock:
+        if minutes is None:
+            state["blocked"].pop(mac, None)
+        else:
+            state["blocked"][mac] = 0 if minutes == 0 else int(time.time()) + minutes * 60
+    try:
+        append_csv(DATA / "blocks.csv", ["time", "action", "mac", "name", "minutes", "by_ip"],
+                   [{"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "action": "unblock" if minutes is None else "block",
+                     "mac": mac, "name": dev["name"] if dev else "", "minutes": "" if minutes is None else minutes,
+                     "by_ip": client_ip}])
+    except OSError as e:
+        print("could not write blocks.csv:", e)
+    return True, ""
+
+
 PAGE = (Path(__file__).parent / "index.html").read_bytes()
 
 
@@ -550,6 +632,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/api/speed/up"):
             self.speed_up()
+            return
+        if self.path in ("/api/block", "/api/unblock"):
+            req = self.json_body()
+            ok, err = set_block(self.client_address[0], req.get("mac"),
+                                req.get("minutes", 0) if self.path == "/api/block" else None)
+            self.send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
         if self.path != "/api/spot":
             self.send_error(404)
@@ -596,6 +684,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+
+    def json_body(self):
+        n = min(int(self.headers.get("Content-Length") or 0), 2048)
+        try:
+            req = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            req = {}
+        return req if isinstance(req, dict) else {}
+
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass

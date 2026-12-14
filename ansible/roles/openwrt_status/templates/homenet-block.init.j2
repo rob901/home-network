@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# {{ ansible_managed }}
+# Restores device blocks at boot (homenet-block). Its own nftables table, so
+# firewall reloads don't touch it.
+START=21
+
+start() {
+	/usr/bin/homenet-block apply
+}
+
+stop() {
+	nft delete table inet homenet_block 2>/dev/null
+}

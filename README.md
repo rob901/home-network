@@ -240,21 +240,38 @@ index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 **Network Management dashboard** (tools/wifi-web) — always on at
 `http://admin-services.home.arpa:8080`, **admin network only**. Pages
 (☰ menu): **Home** (your phone's AP, signal and history), **Speed Check**
-(save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh +
+(save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh,
 not the internet), **Mesh Link**, **Connections** (every device on
 every network: Wi-Fi via AP, wired via AP port, E5 VMs; tap one for details -
 signal history, link rates, address type, manufacturer from Debian's
-`ieee-data`) and **Join Guest** (QR code + password for the guest Wi-Fi; the
+`ieee-data`; pause or block it), **Blocked Devices** and **Join Guest** (QR code + password for the guest Wi-Fi; the
 details reach the VM as a root-only file from the secrets, never the repo).
 The dashboard reads each AP (Wi-Fi clients, which wired port each MAC is on)
 every 2 s and the router (DHCP leases, neighbour table, networks, fixed names)
 every 4 s over SSH, by running `homenet-status` on them (`openwrt_status`
 role). The VM has its own SSH key, created on the VM and never copied off it,
-and the router and APs accept that key **only** for `homenet-status`: dropbear
-forces the command and allows no terminal and no forwarding. The key, the
+and the router and APs accept that key **only** for an allow-list
+(`homenet-remote`): `homenet-status` everywhere, plus `homenet-block
+list|block|unblock` on the router. Dropbear forces that gate and allows no
+terminal and no forwarding. The key, the
 devices' real host keys and the guest Wi-Fi details reach the service as
 systemd credentials. Recordings: `/var/lib/wifi-web` on the VM. Re-run
 `make admin-services` after reflashing an AP or the router.
+
+**Blocking devices.** On a device's page: *Pause 30 min / 1 hour / 2 hours* or
+*Block device connection* (until unblocked); **Blocked Devices** lists them
+with *Unblock*. The router drops everything a blocked MAC sends through it -
+internet and every other network - in its own nftables table
+(`inet homenet_block`, a set with timeouts, so pauses end by themselves;
+firewall reloads don't touch it). The device stays on Wi-Fi or its cable and
+keeps its address, so unblocking is instant. Blocks are runtime state, not
+code: saved on the router in `/etc/homenet-blocked` and restored at boot (lost
+if the router VM is rebuilt). The dashboard refuses to block the device you're
+using, the APs, the E5 and its VMs, and management, and logs every change to
+`/var/lib/wifi-web/blocks.csv`. From a shell: `ssh root@router homenet-block
+list`. Note: devices with a private (randomised) Wi-Fi address can get a new
+one by forgetting the network, which ends the block; admin-network approvals
+(next) close that gap for admin.
 
 The laptop copy (`make wifi-web`) needs the laptop to answer the admin network
 over its management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
@@ -428,6 +445,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Mac mini: Docker via Colima, starts at boot (Ansible)
 - [x] Dashboard: menu, Connections (all devices by network + details), Join Guest QR
 - [x] server-services VM (collectors only) + Prometheus/Grafana on the Mac mini
+- [x] Device blocking / timed pauses from the dashboard
 - [ ] Grafana dashboards, WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

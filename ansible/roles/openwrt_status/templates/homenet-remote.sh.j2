@@ -1,0 +1,18 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Forced command for the dashboard's SSH key (admin-services VM): the only
+# commands that key may run. Anything else is refused.
+set -f
+set -- $SSH_ORIGINAL_COMMAND
+case "$1" in
+	'' | homenet-status) exec /usr/bin/homenet-status ;;
+{% if status_kind == 'router' %}
+	homenet-block)
+		case "$2" in
+			list | block | unblock) shift; exec /usr/bin/homenet-block "$@" ;;
+		esac
+		;;
+{% endif %}
+esac
+echo "not allowed" >&2
+exit 1
