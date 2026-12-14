@@ -27,10 +27,18 @@
     mode: "0644"
   register: prom_config
 
+- name: Prometheus host rules
+  ansible.builtin.template:
+    src: prometheus-rules.yml.j2
+    dest: "{{ mac_monitoring_dir }}/prometheus-rules.yml"
+    mode: "0644"
+  register: prom_rules
+
 # Checked with Prometheus' own tool before anything restarts.
 - name: Prometheus config is valid
   ansible.builtin.command: >-
     docker run --rm -v {{ mac_monitoring_dir }}/prometheus.yml:/check.yml:ro
+    -v {{ mac_monitoring_dir }}/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
     --entrypoint promtool {{ prometheus_image }} check config /check.yml
   changed_when: false
   when: not ansible_check_mode
@@ -109,18 +117,20 @@
   when: not ansible_check_mode
 
 # Restart, not reload: the container keeps reading the old copy of a
-# replaced file.
+# replaced file. Always when its config changed - even if `compose up` just
+# recreated other containers (it only recreates those whose compose entry
+# changed, not those whose mounted files changed).
 - name: Restart on changed config
   ansible.builtin.command: docker compose restart {{ item.svc }}
   args:
     chdir: "{{ mac_monitoring_dir }}"
   loop:
-    - { svc: prometheus, changed: "{{ prom_config is changed }}" }
+    - { svc: prometheus, changed: "{{ prom_config is changed or prom_rules is changed }}" }
     - { svc: grafana, changed: "{{ grafana_ds is changed or grafana_dash_provider is changed }}" }
     - { svc: ntfy, changed: "{{ ntfy_config is changed }}" }
     - { svc: caddy, changed: "{{ caddy_config is changed }}" }
   loop_control: { label: "{{ item.svc }}" }
-  when: item.changed | bool and up is not changed and not ansible_check_mode
+  when: item.changed | bool and not ansible_check_mode
 
 - name: Grafana answering
   ansible.builtin.uri:

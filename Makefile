@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns pve-check pve mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -58,6 +58,8 @@ help:
 	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, OpenSpeedTest, iperf3 (admin network)"
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
 	@echo "  dns              apply Pi-hole VM configuration"
+	@echo "  pve-check        dry run for the Proxmox host (E5) stats agent"
+	@echo "  pve              apply: E5 host stats pushed to the Mac mini (Hosts dashboard)"
 	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Prometheus, Grafana)"
 	@echo "  mac              apply Mac mini configuration"
 	@echo "  mac-admin        one-time Mac admin setup (power, start Colima at boot); asks for the Mac password"
@@ -187,6 +189,12 @@ dns-check:
 
 dns:
 	$(ANSIBLE) playbooks/dns.yml --diff
+
+pve-check:
+	$(ANSIBLE) playbooks/pve.yml --check --diff
+
+pve:
+	$(ANSIBLE) playbooks/pve.yml --diff
 
 wifi-status:
 	@tools/wifi-status.sh

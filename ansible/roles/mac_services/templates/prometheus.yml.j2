@@ -2,6 +2,9 @@
 global:
   scrape_interval: 60s       # the modem itself is read every {{ modem_poll_seconds }}s by the exporter
 
+rule_files:
+  - /etc/prometheus/rules.yml   # host:* - the same host stats for every OS
+
 scrape_configs:
   # Collectors on the server-services VM (they answer only this Mac)
   - job_name: modem
@@ -24,6 +27,10 @@ scrape_configs:
         target_label: name
         replacement: '{{ t.name }}'
 {% endfor %}
+      # `host` means a monitored machine everywhere else; the target's address
+      # is also in `ip`.
+      - action: labeldrop
+        regex: host
 
   # Router WAN port counters only (everything else the router reports is dropped).
   - job_name: router
@@ -33,6 +40,15 @@ scrape_configs:
       - source_labels: [__name__, device]
         regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}'
         action: keep
+
+  # Hosts on this network, read directly (group_vars/all/monitoring.yml).
+  # Hosts in more trusted networks push instead (metrics.home.arpa, Caddy).
+  - job_name: hosts
+    static_configs:
+{% for h in monitored_hosts if h.scrape is defined %}
+      - targets: ["{{ h.scrape }}"]
+        labels: { host: {{ h.host }}, zone: {{ h.zone }}, os: {{ h.os }}, role: {{ h.role }} }
+{% endfor %}
 
   - job_name: prometheus
     static_configs:

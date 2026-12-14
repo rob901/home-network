@@ -1,0 +1,14 @@
+# Host stats for a Linux host in a network that nothing may connect into
+# (e.g. management): node_exporter on loopback + Prometheus in agent mode,
+# which pushes to the Mac mini (metrics_push_url) with this host's own login.
+host_agent_name: "{{ inventory_hostname }}"   # the `host` label; must be in monitored_hosts
+
+prometheus_agent_version: 3.17.0     # same as the Mac mini's Prometheus
+prometheus_agent_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
+prometheus_agent_url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_agent_version }}/prometheus-{{ prometheus_agent_version }}.linux-amd64.tar.gz"
+prometheus_agent_port: 9091          # its own status page, loopback only
+
+# LVM-thin pools (Proxmox local-lvm): node_exporter can't see how full they are
+host_agent_lvm_thin: false
+host_agent_textfile_dir: /var/lib/prometheus/node-exporter   # Debian package default
+host_agent_apt_update: true   # refresh the package list before installing

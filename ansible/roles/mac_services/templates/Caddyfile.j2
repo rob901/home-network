@@ -10,6 +10,25 @@ http://ntfy.home.arpa {
 	reverse_proxy ntfy:80
 }
 
+# Hosts in more trusted networks push their stats here (Prometheus remote
+# write). One login per sending host; nothing else of Prometheus is reachable.
+http://metrics.home.arpa {
+	log
+	@write {
+		method POST
+		path /api/v1/write
+	}
+	handle @write {
+		basic_auth {
+{% for h in monitored_hosts if h.push | default(false) %}
+			{{ h.host }} {{ lookup('vars', 'metrics_push_' ~ (h.host | replace('-', '_')) ~ '_hash') }}
+{% endfor %}
+		}
+		reverse_proxy prometheus:9090
+	}
+	respond 404
+}
+
 # Grafana: grafana.home.arpa, and anything else that reaches port 80
 :80 {
 	log

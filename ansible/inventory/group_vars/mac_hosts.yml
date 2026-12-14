@@ -19,6 +19,11 @@ colima_disk_gb: 60
 # Boot service that starts Colima as the admin user (roles/mac_admin)
 colima_daemon_label: local.homenet.colima
 colima_daemon_plist: /Library/LaunchDaemons/local.homenet.colima.plist
+# Host stats exporter (Homebrew node_exporter), started at boot by a second
+# boot service; listens on this Mac only - Prometheus (in Colima) reaches it
+# as host.docker.internal.
+node_exporter_daemon_label: local.homenet.node-exporter
+node_exporter_daemon_plist: /Library/LaunchDaemons/local.homenet.node-exporter.plist
 # pmset values applied by `make mac-admin`
 mac_power_settings:
   sleep: 0          # never sleep (display can still sleep)

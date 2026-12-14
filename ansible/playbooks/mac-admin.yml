@@ -1,5 +1,5 @@
 # One-time admin setup on the Mac mini (needs the Mac login password):
-# power settings + start Colima at boot.  make mac-admin
+# power settings + start Colima and the host stats exporter at boot.  make mac-admin
 - name: Mac admin setup
   hosts: mac_hosts
   gather_facts: false

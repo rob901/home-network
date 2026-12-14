@@ -5,3 +5,9 @@
     launchctl bootout system/{{ colima_daemon_label }} 2>/dev/null; sleep 5;
     launchctl bootstrap system {{ colima_daemon_plist }}
   when: _colima_loaded.rc == 0
+
+- name: Restart exporter boot service
+  ansible.builtin.shell: >-
+    launchctl bootout system/{{ node_exporter_daemon_label }} 2>/dev/null; sleep 2;
+    launchctl bootstrap system {{ node_exporter_daemon_plist }}
+  when: _nodeexp_loaded.rc == 0

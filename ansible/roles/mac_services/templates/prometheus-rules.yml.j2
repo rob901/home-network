@@ -1,0 +1,47 @@
+# {{ ansible_managed }}
+# Host stats with the same names for every OS, so one Hosts dashboard (and
+# later, alerts) works for Linux, macOS and Windows alike. Each keeps only the
+# host labels: host, zone, os, role (+ mountpoint for storage).
+groups:
+  - name: hosts
+    rules:
+      # CPU busy share, all cores together (0-1): idle time as a share of all
+      # CPU time recorded - stays right when data has gaps or just started.
+      - record: host:cpu_used:ratio
+        expr: >-
+          1 - sum by (host, zone, os, role) (rate(node_cpu_seconds_total{mode="idle"}[5m]))
+            / sum by (host, zone, os, role) (rate(node_cpu_seconds_total[5m]))
+
+      # Memory in use (0-1). Linux: everything that is not available (cache
+      # that can be dropped counts as free). macOS: app + wired + compressed,
+      # as Activity Monitor's "Memory Used".
+      - record: host:memory_used:ratio
+        expr: >-
+          1 - max by (host, zone, os, role) (node_memory_MemAvailable_bytes)
+            / max by (host, zone, os, role) (node_memory_MemTotal_bytes)
+      - record: host:memory_used:ratio
+        expr: >-
+          max by (host, zone, os, role) (node_memory_active_bytes + node_memory_wired_bytes + node_memory_compressed_bytes)
+            / max by (host, zone, os, role) (node_memory_total_bytes)
+      - record: host:memory_total:bytes
+        expr: >-
+          max by (host, zone, os, role) (node_memory_MemTotal_bytes)
+            or max by (host, zone, os, role) (node_memory_total_bytes)
+
+      # Storage: real filesystems only (Linux ext4/xfs/btrfs; on macOS the
+      # data volume, which holds everything that grows).
+      - record: host:filesystem_used:ratio
+        expr: >-
+          1 - max by (host, zone, os, role, mountpoint) (node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs"} or node_filesystem_avail_bytes{mountpoint="/System/Volumes/Data"})
+            / max by (host, zone, os, role, mountpoint) (node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"} or node_filesystem_size_bytes{mountpoint="/System/Volumes/Data"})
+      - record: host:filesystem_size:bytes
+        expr: >-
+          max by (host, zone, os, role, mountpoint) (node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"} or node_filesystem_size_bytes{mountpoint="/System/Volumes/Data"})
+
+      - record: host:uptime:seconds
+        expr: time() - max by (host, zone, os, role) (node_boot_time_seconds)
+
+      # The host's own clock at its last report: "last seen", for scraped and
+      # pushed hosts alike (a pushing host that goes quiet has no "up" metric).
+      - record: host:last_report:timestamp
+        expr: max by (host, zone, os, role) (node_time_seconds)

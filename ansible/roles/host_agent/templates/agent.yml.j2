@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Prometheus in agent mode: reads this host's exporter and pushes to the Mac
+# mini. It keeps unsent data on disk while the Mac mini is unreachable.
+{% set me = monitored_hosts | selectattr('host', 'equalto', host_agent_name) | first %}
+global:
+  scrape_interval: 60s
+
+scrape_configs:
+  - job_name: hosts
+    static_configs:
+      - targets: ["127.0.0.1:{{ node_exporter_port }}"]
+        labels: { host: {{ me.host }}, zone: {{ me.zone }}, os: {{ me.os }}, role: {{ me.role }} }
+
+remote_write:
+  - url: {{ metrics_push_url }}
+    basic_auth:
+      username: {{ me.host }}
+      password_file: /run/credentials/prometheus-agent.service/push-password

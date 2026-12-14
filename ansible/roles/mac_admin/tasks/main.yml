@@ -1,5 +1,5 @@
 # One-time admin setup (sudo): keep the Mac awake, restart after a power cut,
-# and start Colima at boot as the admin user - no one needs to be logged in at
+# and start Colima and the host stats exporter at boot as the admin user - no one needs to be logged in at
 # the screen. Run with `make mac-admin` (asks for the Mac password).
 - name: Never sleep, restart after power loss, wake for network access
   ansible.builtin.shell: |
@@ -33,3 +33,24 @@
 - name: Load the boot service
   ansible.builtin.command: launchctl bootstrap system {{ colima_daemon_plist }}
   when: _colima_loaded.rc != 0
+
+# ---- host stats exporter (installed by roles/mac_docker) ----
+- name: Check the exporter boot service is loaded
+  ansible.builtin.command: launchctl print system/{{ node_exporter_daemon_label }}
+  register: _nodeexp_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Exporter boot service
+  ansible.builtin.template:
+    src: node-exporter.plist.j2
+    dest: "{{ node_exporter_daemon_plist }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Restart exporter boot service
+
+- name: Load the exporter boot service
+  ansible.builtin.command: launchctl bootstrap system {{ node_exporter_daemon_plist }}
+  when: _nodeexp_loaded.rc != 0

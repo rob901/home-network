@@ -31,10 +31,12 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time={{ monitoring_keep_days }}d
       - --storage.tsdb.retention.size={{ prometheus_max_size }}   # backstop if 30 days ever outgrows it
+      - --web.enable-remote-write-receiver   # hosts' agents push here (through Caddy, login required)
     ports:
       - "127.0.0.1:9090:9090"   # this Mac only (ssh -L 9090:127.0.0.1:9090 for the UI)
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
 
   grafana:

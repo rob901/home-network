@@ -18,6 +18,12 @@
     name: [colima, docker, docker-compose]
     state: present
 
+# Host stats for Prometheus; run at boot by roles/mac_admin (make mac-admin)
+- name: Install the host stats exporter
+  community.general.homebrew:
+    name: node_exporter
+    state: present
+
 - name: Docker CLI plugin directory
   ansible.builtin.file:
     path: ~/.docker/cli-plugins

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Managed by Ansible (roles/mac_admin) - local changes are overwritten -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{{ node_exporter_daemon_label }}</string>
+  <key>UserName</key><string>{{ ansible_user }}</string>
+  <key>GroupName</key><string>staff</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node_exporter</string>
+    <!-- this Mac only: Prometheus in Colima reaches it as host.docker.internal -->
+    <string>--web.listen-address=127.0.0.1:{{ node_exporter_port }}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>/Users/{{ ansible_user }}/Library/Logs/node_exporter.log</string>
+  <key>StandardErrorPath</key><string>/Users/{{ ansible_user }}/Library/Logs/node_exporter.log</string>
+</dict>
+</plist>

@@ -1,0 +1,21 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# How full each LVM-thin pool is, for node_exporter's textfile collector.
+# (Proxmox keeps VM disks in a thin pool; if it fills up, VMs stop.)
+out={{ host_agent_textfile_dir }}/lvm_thin.prom
+tmp=$out.$$
+{
+  echo "# HELP node_lvm_thin_data_used_ratio Share of an LVM-thin pool's data space in use"
+  echo "# TYPE node_lvm_thin_data_used_ratio gauge"
+  echo "# HELP node_lvm_thin_metadata_used_ratio Share of an LVM-thin pool's metadata space in use"
+  echo "# TYPE node_lvm_thin_metadata_used_ratio gauge"
+  echo "# HELP node_lvm_thin_size_bytes Size of an LVM-thin pool"
+  echo "# TYPE node_lvm_thin_size_bytes gauge"
+  lvs --noheadings --nosuffix --units b --separator ' ' -o vg_name,lv_name,lv_size,data_percent,metadata_percent -S 'lv_layout=thin && lv_layout=pool' |
+  while read -r vg lv size data meta; do
+    l="vg=\"$vg\",lv=\"$lv\""
+    echo "node_lvm_thin_data_used_ratio{$l} $(echo "$data" | awk '{print $1/100}')"
+    echo "node_lvm_thin_metadata_used_ratio{$l} $(echo "$meta" | awk '{print $1/100}')"
+    echo "node_lvm_thin_size_bytes{$l} $size"
+  done
+} > "$tmp" && mv "$tmp" "$out"

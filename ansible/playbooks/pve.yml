@@ -1,0 +1,12 @@
+# Proxmox host (E5): host stats for the Hosts dashboard - node_exporter on
+# loopback + Prometheus agent pushing to the Mac mini (roles/host_agent).
+#   make pve-check   # dry run with diff
+#   make pve         # apply
+- name: Proxmox host - stats agent
+  hosts: proxmox
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+  roles:
+    - host_agent

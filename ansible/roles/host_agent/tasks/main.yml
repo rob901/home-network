@@ -1,0 +1,149 @@
+# Host stats agent (see defaults/main.yml). Linux (Debian) hosts.
+- name: This host is in monitored_hosts
+  ansible.builtin.assert:
+    that: monitored_hosts | selectattr('host', 'equalto', host_agent_name) | list | length == 1
+    fail_msg: "add {{ host_agent_name }} to monitored_hosts (group_vars/all/monitoring.yml)"
+
+# ---- node_exporter (Debian package: security updates with the system) ----
+# Written before the package is installed, so it never listens on the network
+# (apt keeps an existing config file).
+- name: Exporter listens on this host only
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/host_agent) - local changes are overwritten
+      ARGS="--web.listen-address=127.0.0.1:{{ node_exporter_port }} --collector.textfile.directory={{ host_agent_textfile_dir }}"
+  register: nodeexp_args
+
+- name: Host stats exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    install_recommends: false     # not the extra collectors package
+    update_cache: "{{ host_agent_apt_update }}"
+    cache_valid_time: 3600
+
+- name: Exporter running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    enabled: true
+    state: "{{ 'restarted' if nodeexp_args is changed else 'started' }}"
+  when: not ansible_check_mode
+
+# ---- LVM-thin pool fill level (every minute, via the textfile collector) ----
+- name: Thin pool reporter
+  when: host_agent_lvm_thin
+  block:
+    - name: Thin pool script
+      ansible.builtin.template:
+        src: lvm-thin.sh.j2
+        dest: /usr/local/sbin/homenet-lvm-thin-metrics
+        mode: "0755"
+
+    - name: Thin pool service + timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/homenet-lvm-thin-metrics.{{ item.ext }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - ext: service
+          content: |
+            [Unit]
+            Description=LVM-thin pool fill level for node_exporter
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/homenet-lvm-thin-metrics
+        - ext: timer
+          content: |
+            [Unit]
+            Description=LVM-thin pool fill level every minute
+            [Timer]
+            OnBootSec=30s
+            OnUnitActiveSec=60s
+            [Install]
+            WantedBy=timers.target
+      loop_control: { label: "{{ item.ext }}" }
+      register: thin_units
+
+    - name: Thin pool timer running
+      ansible.builtin.systemd_service:
+        name: homenet-lvm-thin-metrics.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ thin_units is changed }}"
+      when: not ansible_check_mode
+
+# ---- Prometheus agent (pinned release, sha256 checked) ----
+- name: Agent directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/prometheus-agent, mode: "0755" }
+    - { path: /etc/prometheus-agent, mode: "0755" }   # config only; the password file inside is 0600
+
+- name: Prometheus release
+  ansible.builtin.get_url:
+    url: "{{ prometheus_agent_url }}"
+    dest: /opt/prometheus-agent/prometheus.tar.gz
+    checksum: "sha256:{{ prometheus_agent_sha256 }}"
+    mode: "0644"
+  register: agent_tgz
+
+- name: Unpack the prometheus binary
+  ansible.builtin.unarchive:
+    src: /opt/prometheus-agent/prometheus.tar.gz
+    dest: /opt/prometheus-agent
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    include: ["prometheus-{{ prometheus_agent_version }}.linux-amd64/prometheus"]
+  when: agent_tgz is changed and not ansible_check_mode
+
+- name: Agent config
+  ansible.builtin.template:
+    src: agent.yml.j2
+    dest: /etc/prometheus-agent/agent.yml
+    mode: "0644"
+  register: agent_config
+
+# Root-only file, handed to the service as a credential.
+- name: Push login
+  ansible.builtin.copy:
+    dest: /etc/prometheus-agent/push-password
+    content: "{{ lookup('vars', 'metrics_push_' ~ (host_agent_name | replace('-', '_')) ~ '_password') }}"
+    mode: "0600"
+  no_log: true
+  diff: false
+  register: agent_pw
+
+- name: Agent service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/prometheus-agent.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Prometheus agent: this host's stats -> {{ metrics_push_url }}
+      After=network-online.target prometheus-node-exporter.service
+      Wants=network-online.target
+      [Service]
+      ExecStart=/opt/prometheus-agent/prometheus --agent \
+        --config.file=/etc/prometheus-agent/agent.yml \
+        --storage.agent.path=/var/lib/prometheus-agent \
+        --web.listen-address=127.0.0.1:{{ prometheus_agent_port }}
+      LoadCredential=push-password:/etc/prometheus-agent/push-password
+      DynamicUser=yes
+      StateDirectory=prometheus-agent
+      Restart=always
+      RestartSec=30
+      [Install]
+      WantedBy=multi-user.target
+  register: agent_unit
+
+- name: Agent running
+  ansible.builtin.systemd_service:
+    name: prometheus-agent
+    enabled: true
+    state: "{{ 'restarted' if (agent_tgz is changed or agent_config is changed or agent_pw is changed or agent_unit is changed) else 'started' }}"
+    daemon_reload: "{{ agent_unit is changed }}"
+  when: not ansible_check_mode

@@ -423,6 +423,37 @@ cross from admin into servers.
   event log, speed test results, Wi-Fi dashboard recordings, Pi-hole's query history, system logs;
   Docker container logs capped at 3 x 10 MB each.
 
+## Host monitoring (Hosts dashboard)
+
+CPU, memory and storage for every monitored host, on one Grafana dashboard
+(**Hosts**): an overview table (status, CPU, memory, fullest disk, VM disk
+pool, uptime), then charts per host, the E5's thin pool and temperatures.
+
+Hosts are listed once, in `monitored_hosts` (`group_vars/all/monitoring.yml`),
+each with the same four labels: `host`, `zone`, `os`, `role`. Prometheus rules
+(`roles/mac_services/templates/prometheus-rules.yml.j2`) turn each OS's raw
+numbers into the same `host:*` stats, so Linux, macOS and Windows hosts all fit
+the same dashboard.
+
+How a host's stats reach Prometheus depends on its network:
+
+- **Same network as the Mac mini (servers): read directly.** The Mac mini's
+  own exporter (Homebrew `node_exporter`, started at boot by `make mac-admin`)
+  listens on the Mac only; Prometheus, in Colima, reaches it as
+  `host.docker.internal`.
+- **More trusted networks (management): pushed out.** Nothing may connect into
+  management, so the host runs its own agent (`roles/host_agent`, `make pve`
+  for the E5). That is node_exporter on loopback plus Prometheus in agent mode,
+  which sends to `http://metrics.home.arpa`. Caddy accepts only `POST
+  /api/v1/write`, with one login per host (`metrics_push_<host>_password` in
+  secrets, bcrypt hash on the Mac). The agent keeps unsent data while the Mac
+  mini is away. The E5 also reports how full Proxmox's LVM-thin pool is (VM
+  disks; if it fills, VMs stop) - node_exporter can't see that by itself.
+
+Adding a host: add it to `monitored_hosts` (and a colour in
+`tools/grafana-dashboards/build.py`), set up its exporter, then `make mac`.
+History is kept 30 days, like everything else; it is lab data and not backed up.
+
 ## Mac mini (servers network)
 
 `mac-mini.home.arpa` (DHCP reservation) runs Docker for extra services:
@@ -515,6 +546,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] server-services VM (collectors only) + Prometheus/Grafana on the Mac mini
 - [x] Device blocking / timed pauses from the dashboard
 - [x] Grafana dashboards (internet line, cable modem)
+- [x] Host monitoring: Mac mini + E5 (Hosts dashboard); Windows next
 - [ ] WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).
