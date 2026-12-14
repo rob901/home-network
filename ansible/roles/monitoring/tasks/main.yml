@@ -200,6 +200,9 @@
           type filter hook input priority 0; policy accept;
           iifname "lo" accept
           tcp dport { {{ collector_ports | join(', ') }} } ip saddr {{ collectors_reader }} accept
+          {% if speedtest_readers | default([]) %}
+          tcp dport {{ speedtest_exporter_port }} ip saddr { {{ speedtest_readers | join(', ') }} } accept
+          {% endif %}
           tcp dport { {{ collector_ports | join(', ') }} } drop
         }
       }

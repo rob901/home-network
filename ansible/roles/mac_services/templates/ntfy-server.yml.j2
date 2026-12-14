@@ -14,6 +14,8 @@ auth-default-access: deny-all
 auth-users:
   - "phone:{{ ntfy_phone_hash }}:user"
   - "watchdog:{{ ntfy_watchdog_hash }}:user"
+  # sent along with the alerts' buttons (Cancel / Reboot now); can only post commands
+  - "buttons:{{ ntfy_buttons_hash }}:user"
 auth-access:
   # the phone reads alerts and may only post commands (cancel / reboot now)
   - "phone:{{ ntfy_alert_topic }}:ro"
@@ -21,6 +23,7 @@ auth-access:
   # the modem watchdog (admin-services) posts alerts and reads commands
   - "watchdog:{{ ntfy_alert_topic }}:wo"
   - "watchdog:{{ ntfy_control_topic }}:ro"
+  - "buttons:{{ ntfy_control_topic }}:wo"
 
 enable-signup: false
 attachment-cache-dir: ""

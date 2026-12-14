@@ -5,6 +5,9 @@ monitoring_keep_days: 30          # Prometheus, modem event log, speed test resu
 server_services_ip: 10.10.10.5    # where the collectors run
 monitoring_host_ip: 10.10.10.10   # Mac mini: Prometheus, the only reader of the collectors
 
+modem_url: http://192.168.100.1    # cable modem (Netgear CM1200), reached through the router
+modem_user: admin                  # password: modem_password in secrets
+
 router_metrics_address: 10.10.10.1   # the router's own WAN counters (group_vars/routers.yml)
 router_metrics_port: 9100
 modem_exporter_port: 9105

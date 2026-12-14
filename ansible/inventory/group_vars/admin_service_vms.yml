@@ -12,3 +12,15 @@ speedtest_port: 80
 
 # Wi-Fi dashboard: http://admin-services.home.arpa:8080
 wifiweb_port: 8080
+
+# Modem watchdog (tools/modem-watchdog): reboots the modem when the line is
+# really broken. observe = only notify "would reboot now" (first week);
+# act = reboot after a 3 min warning with a Cancel button.
+watchdog_mode: observe
+watchdog_poll_seconds: 120
+watchdog_min_ds: 32          # downstream channels the modem normally locks
+watchdog_min_us: 4
+watchdog_sustain_minutes: 10
+watchdog_loss_pct: 20
+watchdog_slow_mbps: 400      # two speed tests in a row below this
+watchdog_cooldown_hours: 6   # at most one reboot (or "would reboot") per this

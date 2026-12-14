@@ -304,6 +304,39 @@ devices can open it. Debian 13 cloud image from `tofu/services`, configured by
 | OpenSpeedTest | `http://admin-services.home.arpa` |
 | iperf3 | `iperf3 -c admin-services.home.arpa` |
 
+**Modem watchdog** (`tools/modem-watchdog`, systemd, settings in
+`group_vars/admin_service_vms.yml`). Every 2 minutes it reads the modem,
+pings the modem / ISP hop / Cloudflare / Google and checks the latest internet
+speed test (it may read `server-services:9106` and ask for a test now). It
+acts only on problems people would feel:
+
+- modem page unreachable, not Operational, or fewer than 32 down / 4 up
+  channels locked - for 10 minutes;
+- 20%+ ping loss to the modem, or to every internet target - for 10 minutes;
+- 2 speed tests in a row below 400 Mbit/s (after one slow result it asks for
+  a confirmation test right away).
+
+Losing an OFDM channel by itself is only written down. When a problem lasts it
+saves a snapshot, runs a speed test and notifies the phone (ntfy). In
+`watchdog_mode: observe` (the first week) the notification says it *would*
+reboot now, with a **Reboot now** button. In `act` mode it says "rebooting in
+3 min", with **Cancel** / **Reboot now** buttons. After a reboot it sends a
+before/after summary. At most one reboot (or "would reboot") per 6 hours. The
+reboot is the modem page's own Reboot button (`buttonSelect=2`, fixed in the
+code - `3` would be a factory reset).
+
+The buttons post to `homenet-control` as a third ntfy account (`buttons`, may
+only post there). They carry a one-time code that came with that alert. The
+watchdog ignores anything without a current code.
+
+It keeps its own history for 30 days, longer than the modem's ~50-entry log,
+in `/var/lib/private/modem-watchdog`:
+
+- `readings/` - every reading, with channels and pings;
+- `events.jsonl` - the modem's event log;
+- `journal.jsonl` - problems, notes, decisions;
+- `incidents/` - a full snapshot each time it would act.
+
 ## Line monitoring (server-services VM + Mac mini)
 
 `server-services` (VM 110, `10.10.10.5`, 1 CPU / 2 GB) runs on the servers
@@ -325,10 +358,11 @@ Prometheus + Grafana and ntfy run on the Mac mini (`make mac`,
 
 **Notifications (ntfy).** Alerts (e.g. from the modem watchdog) appear on the
 phone through the ntfy Android app, on the home network (internal or admin).
-Nobody gets in without an account (`auth-default-access: deny-all`); two
+Nobody gets in without an account (`auth-default-access: deny-all`); three
 accounts are defined in its config, passwords in secrets, only bcrypt hashes on
 the Mac: `phone` reads `homenet-alerts` and may post to `homenet-control` (the
-notification buttons: cancel / reboot now), `watchdog` the reverse. Nothing
+notification buttons: cancel / reboot now), `watchdog` the reverse, and
+`buttons` (sent with the alerts' buttons) may only post to `homenet-control`. Nothing
 connects into the admin network: the watchdog on admin-services posts out and
 reads its commands from ntfy. Phone setup: install **ntfy** (Play Store or
 F-Droid), Settings → Manage users → add `http://ntfy.home.arpa` with the login
@@ -453,6 +487,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] VLAN-aware LAN bridge; Pi-hole moved to the private admin network
 - [x] admin-services VM: dashboard (restricted SSH reads), OpenSpeedTest, iperf3
 - [x] Modem monitoring: exporter + Prometheus (30 days)
+- [x] Modem watchdog with phone notifications (ntfy) - observe mode first, then `act`
 - [x] Internet speed tests + constant pings (Prometheus)
 - [x] WAN traffic counters from the router (Prometheus)
 - [x] Mac mini: Docker via Colima, starts at boot (Ansible)

@@ -4,9 +4,9 @@
 # The only host allowed to read the collector ports (Prometheus on the Mac mini)
 collectors_reader: "{{ monitoring_host_ip }}"
 collector_ports: ["{{ modem_exporter_port }}", "{{ speedtest_exporter_port }}", "{{ smokeping_port }}"]
-
-modem_url: http://192.168.100.1    # cable modem (Netgear CM1200), reached through the router
-modem_user: admin                  # password: modem_password in secrets
+# The modem watchdog (admin-services) also reads the speed test results and may
+# ask for a test now. Its address is private (private.yml).
+speedtest_readers: ["{{ admin_services_vm.ip }}"]
 
 # Internet speed tests (Ookla). Each test moves ~1 GB at 600 Mbit/s, so every
 # 4 h is ~6 GB/day (~180 GB/month) - mind an ISP data cap before lowering it.

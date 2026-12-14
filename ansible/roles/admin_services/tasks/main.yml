@@ -138,3 +138,90 @@
   retries: 10
   delay: 3
   when: not ansible_check_mode
+
+# ---- modem watchdog (tools/modem-watchdog) ----
+# Reads the modem (admin may reach the WAN side), pings, watches the speed tests
+# on server-services and notifies the phone through ntfy on the Mac mini. Its
+# records are kept in /var/lib/modem-watchdog.
+- name: Modem watchdog directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/modem-watchdog, mode: "0755" }
+    - { path: /etc/modem-watchdog, mode: "0700" }
+
+- name: Modem watchdog app (+ the modem exporter's page parsing)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/{{ item }}"
+    dest: "/opt/modem-watchdog/{{ item | basename }}"
+    mode: "0644"
+  loop: [modem-watchdog/watchdog.py, modem-exporter/exporter.py]
+  register: watchdog_app
+
+# Root-only files, handed to the service as credentials.
+- name: Modem watchdog passwords
+  ansible.builtin.copy:
+    dest: "/etc/modem-watchdog/{{ item.name }}"
+    content: "{{ item.value }}"
+    mode: "0600"
+  loop:
+    - { name: modem-password, value: "{{ modem_password }}" }
+    - { name: ntfy-password, value: "{{ ntfy_watchdog_password }}" }
+    - { name: buttons-auth, value: "buttons:{{ ntfy_buttons_password }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  diff: false
+  register: watchdog_pw
+
+- name: Modem watchdog service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/modem-watchdog.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Cable modem watchdog (mode: {{ watchdog_mode }})
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Environment=MODE={{ watchdog_mode }}
+      Environment=MODEM_URL={{ modem_url }}
+      Environment=MODEM_USER={{ modem_user }}
+      Environment=MODEM_PASSWORD_FILE=%d/modem-password
+      Environment=NTFY_URL={{ ntfy_url }}
+      Environment=NTFY_USER=watchdog
+      Environment=NTFY_PASSWORD_FILE=%d/ntfy-password
+      Environment=BUTTONS_AUTH_FILE=%d/buttons-auth
+      Environment=ALERT_TOPIC={{ ntfy_alert_topic }}
+      Environment=CONTROL_TOPIC={{ ntfy_control_topic }}
+      Environment=SPEEDTEST_URL=http://{{ server_services_ip }}:{{ speedtest_exporter_port }}
+      Environment="PING_TARGETS={% for t in line_ping_targets + (line_ping_targets_private | default([])) %}{{ t.name }}={{ t.ip }}{{ ' ' if not loop.last }}{% endfor %}"
+      Environment=POLL={{ watchdog_poll_seconds }}
+      Environment=MIN_DS={{ watchdog_min_ds }}
+      Environment=MIN_US={{ watchdog_min_us }}
+      Environment=SUSTAIN_MIN={{ watchdog_sustain_minutes }}
+      Environment=LOSS_PCT={{ watchdog_loss_pct }}
+      Environment=SLOW_MBPS={{ watchdog_slow_mbps }}
+      Environment=COOLDOWN_H={{ watchdog_cooldown_hours }}
+      Environment=KEEP_DAYS={{ monitoring_keep_days }}
+      LoadCredential=modem-password:/etc/modem-watchdog/modem-password
+      LoadCredential=ntfy-password:/etc/modem-watchdog/ntfy-password
+      LoadCredential=buttons-auth:/etc/modem-watchdog/buttons-auth
+      ExecStart=/usr/bin/python3 /opt/modem-watchdog/watchdog.py
+      DynamicUser=yes
+      StateDirectory=modem-watchdog
+      Restart=always
+      RestartSec=60
+      [Install]
+      WantedBy=multi-user.target
+  register: watchdog_unit
+
+- name: Modem watchdog running
+  ansible.builtin.systemd_service:
+    name: modem-watchdog
+    enabled: true
+    state: "{{ 'restarted' if (watchdog_app is changed or watchdog_pw is changed or watchdog_unit is changed) else 'started' }}"
+    daemon_reload: "{{ watchdog_unit is changed }}"
+  when: not ansible_check_mode
