@@ -509,8 +509,9 @@ only: nothing installs from here.
   with the newest release on GitHub or downloads.openwrt.org.
 
 server-services is in host monitoring too (read directly; its firewall allows
-only the Mac mini). Not covered yet: the Mac mini's macOS, the admin-network
-VMs, the Windows PC.
+only the Mac mini). Not covered yet: the admin-network VMs, the Windows PC.
+The Mac mini's Homebrew tools and Colima VM update themselves weekly (below);
+macOS itself is not covered.
 
 ## Automatic updates
 
@@ -526,17 +527,18 @@ button, and checked afterwards.
 | Access points | Renovate → runner builds the images | Wed 03:00, one AP at a time (ap3, ap2, ap1) | OpenWrt releases, 7 days after release |
 | Router | Renovate → runner builds the image | Thu 03:15 warning, ~03:30 upgrade | ntfy Wed 20:00; Proxmox snapshot first, rolled back if anything fails |
 | E5 (Proxmox OS) | the E5 itself | Sat 03:45 warning, ~04:00 install | ntfy Fri 20:00; restart only if needed; self-check after boot |
+| Mac mini (Homebrew tools + Colima VM) | the Mac itself | Sun 03:30 warning, ~03:45 upgrade | ntfy Sat 20:00; restart only if something was upgraded; self-check after boot |
 
 **Renovate** (GitHub app; `renovate.json`) watches every version pinned in the
 repo: container images in `group_vars`, binaries marked
 `# renovate: github-releases`, and OpenWrt (`image/*/image.conf`, from
 OpenWrt's release tags). It opens a pull request per update, once the
-release is 3 days old (Pi-hole and OpenWrt 7). **For now it only opens pull
-requests**: you merge them, and the runner sends an ntfy alert per open one
-(`runner_pr_alerts: all`). The agreed end state, switched on later in
-`renovate.json` (see its description): minor and patch updates merge on their
-own; **major** updates (label `major`) wait for you, except Pi-hole (all
-automatic); then `runner_pr_alerts: major`. A `0.x` tool gets its own rule.
+release is 3 days old (Pi-hole and OpenWrt 7). **Minor and patch updates
+merge on their own** (auto-merge on since 2026-12-17); **major** updates
+(label `major`) wait for you to merge, and the runner sends an ntfy alert for
+each open one (`runner_pr_alerts: major`). Pi-hole merges every update, majors
+included. A `0.x` tool gets its own rule (smokeping_prober: minors automatic).
+To go back to pull requests only, see the description in `renovate.json`.
 
 **The update runner** (`tools/update-runner/runner.py`, `roles/update_runner`,
 on admin-services, the only network that reaches every device) pulls the
@@ -545,7 +547,7 @@ the job last deployed, it runs in its slot: the same `make` target as by hand
 (`mac`, `services`, `pve`, `dns`), image builds, or the OpenWrt rollouts.
 Then health checks, and the result goes to ntfy. A failed job keeps its last
 good commit and is tried again in its next slot. Nightly, it also sends one
-ntfy alert per open Renovate pull request (majors only, once auto-merge is on). Jobs and slots:
+ntfy alert per open Renovate pull request (majors only). Jobs and slots:
 `runner_jobs` / `runner_slots` in `group_vars/all/updates.yml`.
 
 - It has **its own keys**, so yours never leave the laptop: an age key (the
@@ -572,8 +574,24 @@ Postpone, run Sat 03:45); `e5_auto_update_enabled: false` in
 `roles/proxmox_updates/defaults` turns them off. The first batch (51
 packages, new kernel) ran by hand on 2026-12-17: back after 2 min.
 
-Not automatic yet: Homebrew on the Mac mini (node_exporter, Colima), macOS,
-the modem (Comcast pushes its firmware).
+**The Mac mini updates itself** (`roles/mac_updates`,
+`tools/update-runner/mac_update.py`), the same way: `homenet-mac-update` runs
+as the admin user (Homebrew refuses root) and upgrades the Homebrew tools that
+run the services (`mac_update_formulae`: Colima, Lima, the Docker CLIs,
+node_exporter; nothing else you installed with brew), then Colima's Linux VM
+(Ubuntu packages), then the Docker engine with `colima update` (Colima holds
+the engine at the version it supports). If anything was upgraded it restarts
+the Mac: Grafana, ntfy and Prometheus are off ~3 min, the network is not
+affected. After the restart it checks Colima, the containers, Grafana, ntfy
+and the host stats, then reports on ntfy. The only thing it may do as root is
+`shutdown -r now` (a sudo rule from `make mac-admin`). `make mac-update-check`
+shows what is waiting; `make mac-update-now` runs it by hand (asks first). The
+weekly run is on (notice Sat 20:00 with Postpone, run Sun 03:30);
+`mac_auto_update_enabled: false` in `roles/mac_updates/defaults` plus
+`make mac-admin` turns it off. The first batch (149 VM packages, Docker
+engine 29.5.2 → 29.10.2) ran by hand on 2026-12-17: back after 1 min.
+
+Not automatic yet: macOS itself, the modem (Comcast pushes its firmware).
 
 ## Mac mini (servers network)
 

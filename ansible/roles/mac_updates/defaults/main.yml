@@ -1,0 +1,21 @@
+# The Mac mini's weekly update (tools/update-runner/mac_update.py): the
+# Homebrew tools below + Colima's Linux VM (Ubuntu + Docker engine), then a
+# restart if anything was upgraded. macOS itself is not covered.
+# On since 2026-12-17, after the first batch was run by hand (make mac-update-now:
+# 149 VM packages + Docker engine 29.10.2, back after 1 min). Set to false and
+# run `make mac-admin` to stop the weekly runs.
+mac_auto_update_enabled: true
+# launchd times (Weekday 0 = Sunday). Day after the E5's slot (Sat 03:45).
+mac_update_announce: { Weekday: 6, Hour: 20, Minute: 0 }   # Sat 20:00 notice, with Postpone
+mac_update_run: { Weekday: 0, Hour: 3, Minute: 30 }        # Sun 03:30 warning, upgrade ~03:45
+mac_update_run_text: "03:45"
+mac_update_formulae: [colima, lima, docker, docker-compose, node_exporter]
+mac_update_min_free_gb: 10
+
+mac_update_dir: "/Users/{{ ansible_user }}/homenet/mac-update"
+mac_update_label: local.homenet.mac-update
+mac_update_daemons:
+  - { label: "{{ mac_update_label }}", args: [run], when: "{{ mac_update_run }}", weekly: true }
+  - { label: "{{ mac_update_label }}-announce", args: [announce], when: "{{ mac_update_announce }}", weekly: true }
+  # Always on: after a restart the updater caused, check and report.
+  - { label: "{{ mac_update_label }}-postboot", args: [postboot], at_load: true, weekly: false }

@@ -16,3 +16,4 @@
   roles:
     - mac_docker
     - mac_services
+    - mac_updates      # weekly Homebrew + Colima VM update (files; boot services: make mac-admin)

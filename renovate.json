@@ -2,9 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Renovate opens a pull request when something pinned in this repo has a newer stable release.",
-    "FOR NOW: pull requests only - nothing merges on its own (automerge false everywhere).",
-    "To switch on auto-merge later: set top-level automerge to true (minor/patch after the wait),",
-    "and automerge true in the Pi-hole and smokeping rules (marked 'later: automerge').",
+    "Auto-merge is ON (2026-12-17): minor and patch updates merge on their own once the wait is over;",
+    "Pi-hole merges every update (majors too); smokeping_prober minors merge on their own.",
+    "To go back to pull requests only: set automerge to false at the top and in those two rules.",
     "Majors always wait for a human (label 'major'). The update runner on admin-services sends an",
     "ntfy alert per open Renovate PR and deploys what is merged, in its slot (group_vars/all/updates.yml).",
     "0.x tools: a minor bump there can be breaking - decide per tool with its own rule below."
@@ -23,7 +23,7 @@
   "automergeType": "pr",
   "platformAutomerge": false,
   "minimumReleaseAge": "3 days",
-  "automerge": false,
+  "automerge": true,
   "customManagers": [
     {
       "description": "Container images pinned in group_vars: <name>_image: <image>:<tag>",
@@ -74,12 +74,12 @@
       ]
     },
     {
-      "description": "Pi-hole: 7 days; later: automerge true (decided: every update automatic, majors and January year changes included)",
+      "description": "Pi-hole: 7 days, every update automatic (decided: majors and January year changes included)",
       "matchPackageNames": [
         "pihole/pihole"
       ],
       "minimumReleaseAge": "7 days",
-      "automerge": false,
+      "automerge": true,
       "labels": []
     },
     {
@@ -91,7 +91,7 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "0.x tool, decided 2026-12: smokeping_prober minor updates may be automatic; later: automerge true",
+      "description": "0.x tool, decided 2026-12: smokeping_prober minor updates are automatic",
       "matchPackageNames": [
         "quay.io/superq/smokeping-prober"
       ],
@@ -99,7 +99,7 @@
         "minor",
         "patch"
       ],
-      "automerge": false
+      "automerge": true
     }
   ]
 }

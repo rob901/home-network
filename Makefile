@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -65,6 +65,8 @@ help:
 	@echo "  pve              apply: E5 package sources (no-subscription) + host stats agent + own updater"
 	@echo "  e5-update-check  what the E5's weekly update would install (installs nothing)"
 	@echo "  e5-update-now    install the E5's updates now, restarting if needed (asks first)"
+	@echo "  mac-update-check what the Mac's weekly update would upgrade (Homebrew + Colima VM; changes nothing)"
+	@echo "  mac-update-now   upgrade the Mac now, then restart it (asks first)"
 	@echo "Automatic updates (runner on admin-services; slots in group_vars/all/updates.yml)"
 	@echo "  runner-check     dry run for the update runner"
 	@echo "  runner           apply the update runner (also refreshes its copy of the secrets)"
@@ -228,6 +230,15 @@ e5-update-check:
 # script as the weekly timer (warning on ntfy, restart if needed, self-check).
 e5-update-now:
 	$(SSH) -t $(PVE_HOST) homenet-e5-update run --now
+
+# The Mac's weekly update (roles/mac_updates), by hand. The login user is in
+# private.yml (mac_user).
+MAC_LOGIN = $$(awk '/^mac_user:/{print $$2}' $(HOMENET_PRIVATE))@mac-mini.home.arpa
+mac-update-check:
+	@$(SSH) $(MAC_LOGIN) homenet/mac-update/homenet-mac-update check
+
+mac-update-now:
+	@$(SSH) -t $(MAC_LOGIN) homenet/mac-update/homenet-mac-update run --now
 
 wifi-status:
 	@tools/wifi-status.sh

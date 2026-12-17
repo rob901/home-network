@@ -16,9 +16,10 @@ auth-users:
   - "watchdog:{{ ntfy_watchdog_hash }}:user"
   # sent along with the alerts' buttons (Cancel / Reboot now); can only post commands
   - "buttons:{{ ntfy_buttons_hash }}:user"
-  # automatic updates: the runner (admin-services) and the E5's own updater
+  # automatic updates: the runner (admin-services), the E5's and the Mac's own updaters
   - "runner:{{ ntfy_runner_hash }}:user"
   - "e5:{{ ntfy_e5_hash }}:user"
+  - "mac:{{ ntfy_mac_hash }}:user"
 auth-access:
   # the phone reads alerts and may only post commands (cancel / reboot now)
   - "phone:{{ ntfy_alert_topic }}:ro"
@@ -32,6 +33,8 @@ auth-access:
   - "runner:{{ ntfy_control_topic }}:ro"
   - "e5:{{ ntfy_alert_topic }}:wo"
   - "e5:{{ ntfy_control_topic }}:ro"
+  - "mac:{{ ntfy_alert_topic }}:wo"
+  - "mac:{{ ntfy_control_topic }}:ro"
 
 enable-signup: false
 attachment-cache-dir: ""

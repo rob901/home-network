@@ -1,0 +1,58 @@
+# User-level part (make mac, no sudo; the nightly runner can deploy it):
+# the updater, its settings and its ntfy logins. The boot services and the
+# restart rule are in admin.yml (make mac-admin).
+- name: Updater directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: ["{{ mac_update_dir }}", "{{ mac_update_dir }}/state"]
+
+- name: Updater scripts
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/update-runner/{{ item }}"
+    dest: "{{ mac_update_dir }}/{{ item }}"
+    mode: "0644"
+  loop: [mac_update.py, homenet_ntfy.py]
+
+- name: ntfy logins (the Mac's own + the phone buttons')
+  ansible.builtin.copy:
+    dest: "{{ mac_update_dir }}/{{ item.name }}"
+    content: "{{ item.content }}"
+    mode: "0600"
+  loop:
+    - { name: ntfy-password, content: "{{ ntfy_mac_password }}" }
+    - { name: buttons-auth, content: "buttons:{{ ntfy_buttons_password }}" }
+  loop_control: { label: "{{ item.name }}" }
+  no_log: true
+
+- name: Updater settings
+  ansible.builtin.copy:
+    dest: "{{ mac_update_dir }}/settings.env"
+    mode: "0600"
+    content: |
+      # Managed by Ansible (roles/mac_updates) - changes here are overwritten
+      PATH={{ mac_path }}
+      HOMEBREW_NO_ENV_HINTS=1
+      NTFY_URL={{ ntfy_url }}
+      NTFY_USER=mac
+      NTFY_PASSWORD_FILE={{ mac_update_dir }}/ntfy-password
+      BUTTONS_AUTH_FILE={{ mac_update_dir }}/buttons-auth
+      ALERT_TOPIC={{ ntfy_alert_topic }}
+      CONTROL_TOPIC={{ ntfy_control_topic }}
+      STATE_DIR={{ mac_update_dir }}/state
+      BREW_FORMULAE="{{ mac_update_formulae | join(' ') }}"
+      MIN_FREE_GB={{ mac_update_min_free_gb }}
+      RUN_AT_TEXT={{ mac_update_run_text }}
+      CONTAINERS="prometheus grafana caddy ntfy"
+      CHECK_URLS="Grafana={{ grafana_url }}/api/health ntfy={{ ntfy_url }}/v1/health host-stats=http://127.0.0.1:{{ node_exporter_port }}/metrics"
+
+- name: homenet-mac-update command
+  ansible.builtin.copy:
+    dest: "{{ mac_update_dir }}/homenet-mac-update"
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # homenet-mac-update check | announce | run [--now] | postboot
+      set -a; . {{ mac_update_dir }}/settings.env; set +a
+      exec /usr/bin/python3 {{ mac_update_dir }}/mac_update.py "$@"

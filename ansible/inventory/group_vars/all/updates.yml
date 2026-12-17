@@ -78,9 +78,9 @@ runner_slots:                       # slot: systemd OnCalendar
 runner_announce:                    # evening-before notice (with Postpone)
   router:  "Wed *-*-* 20:00"
 runner_majors_slot: nightly         # where open Renovate PRs are checked
-# ntfy per open Renovate PR: "all" while Renovate only opens PRs (auto-merge
-# off, renovate.json); switch to "major" when auto-merge is turned on.
-runner_pr_alerts: all
+# ntfy per open Renovate PR: "major" now that minor/patch merge on their own
+# (renovate.json, auto-merge on 2026-12-17). "all" = alert on every open PR.
+runner_pr_alerts: major
 
 # Firmware rollouts flash nothing until armed (after their first supervised run).
 runner_firmware_armed: false
@@ -98,7 +98,8 @@ runner_jobs:
     target: mac
     impact: Dashboards and alerts blip for ~30 s.
     paths: [ansible/inventory/group_vars/mac_hosts.yml, ansible/inventory/group_vars/all/monitoring.yml,
-            ansible/roles/mac_services/*, ansible/roles/mac_docker/*]
+            ansible/roles/mac_services/*, ansible/roles/mac_docker/*, ansible/roles/mac_updates/*,
+            tools/update-runner/mac_update.py, tools/update-runner/homenet_ntfy.py]
     checks:
       - { name: Grafana, url: "http://grafana.home.arpa/api/health" }
       - { name: ntfy, url: "http://ntfy.home.arpa/v1/health" }

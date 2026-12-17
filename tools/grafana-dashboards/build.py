@@ -336,7 +336,7 @@ software = panel("table", "Pinned software (repo versions vs newest release)", 0
 
 coverage = panel("text", "Not covered yet", 0, 32, 24, 4, [], "",
     options={"mode": "markdown", "content":
-        "- **Mac mini (macOS)** - out of scope for now.\n"
+        "- **Mac mini** - Homebrew tools and the Colima VM update themselves weekly (not shown here); macOS itself is out of scope for now.\n"
         "- **admin-services, Pi-hole** - waiting on the decision to let admin VMs' host stats leave the admin network.\n"
         "- **Windows PC** - not monitored yet.\n"
         "- **Router + access points** - covered by the OpenWrt rows above (they run the image version pinned in the repo)."})

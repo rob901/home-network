@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time: everything the update runner (admin-services) and the E5's own
-# updater need that is secret. All of it goes into the encrypted secrets file,
+# One-time: everything the update runner (admin-services) and the E5's and
+# Mac's own updaters need that is secret. All of it goes into the encrypted secrets file,
 # so `make backup` covers it. Never prints a secret. Safe to re-run: only
 # missing pieces are created.
 #
@@ -9,7 +9,7 @@
 #                           your own key never leaves this laptop
 #   runner_ssh_key/_public  the runner's SSH login (make ssh-keys authorizes it
 #                           on every device, from admin-services' address only)
-#   ntfy_runner_*/ntfy_e5_* ntfy logins: post alerts, read the phone's buttons
+#   ntfy_runner_*/ntfy_e5_*/ntfy_mac_* ntfy logins: post alerts, read the phone's buttons
 #
 # Show the runner's age key later: make runner-key
 set -euo pipefail
@@ -46,7 +46,7 @@ if ! has runner_ssh_key; then
 fi
 
 # ---- ntfy logins (password + bcrypt hash for the ntfy server) ----
-for who in runner e5; do
+for who in runner e5 mac; do
   if ! has "ntfy_${who}_password"; then
     (set +o pipefail; LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32) > "$TMP/pw"
     put "ntfy_${who}_password" "$TMP/pw"

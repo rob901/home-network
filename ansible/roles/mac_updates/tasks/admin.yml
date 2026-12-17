@@ -1,0 +1,56 @@
+# Admin part (make mac-admin, sudo): the restart rule and the boot services.
+# Included from roles/mac_admin.
+
+# The updater runs as the admin user; this is the only thing it may do as root.
+- name: Restart rule for the updater
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/homenet-mac-update
+    owner: root
+    group: wheel
+    mode: "0440"
+    content: |
+      # Managed by Ansible (roles/mac_updates): the weekly update may restart the Mac
+      {{ ansible_user }} ALL=(root) NOPASSWD: /sbin/shutdown -r now
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Updater boot services
+  ansible.builtin.template:
+    src: mac-update.plist.j2
+    dest: "/Library/LaunchDaemons/{{ item.label }}.plist"
+    owner: root
+    group: wheel
+    mode: "0644"
+  loop: "{{ mac_update_daemons }}"
+  loop_control: { label: "{{ item.label }}" }
+  register: _mu_plists
+
+- name: Which updater services are loaded
+  ansible.builtin.command: launchctl print system/{{ item.label }}
+  loop: "{{ mac_update_daemons }}"
+  loop_control: { label: "{{ item.label }}" }
+  register: _mu_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Weekly ones only when mac_auto_update_enabled; postboot always. A changed
+# file is reloaded.
+- name: Updater services {{ 'on' if mac_auto_update_enabled else 'off (weekly run) until the first batch is done by hand' }}
+  ansible.builtin.shell: |
+    set -u
+    label={{ item.0.label | quote }}; plist=/Library/LaunchDaemons/$label.plist
+    want={{ 'yes' if (mac_auto_update_enabled or not item.0.weekly) else 'no' }}
+    loaded={{ 'yes' if item.2.rc == 0 else 'no' }}
+    changed={{ 'yes' if item.1 is changed else 'no' }}
+    if [ "$want" = yes ]; then
+      if [ "$loaded" = yes ] && [ "$changed" = no ]; then exit 0; fi
+      [ "$loaded" = yes ] && launchctl bootout system/$label 2>/dev/null && sleep 1
+      launchctl bootstrap system "$plist" && echo CHANGED
+    elif [ "$loaded" = yes ]; then
+      launchctl bootout system/$label && echo CHANGED
+    fi
+  loop: "{{ mac_update_daemons | zip(_mu_plists.results, _mu_loaded.results) | list }}"
+  loop_control: { label: "{{ item.0.label }}" }
+  register: _mu_load
+  changed_when: "'CHANGED' in _mu_load.stdout"
+  when: not ansible_check_mode
