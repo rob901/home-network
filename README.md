@@ -567,8 +567,10 @@ be switched off by the E5's own restart. `homenet-e5-update` does pre-checks
 only for a new kernel, C library, systemd or firmware. After the restart it
 checks the VMs, router, internet, DNS and stats, then reports "back after N
 min". `make e5-update-check` shows what is waiting; `make e5-update-now` runs
-it by hand (asks first). The weekly timers stay off until
-`e5_auto_update_enabled: true` (group_vars/proxmox.yml).
+it by hand (asks first). The weekly timers are on (notice Fri 20:00 with
+Postpone, run Sat 03:45); `e5_auto_update_enabled: false` in
+`roles/proxmox_updates/defaults` turns them off. The first batch (51
+packages, new kernel) ran by hand on 2026-12-17: back after 2 min.
 
 Not automatic yet: Homebrew on the Mac mini (node_exporter, Colima), macOS,
 the modem (Comcast pushes its firmware).
