@@ -11,6 +11,9 @@ config wifi-device '{{ r.name }}'
 {% if r.band == '5g' %}
 	option channel '{{ wifi_channel_5g }}'
 	option htmode '{{ wifi_htmode_5g }}'
+{% if wifi_txpower_5g is defined %}
+	option txpower '{{ wifi_txpower_5g }}'
+{% endif %}
 {% else %}
 	option channel '{{ wifi_channel_2g | default("auto") }}'
 	option htmode '{{ wifi_htmode_2g }}'
