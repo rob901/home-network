@@ -550,6 +550,15 @@ good commit and is tried again in its next slot. Nightly, it also sends one
 ntfy alert per open Renovate pull request (majors only). Jobs and slots:
 `runner_jobs` / `runner_slots` in `group_vars/all/updates.yml`.
 
+**Morning check (05:45 daily)**, after the VMs' own restart times: each VM
+finished starting with no failed services, the ping monitor container and
+Pi-hole answer, the Wi-Fi dashboard and modem watchdog run, and nothing
+Prometheus watches is down (targets, or a host that stopped reporting).
+Silent when all is well; otherwise one ntfy alert with what failed and which
+machines restarted overnight. Run it by hand on admin-services with
+`homenet-runner check morning`. It can't report admin-services itself not
+coming back, since the runner lives there.
+
 - It has **its own keys**, so yours never leave the laptop: an age key (the
   secrets file is encrypted to yours and the runner's) and an SSH key that
   devices accept only from admin-services' address (OpenWrt's dropbear has no

@@ -75,6 +75,7 @@ runner_slots:                       # slot: systemd OnCalendar
   dns:     "Tue *-*-* 03:00"
   aps:     "Wed *-*-* 03:00"
   router:  "Thu *-*-* 03:15"        # 15-min warning first, upgrade ~03:30
+  morning: "*-*-* 05:45"            # health check after the VMs' restart times
 runner_announce:                    # evening-before notice (with Postpone)
   router:  "Wed *-*-* 20:00"
 runner_majors_slot: nightly         # where open Renovate PRs are checked
@@ -156,6 +157,52 @@ runner_jobs:
     announce: true
     impact: The whole network is down for ~2-3 min; a snapshot is taken first and restored if anything fails.
     paths: [image/router/*]
+
+  # Every morning, after the VMs' own restart times (vm_reboot_time: 03:00,
+  # 03:20, 05:15): each VM finished starting with no failed services, and
+  # nothing Prometheus watches is down. Silent when all is well; otherwise one
+  # ntfy alert with what failed and which machines restarted overnight.
+  # Not covered: admin-services itself not coming back (the runner lives there).
+  - name: morning
+    title: Morning check
+    slot: morning
+    kind: health
+    checks:
+      - name: server-services started cleanly
+        ssh: "admin@{{ hostvars['server-services'].ansible_host }}"
+        cmd: &vm_started >-
+          s=$(systemctl is-system-running); f=$(systemctl --failed --no-legend --plain | cut -d' ' -f1 | paste -sd' ' -);
+          echo "$s${f:+, failed: $f}"; [ "$s" = running ]
+        show_output: true
+      - name: ping monitor container
+        ssh: "admin@{{ hostvars['server-services'].ansible_host }}"
+        cmd: "sudo -n docker ps --filter status=running --format '{{ '{{' }}.Names{{ '}}' }}'"
+        expect: [smokeping]
+      - name: Pi-hole started cleanly
+        ssh: "admin@{{ pihole_vm.ip | default('') }}"
+        cmd: *vm_started
+        show_output: true
+      - { name: Pi-hole answers, dns: "{{ pihole_vm.ip | default('') }}" }
+      - name: admin-services started cleanly
+        cmd: *vm_started
+        show_output: true
+      - name: Wi-Fi dashboard + modem watchdog
+        cmd: "systemctl is-active wifi-web modem-watchdog"
+        show_output: true
+      - name: nothing down in Prometheus
+        ssh: "{{ mac_user | default('') }}@mac-mini.home.arpa"
+        cmd: >-
+          r=$(curl -sfG http://localhost:9090/api/v1/query
+          --data-urlencode 'query=up == 0 or (time() - max_over_time(host:last_report:timestamp[24h]) > 300)')
+          || { echo 'Prometheus is not answering'; exit 1; };
+          d=$(printf '%s' "$r" | grep -oE '"(host|job|instance)":"[^"]*"' | tr -d '"' | paste -sd' ' -);
+          [ -z "$d" ] || { echo "down: $d"; exit 1; }
+        show_output: true
+    boot_hosts:
+      - { name: E5, ssh: "root@{{ hostvars['pve'].ansible_host }}" }
+      - { name: server-services, ssh: "admin@{{ hostvars['server-services'].ansible_host }}" }
+      - { name: pihole, ssh: "admin@{{ pihole_vm.ip | default('') }}" }
+      - { name: admin-services }
 
 runner_router_checks:
   - { name: internet, ping: 1.1.1.1 }

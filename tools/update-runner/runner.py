@@ -3,6 +3,7 @@
 
   runner.py slot <slot>       run the jobs of one slot (systemd timer per slot)
   runner.py announce <slot>   evening-before notice for a slot's pending jobs
+  runner.py check <slot>      run only the health jobs of a slot now (testing)
   runner.py status            what each job would do now
   runner.py init              record the starting point of jobs that have none
 
@@ -16,6 +17,10 @@ its last good commit, so it is tried again in its next slot.
 A job's first run only records where the repo is (nothing deployed).
 Firmware jobs (APs, router) stay "not armed" until their first supervised
 run: they build and report, but flash nothing.
+
+Health jobs (kind "health", e.g. the 05:45 morning check) watch no files and
+run on every slot run: their checks must pass, else one ntfy alert lists what
+failed and which machines restarted overnight. Silent when all is well.
 
 Settings: /etc/homenet-runner/runner.json (written by Ansible, roles/update_runner).
 """
@@ -146,17 +151,53 @@ def one_check(c):
             rc, out = run(["dig", "+short", "+time=3", "+tries=1", f"@{c['dns']}", c.get("name_to_resolve", "example.com")],
                           check=False)
             return rc == 0 and bool(out.strip()), "no answer"
-        if "ssh" in c:
-            rc, out = ssh(c["ssh"], c["cmd"], timeout=60, check=False)
+        if "cmd" in c:   # over SSH when "ssh" is set, else on this machine
+            if "ssh" in c:
+                rc, out = ssh(c["ssh"], c["cmd"], timeout=60, check=False)
+            else:
+                rc, out = run(["sh", "-c", c["cmd"]], timeout=60, check=False, quiet=True)
             want = c.get("expect", [])
             missing = [w for w in want if w not in out]
-            return rc == 0 and not missing, f"rc {rc}" + (f", missing {missing}" if missing else "")
+            why = f"not found: {', '.join(missing)}" if missing else f"exit code {rc}"
+            if c.get("show_output") and out.strip():
+                why = " ".join(out.split())[:300]
+            return rc == 0 and not missing, why
         if "ping" in c:
             rc, _ = run(["ping", "-c", "3", "-W", "2", c["ping"]], check=False)
             return rc == 0, "no reply"
     except Exception as e:  # noqa: BLE001 - a check must never crash the run
         return False, str(e)
     return False, "unknown check"
+
+
+# ---------- health jobs ----------
+def recent_boots(hosts, hours=12):
+    """Machines (from `hosts`) that started within `hours`, e.g. "server-services 03:00"."""
+    out = []
+    for h in hosts:
+        cmd = "uptime -s"
+        try:
+            rc, up = (ssh(h["ssh"], cmd, timeout=30, check=False) if "ssh" in h
+                      else run(["sh", "-c", cmd], timeout=30, check=False, quiet=True))
+            since = datetime.strptime(up.strip().splitlines()[-1], "%Y-%m-%d %H:%M:%S")
+        except Exception:  # noqa: BLE001 - unreachable is reported by the checks
+            continue
+        if (datetime.now() - since).total_seconds() < hours * 3600:
+            out.append(f"{h['name']} {since:%H:%M}")
+    return out
+
+
+def run_health(job):
+    log(f"== {job['name']}: health checks")
+    failures = check_all(job.get("checks", []), minutes=job.get("retry_minutes", 2))
+    if not failures:
+        log(f"{job['name']}: all checks passed")
+        return
+    boots = recent_boots(job.get("boot_hosts", []))
+    ntfy.publish(f"{job['title']}: {len(failures)} problem(s)",
+                 "\n".join(failures) +
+                 (f"\nRestarted overnight: {', '.join(boots)}" if boots else "\nNothing restarted overnight.") +
+                 f"\nLog: {log_file}", priority=4, tags=["warning"])
 
 
 # ---------- job kinds ----------
@@ -277,7 +318,7 @@ def postponed(st, slot):
 
 def pending_jobs(st, slot, head):
     out = []
-    for job in [j for j in CFG["jobs"] if j["slot"] == slot]:
+    for job in [j for j in CFG["jobs"] if j["slot"] == slot and j["kind"] != "health"]:
         last = st["jobs"].get(job["name"], {}).get("deployed")
         if last and last != head and changed_files(last, head, job["paths"]):
             out.append(job)
@@ -292,7 +333,7 @@ def run_slot(slot):
     head = sync_repo()
     log(f"slot {slot}: repo at {head[:10]}")
 
-    for job in [j for j in CFG["jobs"] if j["slot"] == slot]:
+    for job in [j for j in CFG["jobs"] if j["slot"] == slot and j["kind"] != "health"]:
         js = st["jobs"].setdefault(job["name"], {})
         if not js.get("deployed"):
             js["deployed"] = head
@@ -354,9 +395,22 @@ def run_slot(slot):
         ntfy.publish(f"Updated: {job['title']}", "; ".join(what + ctx["notes"]), priority=2,
                      tags=["white_check_mark"])
 
+    # Health jobs last, so they also see what this slot just deployed.
+    for job in [j for j in CFG["jobs"] if j["slot"] == slot and j["kind"] == "health"]:
+        run_health(job)
+
     if slot == CFG.get("majors_slot"):
         check_majors(st)
     prune_logs()
+
+
+def check_slot(slot):
+    """Only the health jobs of a slot, now (for testing; no repo sync)."""
+    global log_file
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_file = LOG_DIR / f"{datetime.now():%Y-%m-%d}-{slot}-check.log"
+    for job in [j for j in CFG["jobs"] if j["slot"] == slot and j["kind"] == "health"]:
+        run_health(job)
 
 
 def announce(slot):
@@ -413,6 +467,9 @@ def status():
     st = load_state()
     head = sync_repo()
     for job in CFG["jobs"]:
+        if job["kind"] == "health":
+            print(f"{job['name']:<10} slot {job['slot']:<8} {'':<10} health checks, every run")
+            continue
         last = st["jobs"].get(job["name"], {}).get("deployed")
         files = changed_files(last, head, job["paths"]) if last and last != head else []
         state = "no starting point yet" if not last else (f"{len(files)} changed file(s) waiting" if files else "up to date")
@@ -422,7 +479,7 @@ def status():
 def init():
     st = load_state()
     head = sync_repo()
-    for job in CFG["jobs"]:
+    for job in [j for j in CFG["jobs"] if j["kind"] != "health"]:
         js = st["jobs"].setdefault(job["name"], {})
         if not js.get("deployed"):
             js["deployed"] = head
@@ -431,13 +488,15 @@ def init():
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("slot", "announce", "status", "init"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("slot", "check", "announce", "status", "init"):
         sys.exit(__doc__)
     with open("/run/lock/homenet-runner.lock" if os.access("/run/lock", os.W_OK) else "/tmp/homenet-runner.lock",
               "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)   # one slot at a time
         if sys.argv[1] == "slot":
             run_slot(sys.argv[2])
+        elif sys.argv[1] == "check":
+            check_slot(sys.argv[2])
         elif sys.argv[1] == "announce":
             announce(sys.argv[2])
         elif sys.argv[1] == "init":
