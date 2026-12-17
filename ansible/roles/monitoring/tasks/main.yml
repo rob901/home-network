@@ -216,8 +216,15 @@
     content: |
       [Unit]
       Description=Collector ports: only {{ collectors_reader }} (Prometheus on the Mac mini)
-      Before=network-pre.target
+      # Same ordering as Debian's nftables.service. Without
+      # DefaultDependencies=no this unit waits for basic.target while
+      # running before network-pre, an ordering cycle: at boot systemd broke
+      # it by dropping socket units, docker.socket included (2026-12-17).
+      DefaultDependencies=no
+      After=local-fs.target
+      Before=network-pre.target shutdown.target
       Wants=network-pre.target
+      Conflicts=shutdown.target
       [Service]
       Type=oneshot
       RemainAfterExit=yes
