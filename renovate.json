@@ -16,7 +16,9 @@
   "enabledManagers": [
     "custom.regex"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "ignoreTests": true,
   "automergeType": "pr",
   "platformAutomerge": false,
@@ -30,8 +32,8 @@
         "_image:\\s*(?<depName>[^\\s:]+):(?<currentValue>[^\\s#]+)"
       ],
       "datasourceTemplate": "docker",
-      "fileMatch": [
-        "^ansible/inventory/group_vars/.+\\.yml$"
+      "managerFilePatterns": [
+        "/^ansible/inventory/group_vars/.+\\.yml$/"
       ]
     },
     {
@@ -42,8 +44,8 @@
       ],
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v?(?<version>.+)$",
-      "fileMatch": [
-        "^ansible/inventory/group_vars/.+\\.yml$"
+      "managerFilePatterns": [
+        "/^ansible/inventory/group_vars/.+\\.yml$/"
       ]
     },
     {
@@ -55,8 +57,8 @@
       "depNameTemplate": "openwrt/openwrt",
       "datasourceTemplate": "github-tags",
       "extractVersionTemplate": "^v(?<version>.+)$",
-      "fileMatch": [
-        "^image/(router|ap)/image\\.conf$"
+      "managerFilePatterns": [
+        "/^image/(router|ap)/image\\.conf$/"
       ]
     }
   ],
