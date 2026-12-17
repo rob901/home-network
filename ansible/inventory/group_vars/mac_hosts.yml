@@ -39,7 +39,7 @@ mac_wifi_enabled: false
 mac_monitoring_dir: "/Users/{{ ansible_user }}/homenet/monitoring"
 prometheus_image: prom/prometheus:v3.17.0   # pinned; Renovate bumps it (renovate.json)
 prometheus_max_size: 8GB
-grafana_image: grafana/grafana:13.3.3       # pinned; Renovate bumps it (renovate.json)
+grafana_image: grafana/grafana:13.4.0       # pinned; Renovate bumps it (renovate.json)
 grafana_port: 80                            # Caddy on the Mac; Grafana itself listens on 3000 inside its container
 caddy_image: caddy:2.11.9-alpine            # pinned; Renovate bumps it (renovate.json)
 ntfy_image: binwiederhier/ntfy:v2.38.4      # pinned; Renovate bumps it (renovate.json)
