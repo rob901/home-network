@@ -40,6 +40,7 @@
       NTFY_PASSWORD_FILE=/etc/homenet-e5-update/ntfy-password
       BUTTONS_AUTH_FILE=/etc/homenet-e5-update/buttons-auth
       ALERT_TOPIC={{ ntfy_alert_topic }}
+      INFO_TOPIC={{ ntfy_info_topic }}
       CONTROL_TOPIC={{ ntfy_control_topic }}
       ROUTER_IP={{ hostvars['router'].ansible_host }}
       MIN_FREE_GB={{ e5_update_min_free_gb }}

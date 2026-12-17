@@ -48,7 +48,7 @@ APT_OPTS = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--fo
 
 def ntfy():
     return Ntfy(E("NTFY_URL"), E("ALERT_TOPIC"), E("CONTROL_TOPIC"), E("NTFY_USER", "mac"),
-                E("NTFY_PASSWORD_FILE"), E("BUTTONS_AUTH_FILE"))
+                E("NTFY_PASSWORD_FILE"), E("BUTTONS_AUTH_FILE"), E("INFO_TOPIC", ""))
 
 
 def log(msg):
@@ -214,7 +214,7 @@ def cmd_run(now=False):
         if a and "postpone" in n.commands(a["code"], a["at"] - 5):
             log("postponed from the evening notice")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("Mac mini updates postponed", "Skipped this week as you asked.", priority=3, tags=["calendar"])
+            n.publish("Mac mini updates postponed", "Skipped this week as you asked.", priority=2, tags=["calendar"])
             return
         since = time.time()
         code = n.publish(f"Mac mini updates in {WARN_MIN} min", summary(p), priority=4, tags=["warning"],
@@ -222,7 +222,7 @@ def cmd_run(now=False):
         if n.wait_for(code, since, "postpone", minutes=WARN_MIN):
             log("postponed from the 15-minute warning")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("Mac mini updates postponed", "Nothing was upgraded; offered again next week.", priority=3,
+            n.publish("Mac mini updates postponed", "Nothing was upgraded; offered again next week.", priority=2,
                       tags=["calendar"])
             return
     ANNOUNCE.unlink(missing_ok=True)
@@ -258,7 +258,7 @@ def cmd_run(now=False):
     log("upgraded; restarting the Mac")
     n.publish("Mac mini restarting now", summary(p).rsplit(" Then", 1)[0] +
               " Grafana and ntfy are back in a few minutes; a message follows.",
-              priority=3, tags=["arrows_counterclockwise"], tries=2)
+              priority=2, tags=["arrows_counterclockwise"], tries=2)
     if now:
         print("Restarting the Mac now.")
     rc, out = sh(RESTART_CMD, check=False)
@@ -303,7 +303,7 @@ def cmd_postboot():
     else:
         ntfy().publish("Mac mini back after update", f"Everything was back {mins:.0f} min after the restart: "
                        f"Colima, containers, Grafana, ntfy and host stats OK. {m['summary']}",
-                       priority=3, tags=["white_check_mark"])
+                       priority=2, tags=["white_check_mark"])
 
 
 def main():

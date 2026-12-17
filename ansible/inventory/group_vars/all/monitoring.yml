@@ -25,10 +25,14 @@ line_ping_targets:
 # Router's WAN port (as the router names it) - only its counters are kept.
 wan_device: eth1
 
-# ntfy (Mac mini) topics: alerts go to the phone; the phone's buttons post
-# commands back on the control topic (read by the modem watchdog).
+# ntfy (Mac mini) topics: alerts go to the phone; FYI messages (priority 2,
+# no buttons: "Updated", "back after update", postponed...) go to the info
+# topic, which the phone can keep silent; the phone's buttons post commands
+# back on the control topic (read by the watchdog and the updaters).
+# Priorities: 5 urgent, 4 heads-up / problem, 3 waiting for you, 2 FYI.
 ntfy_url: http://ntfy.home.arpa
 ntfy_alert_topic: homenet-alerts
+ntfy_info_topic: homenet-info
 ntfy_control_topic: homenet-control
 
 # ---- Host monitoring (CPU / memory / storage) - the Hosts dashboard ----

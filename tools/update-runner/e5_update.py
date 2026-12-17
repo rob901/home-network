@@ -44,7 +44,7 @@ APT_ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 
 def ntfy():
     return Ntfy(E("NTFY_URL"), E("ALERT_TOPIC"), E("CONTROL_TOPIC"), E("NTFY_USER", "e5"),
-                E("NTFY_PASSWORD_FILE"), E("BUTTONS_AUTH_FILE"))
+                E("NTFY_PASSWORD_FILE"), E("BUTTONS_AUTH_FILE"), E("INFO_TOPIC", ""))
 
 
 def log(msg):
@@ -173,7 +173,7 @@ def cmd_run(now=False):
         if a and "postpone" in n.commands(a["code"], a["at"] - 5):
             log("postponed from the evening notice")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("E5 updates postponed", "Skipped this week as you asked.", priority=3, tags=["calendar"])
+            n.publish("E5 updates postponed", "Skipped this week as you asked.", priority=2, tags=["calendar"])
             return
         since = time.time()
         code = n.publish(f"E5 updates in {WARN_MIN} min", summary(pkgs), priority=4, tags=["warning"],
@@ -181,7 +181,7 @@ def cmd_run(now=False):
         if n.wait_for(code, since, "postpone", minutes=WARN_MIN):
             log("postponed from the 15-minute warning")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("E5 updates postponed", "Nothing was installed; offered again next week.", priority=3,
+            n.publish("E5 updates postponed", "Nothing was installed; offered again next week.", priority=2,
                       tags=["calendar"])
             return
     ANNOUNCE.unlink(missing_ok=True)
@@ -263,7 +263,7 @@ def cmd_postboot():
     else:
         ntfy().publish("E5 back after update", f"Everything was back {mins:.0f} min after the restart "
                        f"({m['count']} package(s) installed): VMs running, router, internet, DNS and stats OK.",
-                       priority=3, tags=["white_check_mark"])
+                       priority=2, tags=["white_check_mark"])
 
 
 def main():

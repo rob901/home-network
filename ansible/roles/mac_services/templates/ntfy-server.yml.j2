@@ -25,17 +25,22 @@ auth-users:
 auth-access:
   # the phone reads alerts and may only post commands (cancel / reboot now)
   - "phone:{{ ntfy_alert_topic }}:ro"
+  - "phone:{{ ntfy_info_topic }}:ro"
   - "phone:{{ ntfy_control_topic }}:wo"
   # the modem watchdog (admin-services) posts alerts and reads commands
   - "watchdog:{{ ntfy_alert_topic }}:wo"
+  - "watchdog:{{ ntfy_info_topic }}:wo"
   - "watchdog:{{ ntfy_control_topic }}:ro"
   - "buttons:{{ ntfy_control_topic }}:wo"
   # updaters: post alerts (with Postpone buttons), read the phone's commands
   - "runner:{{ ntfy_alert_topic }}:wo"
+  - "runner:{{ ntfy_info_topic }}:wo"
   - "runner:{{ ntfy_control_topic }}:ro"
   - "e5:{{ ntfy_alert_topic }}:wo"
+  - "e5:{{ ntfy_info_topic }}:wo"
   - "e5:{{ ntfy_control_topic }}:ro"
   - "mac:{{ ntfy_alert_topic }}:wo"
+  - "mac:{{ ntfy_info_topic }}:wo"
   - "mac:{{ ntfy_control_topic }}:ro"
   - "alertmanager:{{ ntfy_alert_topic }}:wo"
 

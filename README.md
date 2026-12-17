@@ -335,9 +335,10 @@ acts only on problems people would feel:
 
 Losing an OFDM channel by itself is only written down. When a problem lasts it
 saves a snapshot, runs a speed test and notifies the phone (ntfy). In
-`watchdog_mode: observe` (the first week) the notification says it *would*
-reboot now, with a **Reboot now** button. In `act` mode it says "rebooting in
-3 min", with **Cancel** / **Reboot now** buttons. After a reboot it sends a
+`act` mode (on since 2026-12-17, after a week of `observe`) it says "rebooting
+in 5 min" (`watchdog_grace_minutes`), with **Cancel** / **Reboot now** buttons,
+and reboots unless you tap Cancel. In `observe` mode the notification only
+says it *would* reboot now, with a **Reboot now** button. After a reboot it sends a
 before/after summary. At most one reboot (or "would reboot") per 6 hours. The
 reboot is the modem page's own Reboot button (`buttonSelect=2`, fixed in the
 code - `3` would be a factory reset).
@@ -377,13 +378,19 @@ Prometheus + Grafana and ntfy run on the Mac mini (`make mac`,
 phone through the ntfy Android app, on the home network (admin).
 Nobody gets in without an account (`auth-default-access: deny-all`); three
 accounts are defined in its config, passwords in secrets, only bcrypt hashes on
-the Mac: `phone` reads `homenet-alerts` and may post to `homenet-control` (the
+the Mac: `phone` reads `homenet-alerts` and `homenet-info` and may post to `homenet-control` (the
 notification buttons: cancel / reboot now), `watchdog` the reverse, and
 `buttons` (sent with the alerts' buttons) may only post to `homenet-control`. Nothing
 connects into the admin network: the watchdog on admin-services posts out and
 reads its commands from ntfy. Phone setup: install **ntfy** (Play Store or
 F-Droid), Settings → Manage users → add `http://ntfy.home.arpa` with the login
-from `make ntfy-phone`, then subscribe to `homenet-alerts` on that server.
+from `make ntfy-phone`, then subscribe to `homenet-alerts` and `homenet-info`
+on that server (info: FYI messages - priority 2, no buttons - which can be set
+to silent), and set Settings → Connection protocol → **WebSockets** (better for
+the battery; Caddy passes WebSockets through as is).
+
+**Priorities** (every sender): 5 urgent (something failed, or the internet is
+about to drop), 4 heads-up or problem, 3 waiting for you, 2 FYI (info topic).
 
 **Dashboards** (Grafana → Dashboards → Home network) are code: written by
 `tools/grafana-dashboards/build.py` into `roles/mac_services/files/dashboards`,
@@ -731,7 +738,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] VLAN-aware LAN bridge; Pi-hole moved to the private admin network
 - [x] admin-services VM: dashboard (restricted SSH reads), iperf3
 - [x] Modem monitoring: exporter + Prometheus (30 days)
-- [x] Modem watchdog with phone notifications (ntfy) - observe mode first, then `act`
+- [x] Modem watchdog with phone notifications (ntfy) - `act` mode since 2026-12-17
 - [x] Internet speed tests + constant pings (Prometheus)
 - [x] WAN traffic counters from the router (Prometheus)
 - [x] Mac mini: Docker via Colima, starts at boot (Ansible)

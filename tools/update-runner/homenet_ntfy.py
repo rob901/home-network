@@ -1,7 +1,10 @@
 """ntfy helpers shared by the update runner (admin-services) and the E5's own
 updater. Stdlib only.
 
-Alerts go to the alert topic. Buttons (e.g. Postpone) post "<command> <code>"
+Messages go to the alert topic; plain FYI messages (priority 2 or lower, no
+buttons) go to the info topic when one is set, so the phone can keep those
+quiet. Priorities: 5 urgent (failed / internet about to drop), 4 heads-up or
+problem, 3 waiting for you, 2 FYI. Buttons (e.g. Postpone) post "<command> <code>"
 to the control topic as the `buttons` account; the code is random per alert,
 so only a tap on that alert counts - the modem watchdog works the same way.
 """
@@ -23,9 +26,11 @@ def _read(path):
 
 
 class Ntfy:
-    def __init__(self, url, alert_topic, control_topic, user, password_file, buttons_auth_file):
+    def __init__(self, url, alert_topic, control_topic, user, password_file, buttons_auth_file,
+                 info_topic=None):
         self.url = url.rstrip("/")
         self.alert, self.control = alert_topic, control_topic
+        self.info = info_topic or alert_topic
         self.auth = _basic(f"{user}:{_read(password_file)}")
         self.buttons_auth = _basic(_read(buttons_auth_file))
 
@@ -33,7 +38,8 @@ class Ntfy:
         """Send an alert. buttons: (label, command) pairs. Returns the alert's
         code (for commands()), or None without buttons. Retries for ~1 min:
         right after a restart the network may still be coming up."""
-        body = {"topic": self.alert, "title": title, "message": message,
+        topic = self.info if priority <= 2 and not buttons else self.alert
+        body = {"topic": topic, "title": title, "message": message,
                 "priority": priority, "tags": list(tags)}
         if click:
             body["click"] = click

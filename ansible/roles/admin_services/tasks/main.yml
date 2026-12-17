@@ -174,6 +174,7 @@
       Environment=NTFY_PASSWORD_FILE=%d/ntfy-password
       Environment=BUTTONS_AUTH_FILE=%d/buttons-auth
       Environment=ALERT_TOPIC={{ ntfy_alert_topic }}
+      Environment=INFO_TOPIC={{ ntfy_info_topic }}
       Environment=CONTROL_TOPIC={{ ntfy_control_topic }}
       Environment=SPEEDTEST_URL=http://{{ server_services_ip }}:{{ speedtest_exporter_port }}
       Environment="PING_TARGETS={% for t in line_ping_targets + (line_ping_targets_private | default([])) %}{{ t.name }}={{ t.ip }}{{ ' ' if not loop.last }}{% endfor %}"
@@ -181,6 +182,7 @@
       Environment=MIN_DS={{ watchdog_min_ds }}
       Environment=MIN_US={{ watchdog_min_us }}
       Environment=SUSTAIN_MIN={{ watchdog_sustain_minutes }}
+      Environment=GRACE_SEC={{ watchdog_grace_minutes * 60 }}
       Environment=LOSS_PCT={{ watchdog_loss_pct }}
       Environment=SLOW_MBPS={{ watchdog_slow_mbps }}
       Environment=COOLDOWN_H={{ watchdog_cooldown_hours }}

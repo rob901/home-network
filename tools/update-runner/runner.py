@@ -190,10 +190,14 @@ def recent_boots(hosts, hours=12):
 def run_health(job):
     log(f"== {job['name']}: health checks")
     failures = check_all(job.get("checks", []), minutes=job.get("retry_minutes", 2))
+    boots = recent_boots(job.get("boot_hosts", []))
     if not failures:
         log(f"{job['name']}: all checks passed")
+        if boots:   # FYI (info topic): restarts went fine
+            ntfy.publish(f"Restarted overnight: {', '.join(b.rsplit(' ', 1)[0] for b in boots)}",
+                         f"{', '.join(boots)}. All {len(job.get('checks', []))} checks OK.",
+                         priority=2, tags=["arrows_counterclockwise"])
         return
-    boots = recent_boots(job.get("boot_hosts", []))
     ntfy.publish(f"{job['title']}: {len(failures)} problem(s)",
                  "\n".join(failures) +
                  (f"\nRestarted overnight: {', '.join(boots)}" if boots else "\nNothing restarted overnight.") +
@@ -344,7 +348,7 @@ def run_slot(slot):
     if jobs and any(j.get("announce") for j in jobs):
         if postponed(st, slot):
             ntfy.publish(f"Postponed: {', '.join(j['title'] for j in jobs)}",
-                         "Skipped as you asked; it will be offered again next week.", priority=3, tags=["calendar"])
+                         "Skipped as you asked; it will be offered again next week.", priority=2, tags=["calendar"])
             jobs = []
         else:
             warn = [j for j in jobs if j.get("announce") and j.get("armed", True)]
@@ -354,12 +358,13 @@ def run_slot(slot):
                                     " ".join(j["impact"] for j in warn), priority=4, tags=["warning"],
                                     buttons=[("Postpone a week", "postpone")])
                 if ntfy.wait_for(code, since, "postpone", minutes=15):
-                    ntfy.publish("Postponed", "Nothing was changed; offered again next week.", priority=3,
+                    ntfy.publish("Postponed", "Nothing was changed; offered again next week.", priority=2,
                                  tags=["calendar"])
                     jobs = []
     st.get("announce", {}).pop(slot, None)
     save_state(st)
 
+    updated = []   # one "Updated" message for the whole slot, at the end
     for job in jobs:
         js = st["jobs"][job["name"]]
         last = js["deployed"]
@@ -392,8 +397,11 @@ def run_slot(slot):
         js["deployed"] = head
         js.pop("unarmed_notified", None)
         save_state(st)
-        ntfy.publish(f"Updated: {job['title']}", "; ".join(what + ctx["notes"]), priority=2,
-                     tags=["white_check_mark"])
+        updated.append((job["title"], "; ".join(what + ctx["notes"])))
+
+    if updated:
+        ntfy.publish("Updated: " + ", ".join(t for t, _ in updated),
+                     "\n".join(f"{t}: {w}" for t, w in updated), priority=2, tags=["white_check_mark"])
 
     # Health jobs last, so they also see what this slot just deployed.
     for job in [j for j in CFG["jobs"] if j["slot"] == slot and j["kind"] == "health"]:

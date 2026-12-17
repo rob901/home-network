@@ -151,6 +151,7 @@
       ntfy:
         url: "{{ ntfy_url }}"
         alert_topic: "{{ ntfy_alert_topic }}"
+        info_topic: "{{ ntfy_info_topic }}"
         control_topic: "{{ ntfy_control_topic }}"
         user: runner
         password_file: /etc/homenet-runner/ntfy-password

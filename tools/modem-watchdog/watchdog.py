@@ -72,6 +72,7 @@ KEEP_DAYS = int(env("KEEP_DAYS", "30"))
 STATE = Path(env("STATE_DIR") or env("STATE_DIRECTORY") or "/var/lib/modem-watchdog")
 NTFY = env("NTFY_URL", "http://ntfy.home.arpa").rstrip("/")
 ALERTS, CONTROL = env("ALERT_TOPIC", "homenet-alerts"), env("CONTROL_TOPIC", "homenet-control")
+INFO = env("INFO_TOPIC", "") or ALERTS   # FYI messages (priority 2 or lower, no buttons)
 SPEEDTEST = env("SPEEDTEST_URL", "").rstrip("/")
 TARGETS = [t.split("=", 1) for t in env("PING_TARGETS", "modem=192.168.100.1 cloudflare=1.1.1.1").split()]
 
@@ -255,7 +256,8 @@ def basic(user_pw):
 def notify(title, message, priority=3, tags=(), buttons=()):
     """buttons: (label, command) pairs -> ntfy http actions posting
     '<command> <code>' to the control topic as the buttons account."""
-    body = {"topic": ALERTS, "title": title, "message": message, "priority": priority, "tags": list(tags)}
+    topic = INFO if priority <= 2 and not buttons else ALERTS
+    body = {"topic": topic, "title": title, "message": message, "priority": priority, "tags": list(tags)}
     if buttons:
         code = secrets.token_hex(6)
         codes[code] = (time.time() + 3600, {c for _, c in buttons})
@@ -403,7 +405,7 @@ def reboot(reason, before):
            f"Speed after: {f'{speed[0]:.0f} down / {speed[1]:.0f} up Mbit/s' if speed else 'no result'}")
     journal("back", msg.replace("\n", " | "), after=summary(after or {}), speed=speed)
     notify("Modem back online" if after and after.get("operational") else "Modem still not right after reboot",
-           msg, priority=3 if after and after.get("operational") else 5, tags=["white_check_mark"])
+           msg, priority=2 if after and after.get("operational") else 5, tags=["white_check_mark"])
 
 
 def incident(probs, r, pings):
@@ -472,7 +474,13 @@ def main():
     STATE.mkdir(parents=True, exist_ok=True)
     load_state()
     journal("start", f"watchdog started, mode={MODE}")
-    notify("Modem watchdog started", f"Mode: {MODE}. Checks every {POLL // 60} min.", priority=2)
+    # Only when the mode changed (e.g. observe -> act), not on every restart.
+    if st.get("mode") != MODE:
+        notify(f"Modem watchdog: {MODE} mode", f"Was: {st.get('mode') or 'new'}. Checks every {POLL // 60} min."
+               + (" It reboots the modem itself (with a Cancel button first)." if MODE == "act" else
+                  " It only says when it would reboot the modem."), priority=3)
+        st["mode"] = MODE
+        save_state()
     last_prune = 0
     while True:
         t0 = time.time()
