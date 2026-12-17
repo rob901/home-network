@@ -38,12 +38,18 @@ ntfy_control_topic: homenet-control
 #   push:   the host's own agent sends to metrics_push_url - for hosts in more
 #           trusted networks (management), which nothing may connect into.
 #           Login: metrics_push_<host>_password / _hash in secrets.
+#   via:    read by another host's push agent in the same network (scrape =
+#           the address that agent reads) - for devices that can't run an
+#           agent themselves, like the OpenWrt APs. `make pve` after a change.
 # Adding a host: add it here, set up its exporter (roles/host_agent for Linux
 # push hosts), then `make mac`.
 monitored_hosts:
   - { host: mac-mini, zone: servers,    os: macos, role: server,     scrape: "host.docker.internal:9100" }
   - { host: e5,       zone: management, os: linux, role: hypervisor, push: true }
   - { host: server-services, zone: servers, os: linux, role: server, scrape: "{{ server_services_ip }}:{{ node_exporter_port }}" }
+  - { host: ap1, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap1'].ansible_host }}:{{ node_exporter_port }}" }
+  - { host: ap2, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap2'].ansible_host }}:{{ node_exporter_port }}" }
+  - { host: ap3, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap3'].ansible_host }}:{{ node_exporter_port }}" }
 
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100

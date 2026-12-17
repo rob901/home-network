@@ -457,10 +457,40 @@ How a host's stats reach Prometheus depends on its network:
   secrets, bcrypt hash on the Mac). The agent keeps unsent data while the Mac
   mini is away. The E5 also reports how full Proxmox's LVM-thin pool is (VM
   disks; if it fills, VMs stop) - node_exporter can't see that by itself.
+- **Devices that can't run an agent (the OpenWrt APs): read by one that does.**
+  `via: e5` in `monitored_hosts`: the E5's agent reads them over management and
+  pushes their stats with its own (`make pve` after a change).
 
 Adding a host: add it to `monitored_hosts` (and a colour in
 `tools/grafana-dashboards/build.py`), set up its exporter, then `make mac`.
 History is kept 30 days, like everything else; it is lab data and not backed up.
+
+## Access points (Access points dashboard)
+
+The three APs on one Grafana dashboard (**Access points**): an overview table
+(status, clients per band, CPU, memory, temperature, uptime, OpenWrt version,
+channels), clients per AP and band, the weakest client signal per AP, every
+Wi-Fi device now (signal, usable speed), active connections (download/upload
+speed and totals per device), the mesh links between APs (signal and
+speed, both directions), client and mesh traffic, radio noise and temperature.
+The APs also appear on the Hosts dashboard.
+
+- **On the APs:** OpenWrt's own exporter (`prometheus-node-exporter-lua` with
+  the `wifi`, `wifi_stations`, `openwrt` and `thermal` collectors, in the image
+  and in `ap_packages`), listening on the management address.
+  `make ap-metrics` applies only this part of the AP role (packages + listen
+  address; no network or Wi-Fi changes). Plus one small collector of our own,
+  `roles/openwrt_ap/files/homenet_wifi_bytes.lua`: bytes per Wi-Fi device,
+  read from hostapd (the standard collectors don't report them).
+- **Getting out:** the E5's agent reads the APs (`via: e5`) and pushes. It keeps
+  only the useful network counters and lower-cases MAC addresses so a mesh
+  peer's MAC matches that AP's own radio.
+- **Rules** (`ap:*` in `prometheus-rules.yml.j2`): clients per AP/network/band,
+  which AP is at the other end of each mesh link (from each AP's own mesh BSSID,
+  so no MAC addresses are in the repo), temperature.
+- **Device MAC addresses** are kept in Prometheus (30 days) - never in the repo.
+  Device names are on the Wi-Fi dashboard (admin-services).
+- Not shown yet: how busy each channel is (needs a small script on the APs).
 
 ## Update status (Updates dashboard)
 
@@ -636,6 +666,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Device blocking / timed pauses from the dashboard
 - [x] Grafana dashboards (internet line, cable modem)
 - [x] Host monitoring: Mac mini + E5 (Hosts dashboard); Windows next
+- [x] Access points dashboard (clients, signal, mesh links, radio, temperature)
 - [x] Update status (Updates dashboard)
 - [x] Automatic updates: Renovate + update runner, VM security updates, E5 self-update (first E5 batch by hand; router/AP rollouts armed after a supervised run)
 - [ ] WireGuard, SQM

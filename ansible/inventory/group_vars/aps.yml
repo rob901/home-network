@@ -47,6 +47,15 @@ ap_packages:
   - name: luci-app-usteer
     file: luci/luci-app-usteer-26.345.78775~a82301f.apk
     sha256: 455b35346b2913ccd8b6cc3f2cc5a9ba3cf1da4ed3407cb85b8b10102a43b41f
+  - name: prometheus-node-exporter-lua-thermal     # AP temperature (Access points dashboard)
+    file: packages/prometheus-node-exporter-lua-thermal-2026.06.05-r1.apk
+    sha256: f9277e3f3cf2cc090f148e20e4f6c5eb81e8a303744f7054feedd08e830e5d90
+
+# Stats for Prometheus (prometheus-node-exporter-lua, in the image): served on
+# the AP's management address, read only by the E5's agent, which passes them
+# on to the Mac mini (monitored_hosts `via: e5`). The AP firewall is off (dumb
+# AP); the router keeps every other network out of management.
+ap_metrics_interface: lan
 
 # usteer: client steering between APs. The APs share what they hear over the
 # management network; a client that drops below roam_* is asked (802.11v BSS

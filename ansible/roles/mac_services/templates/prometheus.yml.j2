@@ -42,10 +42,11 @@ scrape_configs:
         action: keep
 
   # Hosts on this network, read directly (group_vars/all/monitoring.yml).
-  # Hosts in more trusted networks push instead (metrics.home.arpa, Caddy).
+  # Hosts in more trusted networks push instead (metrics.home.arpa, Caddy),
+  # or are read by a pushing host there (`via`).
   - job_name: hosts
     static_configs:
-{% for h in monitored_hosts if h.scrape is defined %}
+{% for h in monitored_hosts if h.scrape is defined and h.via is not defined %}
       - targets: ["{{ h.scrape }}"]
         labels: { host: {{ h.host }}, zone: {{ h.zone }}, os: {{ h.os }}, role: {{ h.role }} }
 {% endfor %}

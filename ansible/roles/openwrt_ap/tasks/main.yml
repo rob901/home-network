@@ -90,6 +90,7 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  tags: [packages]
 
 # Installed from a local copy of the feed: its signed index (packages.adb) plus
 # the package files. apk on the AP checks OpenWrt's signature on the index and
@@ -99,6 +100,7 @@
   vars:
     cache: "{{ lookup('env', 'HOME') }}/.cache/home-network/apk"
     feeds: "{{ ap_packages | map(attribute='file') | map('dirname') | unique | list }}"
+  tags: [packages]
   block:
     - name: Package cache on the laptop
       ansible.builtin.file:
@@ -151,6 +153,44 @@
       ansible.builtin.file:
         path: /tmp/homenet-feed
         state: absent
+
+# ---- stats for Prometheus (Access points dashboard) ----
+# Apply only this part (+ packages): make ap-metrics
+- name: Stats listen address
+  ansible.builtin.command: uci -q get prometheus-node-exporter-lua.main.listen_interface
+  register: ap_metrics_listen
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [ap-metrics]
+
+- name: Serve stats on the management address
+  ansible.builtin.shell: |
+    uci set prometheus-node-exporter-lua.main.listen_interface='{{ ap_metrics_interface }}'
+    uci commit prometheus-node-exporter-lua
+  when: ap_metrics_listen.stdout != ap_metrics_interface and not ansible_check_mode
+  changed_when: true
+  register: ap_metrics_set
+  tags: [ap-metrics]
+
+# Upload/download per Wi-Fi device (the Access points dashboard's Active connections).
+- name: Per-device traffic collector
+  ansible.builtin.copy:
+    src: homenet_wifi_bytes.lua
+    dest: /usr/lib/lua/prometheus-collectors/homenet_wifi_bytes.lua
+    mode: "0644"
+  register: ap_metrics_collector
+  tags: [ap-metrics]
+
+# Restarted after a change, and after new collectors were installed
+# (packages), so they are loaded.
+- name: Stats service running
+  ansible.builtin.service:
+    name: prometheus-node-exporter-lua
+    enabled: true
+    state: "{{ 'restarted' if (ap_metrics_set is changed or ap_metrics_collector is changed or (ap_packages | map(attribute='name') | difference(pkgs_installed.stdout_lines | default([])) | length > 0)) else 'started' }}"
+  when: not ansible_check_mode
+  tags: [ap-metrics]
 
 # ---- usteer (client steering) ----
 - name: Render usteer config

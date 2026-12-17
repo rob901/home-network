@@ -45,3 +45,30 @@ groups:
       # pushed hosts alike (a pushing host that goes quiet has no "up" metric).
       - record: host:last_report:timestamp
         expr: max by (host, zone, os, role) (node_time_seconds)
+
+  # Access points (OpenWrt, read by the E5's agent): the Access points dashboard.
+  - name: aps
+    rules:
+      # Wi-Fi clients per AP, network (SSID) and band. The mesh links are not
+      # clients (only "Master" interfaces count). The "* 0 + 1" side only
+      # adds the SSID and frequency labels.
+      - record: ap:clients:count
+        expr: >-
+          sum by (host, zone, os, role, ssid, band) (
+            label_replace(label_replace(
+              sum by (host, zone, os, role, ifname) (wifi_stations)
+                * on (host, ifname) group_left (ssid, frequency)
+                  (max by (host, ifname, ssid, frequency) (wifi_network_quality{mode="Master"}) * 0 + 1),
+              "band", "2.4 GHz", "frequency", "2.*"),
+              "band", "5 GHz", "frequency", "5.*"))
+
+      # Which AP each mesh radio belongs to: {mac, peer} = 1. Multiply a mesh
+      # station reading by this (on mac) to name the AP at the other end.
+      - record: ap:mesh_peer:info
+        expr: >-
+          max by (mac, peer) (label_replace(label_replace(
+            wifi_network_quality{mode="Mesh Point"},
+            "peer", "$1", "host", "(.*)"), "mac", "$1", "bssid", "(.*)")) * 0 + 1
+
+      - record: ap:temperature:celsius
+        expr: max by (host, zone, os, role) (node_thermal_zone_temp{type="cpu-thermal"})

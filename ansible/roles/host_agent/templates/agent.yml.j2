@@ -1,7 +1,9 @@
 # {{ ansible_managed }}
-# Prometheus in agent mode: reads this host's exporter and pushes to the Mac
-# mini. It keeps unsent data on disk while the Mac mini is unreachable.
+# Prometheus in agent mode: reads this host's exporter (and those of devices
+# it relays for, `via` in monitored_hosts) and pushes to the Mac mini. It
+# keeps unsent data on disk while the Mac mini is unreachable.
 {% set me = monitored_hosts | selectattr('host', 'equalto', host_agent_name) | first %}
+{% set relayed = monitored_hosts | selectattr('via', 'defined') | selectattr('via', 'equalto', me.host) | list %}
 global:
   scrape_interval: 60s
 
@@ -10,6 +12,37 @@ scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:{{ node_exporter_port }}"]
         labels: { host: {{ me.host }}, zone: {{ me.zone }}, os: {{ me.os }}, role: {{ me.role }} }
+{% if relayed %}
+
+  # Devices on this network that can't push themselves (OpenWrt APs).
+  - job_name: relayed
+    static_configs:
+{% for h in relayed %}
+      - targets: ["{{ h.scrape }}"]
+        labels: { host: {{ h.host }}, zone: {{ h.zone }}, os: {{ h.os }}, role: {{ h.role }} }
+{% endfor %}
+    metric_relabel_configs:
+      # Network: only traffic, errors and link state (each AP has ~20
+      # interfaces x 30 counters). Mark the ones to keep, drop the other
+      # node_network_* (Prometheus regexes have no "not").
+      - source_labels: [__name__]
+        regex: 'node_network_((receive|transmit)_(bytes|packets|errs|drop)_total|up|carrier)'
+        target_label: __tmp_keep
+        replacement: 'yes'
+      - source_labels: [__name__, __tmp_keep]
+        regex: 'node_network_.*;'
+        action: drop
+      - action: labeldrop
+        regex: __tmp_keep
+      - source_labels: [__name__]
+        regex: 'node_(entropy|filefd|selinux|nf_conntrack|scrape_collector)_.*'
+        action: drop
+      # Wi-Fi station MACs in lower case, to match the APs' own BSSIDs (mesh peers).
+      - source_labels: [mac]
+        regex: '(.+)'
+        target_label: mac
+        action: lowercase
+{% endif %}
 
 remote_write:
   - url: {{ metrics_push_url }}

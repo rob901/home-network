@@ -164,7 +164,8 @@ modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal 
 # Built on the host:* stats (Prometheus rules: the same for every OS), so a new
 # host appears here by itself. Give it a colour in HOST_COLORS.
 pid[0] = 0
-HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05"}
+HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05",
+               "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f"}   # checked: adjacent pairs + the 3 APs together
 hcolors = [{"matcher": {"id": "byRegexp", "options": f"^{h}( .*)?$"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]} for h, c in HOST_COLORS.items()]
 H = 'host=~"$host"'
@@ -219,7 +220,7 @@ temps = ts("E5 temperatures", 12, 22, 12, 8,
 for raw, nice in (("k10temp", "CPU"), ("nvme", "NVMe drive"), ("amdgpu", "GPU"), ("r8169_0_100:00", "Network chip 1"), ("r8169_0_200:00", "Network chip 2")):
     temps["fieldConfig"]["overrides"].append({"matcher": {"id": "byName", "options": raw}, "properties": [{"id": "displayName", "value": nice}]})
 
-hosts = dashboard("homenet-hosts", "Hosts", "CPU, memory and storage for every monitored host (servers network: read directly; management: pushed by the host's own agent).", [
+hosts = dashboard("homenet-hosts", "Hosts", "CPU, memory and storage for every monitored host (servers network: read directly; management: pushed by the host's own agent, which also reads the APs).", [
     overview,
     host_ts("CPU used", 0, 6, 12, 8, f'100 * host:cpu_used:ratio{{{H}}}', "percent", "All cores together, 5 min average.", maxv=100),
     host_ts("Memory used", 12, 6, 12, 8, f'100 * host:memory_used:ratio{{{H}}}', "percent",
@@ -348,7 +349,177 @@ updates["templating"] = {"list": [{
     "definition": "label_values(apt_last_check_timestamp_seconds, host)", "refresh": 2,
     "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"}, "sort": 1}]}
 
+# ------------------------------------------------------------ Access points
+# OpenWrt's own stats (prometheus-node-exporter-lua), read by the E5's agent
+# (monitored_hosts `via: e5`) and pushed with its own. ap:* rules: clients per
+# band, which AP is at the other end of a mesh link, temperature.
+pid[0] = 0
+AP = 'role="ap"'
+MESH = 'ifname=~".*mesh.*"'
+CLIENT = 'ifname!~".*mesh.*"'
+by_peer = "* on (mac) group_left (peer) ap:mesh_peer:info"
+# adds ssid + channel to a per-interface reading (value 1, so it only adds labels)
+ap_info = f'(max by (host, ifname, ssid, channel) (wifi_network_quality{{{AP}, mode="Master"}}) * 0 + 1)'
+
+def ap_ts(title, x, y, w, h, targets, unit, desc, dashed_band=False, **kw):
+    p = ts(title, x, y, w, h, targets, unit, desc, **kw)
+    p["fieldConfig"]["overrides"] = list(hcolors)
+    if dashed_band:   # same AP = same colour; 2.4 GHz dashed, 5 GHz solid
+        p["fieldConfig"]["overrides"].append({"matcher": {"id": "byRegexp", "options": ".* 2\\.4 GHz$"},
+            "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}]})
+    return p
+
+def by_name(name, *props):
+    return {"matcher": {"id": "byName", "options": name}, "properties": list(props)}
+
+band_of = lambda expr: f'label_replace(label_replace({expr}, "band", "2.4 GHz", "frequency", "2.*"), "band", "5 GHz", "frequency", "5.*")'
+# the channel per band, as its own label (ch_2g / ch_5g) so the table shows it
+chan = lambda f, lbl: f'max by (host, {lbl}) (label_replace(wifi_network_quality{{{AP}, mode="Master", frequency=~"{f}"}}, "{lbl}", "$1", "channel", "(.*)"))'
+
+ap_overview = panel("table", "All access points", 0, 0, 24, 5, [
+    tq(f"time() - max by (host) (max_over_time(host:last_report:timestamp{{{AP}}}[1d]))"),
+    tq('sum by (host) (ap:clients:count{band="2.4 GHz"})'),
+    tq('sum by (host) (ap:clients:count{band="5 GHz"})'),
+    tq(f"100 * max by (host) (host:cpu_used:ratio{{{AP}}})"),
+    tq(f"100 * max by (host) (host:memory_used:ratio{{{AP}}})"),
+    tq("max by (host) (ap:temperature:celsius)"),
+    tq(f"max by (host) (host:uptime:seconds{{{AP}}})"),
+    tq(f"max by (host, release) (node_openwrt_info{{{AP}}})"),
+    tq(chan("2.*", "ch_2g")),
+    tq(chan("5.*", "ch_5g")),
+], "One row per AP. Status: when it last reported. Temperature: the AP's CPU. Channels: what each radio uses now "
+   "(5 GHz is fixed: the mesh backhaul shares it).",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [by_name(n, {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}, {"id": "thresholds", "value": pct_steps},
+             {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}})
+     for n in ("CPU", "Memory")] +
+    [by_name("Temperature", {"id": "unit", "value": "celsius"}, {"id": "decimals", "value": 0},
+             {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 85}, {"color": CRIT, "value": 95}]}},
+             {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}}),
+     by_name("Uptime", {"id": "unit", "value": "dtdurations"}),
+     by_name("Status", {"id": "mappings", "value": [
+         {"type": "range", "options": {"from": 0, "to": 180, "result": {"text": "✓ Reporting", "color": GOOD}}},
+         {"type": "range", "options": {"from": 180, "to": 1e12, "result": {"text": "✗ No data", "color": CRIT}}}]},
+         {"id": "custom.cellOptions", "value": {"type": "color-text"}})],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "AP", "desc": False}]},
+    transformations=[
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+            "excludeByName": {"Time": True, "Value #H": True, "Value #I": True, "Value #J": True},
+            "indexByName": {"host": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3, "Value #D": 4, "Value #E": 5,
+                            "Value #F": 6, "Value #G": 7, "release": 8, "ch_2g": 9, "ch_5g": 10},
+            "renameByName": {"host": "AP", "Value #A": "Status", "Value #B": "Clients 2.4 GHz", "Value #C": "Clients 5 GHz",
+                             "Value #D": "CPU", "Value #E": "Memory", "Value #F": "Temperature", "Value #G": "Uptime",
+                             "release": "OpenWrt", "ch_2g": "2.4 GHz channel", "ch_5g": "5 GHz channel"}}}])
+
+clients_now = panel("table", "Wi-Fi clients now", 12, 13, 12, 9,
+    [tq(f'max by (host, mac, ssid, channel) (wifi_station_signal_dbm{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info})'),
+     tq(f'max by (host, mac, ssid, channel) (wifi_station_expected_throughput_kilobits_per_second{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info}) / 1000'),
+     tq(f'max by (host, mac, ssid, channel) (wifi_station_inactive_milliseconds{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info}) / 1000')],
+    "Every device on Wi-Fi now, weakest signal first. Device names: the Wi-Fi dashboard (admin-services). "
+    "Usable speed: what the AP expects it can send to the device. Below -70 dBm the AP starts steering a device to a closer AP.",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [by_name("Signal", {"id": "unit", "value": "dBm"},
+             {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": CRIT, "value": None}, {"color": WARN, "value": -75}, {"color": "text", "value": -65}]}},
+             {"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "color", "value": {"mode": "thresholds"}}),
+     by_name("Usable speed", {"id": "unit", "value": "Mbits"}, {"id": "decimals", "value": 0}),
+     by_name("Idle", {"id": "unit", "value": "s"}, {"id": "decimals", "value": 1})],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Signal", "desc": False}]},
+    transformations=[
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+            "excludeByName": {"Time": True},
+            "indexByName": {"host": 0, "ssid": 1, "channel": 2, "mac": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6},
+            "renameByName": {"host": "AP", "ssid": "Network", "channel": "Channel", "mac": "Device (MAC)",
+                             "Value #A": "Signal", "Value #B": "Usable speed", "Value #C": "Idle"}}}])
+
+mesh_now = panel("table", "Mesh links now", 12, 22, 12, 8,
+    [tq(f"max by (host, peer) (wifi_station_signal_dbm{{{AP}, {MESH}}} {by_peer})"),
+     tq(f"max by (host, peer) (wifi_station_expected_throughput_kilobits_per_second{{{AP}, {MESH}}} {by_peer}) / 1000"),
+     tq(f"max by (host, peer) (wifi_station_transmit_kilobits_per_second{{{AP}, {MESH}}} {by_peer}) / 1000"),
+     tq(f"max by (host, peer) (wifi_station_receive_kilobits_per_second{{{AP}, {MESH}}} {by_peer}) / 1000")],
+    "Each AP's view of the others over the 5 GHz mesh (each link appears twice, once from each end). "
+    "Usable speed: what the AP expects to get through; link rates: the current radio rates.",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [by_name("Signal", {"id": "unit", "value": "dBm"},
+             {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": CRIT, "value": None}, {"color": WARN, "value": -80}, {"color": "text", "value": -72}]}},
+             {"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "color", "value": {"mode": "thresholds"}})] +
+    [by_name(n, {"id": "unit", "value": "Mbits"}, {"id": "decimals", "value": 0}) for n in ("Usable speed", "Send rate", "Receive rate")],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "AP", "desc": False}]},
+    transformations=[
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+            "excludeByName": {"Time": True},
+            "indexByName": {"host": 0, "peer": 1, "Value #A": 2, "Value #B": 3, "Value #C": 4, "Value #D": 5},
+            "renameByName": {"host": "AP", "peer": "Hears", "Value #A": "Signal", "Value #B": "Usable speed",
+                             "Value #C": "Send rate", "Value #D": "Receive rate"}}}])
+
+# Active connections: upload/download per Wi-Fi device (homenet_wifi_bytes
+# collector on the APs: hostapd's per-device byte counters). From the AP's
+# side transmit = the device's download, receive = its upload.
+def per_dev(expr):
+    return tq(f"max by (host, mac, ssid, channel) ({expr} * on (host, ifname) group_left (ssid, channel) {ap_info})")
+DL, UL = f"hostapd_station_transmit_bytes_total{{{AP}}}", f"hostapd_station_receive_bytes_total{{{AP}}}"
+rate_cell = {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}
+connections = panel("table", "Active connections", 0, 22, 24, 9,
+    [per_dev(f"8 * rate({DL}[5m])"), per_dev(f"8 * rate({UL}[5m])"), per_dev(DL), per_dev(UL)],
+    "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). "
+    "Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). "
+    "Device names: the Wi-Fi dashboard (admin-services).",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+    [by_name(n, {"id": "unit", "value": "bps"}, {"id": "decimals", "value": 1},
+             {"id": "custom.cellOptions", "value": rate_cell}, {"id": "min", "value": 0},
+             {"id": "color", "value": {"mode": "fixed", "fixedColor": c}})
+     for n, c in (("Download", DOWN), ("Upload", UP))] +
+    [by_name(n, {"id": "unit", "value": "decbytes"}, {"id": "decimals", "value": 1}) for n in ("Downloaded", "Uploaded")],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Download", "desc": True}]},
+    transformations=[
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {
+            "excludeByName": {"Time": True},
+            "indexByName": {"host": 0, "ssid": 1, "channel": 2, "mac": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6, "Value #D": 7},
+            "renameByName": {"host": "AP", "ssid": "Network", "channel": "Channel", "mac": "Device (MAC)",
+                             "Value #A": "Download", "Value #B": "Upload", "Value #C": "Downloaded", "Value #D": "Uploaded"}}}])
+
+traffic = lambda dev: f'8 * sum by (host) (rate(node_network_receive_bytes_total{{{AP}, device=~"{dev}"}}[5m]) + rate(node_network_transmit_bytes_total{{{AP}, device=~"{dev}"}}[5m]))'
+
+aps_dash = dashboard("homenet-aps", "Access points", "The three OpenWrt APs: clients, signal, mesh links, radio and health. Read by the E5's agent and pushed to the Mac mini.", [
+    ap_overview,
+    ap_ts("Wi-Fi clients per AP", 0, 5, 12, 8, [{"expr": "sum by (host) (ap:clients:count)", "legendFormat": "{{host}}"}], "none",
+          "Devices connected to each AP (all networks, both bands).", minv=0, decimals=0),
+    ap_ts("Clients by band", 12, 5, 12, 8, [{"expr": "sum by (host, band) (ap:clients:count)", "legendFormat": "{{host}} {{band}}"}], "none",
+          "Same AP = same colour; 2.4 GHz dashed, 5 GHz solid. Most devices should sit on 5 GHz when close to an AP.",
+          dashed_band=True, minv=0, decimals=0),
+    ap_ts("Weakest client signal per AP", 0, 13, 12, 9,
+          [{"expr": f"min by (host) (wifi_station_signal_dbm{{{AP}, {CLIENT}}})", "legendFormat": "{{host}}"}], "dBm",
+          "The worst-connected device on each AP. Dashed: -65 dBm, where the AP starts steering a device to a better AP. "
+          "Long stretches below it = a device stuck far away (or a spot with no good AP).", lines=[-65]),
+    clients_now,
+    ap_ts("Mesh link signal", 0, 22, 12, 8,
+          [{"expr": f"max by (host, peer) (wifi_station_signal_dbm{{{AP}, {MESH}}} {by_peer})", "legendFormat": "{{host}} hears {{peer}}"}], "dBm",
+          "Signal between the APs on the 5 GHz mesh, as each AP hears the others (colour = the AP that hears). "
+          "Dashed: -80 dBm; below it the link gets slow and drops packets.", lines=[-80]),
+    mesh_now,
+    ap_ts("Wi-Fi client traffic", 0, 30, 12, 8, [{"expr": traffic("phy.-ap.*"), "legendFormat": "{{host}}"}], "bps",
+          "Data to and from Wi-Fi devices on each AP (both directions together).", minv=0),
+    ap_ts("Mesh backhaul traffic", 12, 30, 12, 8, [{"expr": traffic("phy.-mesh.*"), "legendFormat": "{{host}}"}], "bps",
+          "Data carried between APs over the mesh (AP2 and AP3 reach the router this way).", minv=0),
+    ap_ts("Radio noise floor", 0, 38, 12, 8,
+          [{"expr": "max by (host, band) (" + band_of(f'max by (host, frequency) (wifi_network_noise_dbm{{{AP}, mode="Master"}})') + ")",
+            "legendFormat": "{{host}} {{band}}"}], "dBm",
+          "Background radio noise each AP hears. Lower is better; around -90 to -95 dBm is normal. "
+          "A rise means interference on that channel. 2.4 GHz dashed.", dashed_band=True),
+    ap_ts("Temperature", 12, 38, 12, 8, [{"expr": "ap:temperature:celsius", "legendFormat": "{{host}}"}], "celsius",
+          "Each AP's CPU temperature."),
+])
+
+# Active connections goes full width under the client panels; the rest moves down.
+for p_ in aps_dash["panels"]:
+    if p_["gridPos"]["y"] >= 22:
+        p_["gridPos"]["y"] += 9
+aps_dash["panels"].insert(5, connections)
+
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates)):
+for name, d in (("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

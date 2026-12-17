@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -53,6 +53,7 @@ help:
 	@echo "  router           apply router configuration"
 	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
 	@echo "  aps              apply access point configuration (LIMIT=ap1 for one; REPAIR=1 restarts Wi-Fi)"
+	@echo "  ap-metrics       apply only the APs' stats for Prometheus (packages + listen address; Wi-Fi untouched)"
 	@echo "  services-check   dry run for server-services (line monitoring collectors)"
 	@echo "  services         apply server-services configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
@@ -160,6 +161,9 @@ aps-check:
 
 aps:  ## REPAIR=1 forces a full Wi-Fi restart (after the broadcast check)
 	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT)) $(if $(REPAIR),-e wifi_force_repair=true)
+
+ap-metrics:  ## only the stats parts of the AP role - no network/Wi-Fi changes
+	$(ANSIBLE) playbooks/aps.yml --diff --tags packages,ap-metrics $(if $(LIMIT),--limit $(LIMIT))
 
 services-check:
 	$(ANSIBLE) playbooks/services.yml --check --diff
