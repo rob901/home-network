@@ -38,7 +38,7 @@ help:
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
 	@echo "  ntfy-phone       login for the ntfy Android app (notifications)"
 	@echo "  runner-key       show the update runner's age key (it is also in the backup)"
-	@echo "  backup           everything outside the repo -> ~/Downloads/files-<date>.zip (keep it offline)"
+	@echo "  backup           everything outside the repo -> ~/Downloads/files-<date-time>.zip (keep it offline)"
 	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the service VMs)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
 	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"

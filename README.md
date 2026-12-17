@@ -110,8 +110,8 @@ Nothing secret or private is committed. Everything lives under your home directo
 | `~/.ssh/<key>` (path = `SSH_KEY` in `.env`) | SSH login key for every device | **Back up with the age key.** Personal key, used only for this network. |
 
 **Backup:** `make backup` puts all of the above in one zip,
-`~/Downloads/files-YYYY-MM-DD.zip` (today's date; a second run the same day
-replaces it). It also includes `~/.config/home-network/backups`
+`~/Downloads/files-YYYY-MM-DD-HHMM.zip` (date and time to the minute, so
+several backups a day each keep their own file). It also includes `~/.config/home-network/backups`
 (AP flash dumps) and the OpenTofu state, plus `RESTORE.txt` with the restore
 steps. It refuses to write the zip if the age key can't open the secrets.
 The zip is unencrypted and holds the keys to everything: upload it to the

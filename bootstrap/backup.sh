@@ -4,7 +4,7 @@
 # config, AP flash/calibration dumps, .env (Proxmox API token) and the OpenTofu
 # state. Restore steps are in RESTORE.txt inside the zip.
 #
-#   make backup            -> ~/Downloads/files-YYYY-MM-DD.zip
+#   make backup            -> ~/Downloads/files-YYYY-MM-DD-HHMM.zip
 #   BACKUP_ZIP=... make backup
 #
 # The zip holds the keys to everything (unencrypted): upload it to the offline
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${BACKUP_ZIP:-$HOME/Downloads/files-$(date +%Y-%m-%d).zip}
+OUT=${BACKUP_ZIP:-$HOME/Downloads/files-$(date +%Y-%m-%d-%H%M).zip}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/homenet}
 AGE_KEY=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
 CONF=$(dirname "${HOMENET_SECRETS:-$HOME/.config/home-network/secrets.sops.yaml}")
