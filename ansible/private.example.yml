@@ -39,7 +39,7 @@ pihole_vm:
   gateway: 10.10.99.1
   vlan: 99
 
-# Admin services VM (Wi-Fi dashboard, OpenSpeedTest, iperf3) on the admin network.
+# Admin services VM (Wi-Fi dashboard, iperf3) on the admin network.
 admin_services_vm:
   ip: 10.10.99.5
   gateway: 10.10.99.1

@@ -55,7 +55,7 @@ help:
 	@echo "  services         apply server-services configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
 	@echo "  admin-services-check  dry run: admin-services VM + dashboard access on router/APs"
-	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, OpenSpeedTest, iperf3 (admin network)"
+	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, iperf3 (admin network)"
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
 	@echo "  dns              apply Pi-hole VM configuration"
 	@echo "  pve-check        dry run for the Proxmox host (E5): package sources + stats agent"

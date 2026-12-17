@@ -1,5 +1,5 @@
 # Admin services VM (admin network only): Wi-Fi dashboard + Join Guest,
-# OpenSpeedTest, iperf3. Also sets up what the dashboard reads on the router
+# iperf3. Also sets up what the dashboard reads on the router
 # and APs. Run from the admin network.
 #   make admin-services-check   # dry run with diff
 #   make admin-services         # apply

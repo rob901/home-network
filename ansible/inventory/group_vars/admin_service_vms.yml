@@ -1,14 +1,8 @@
 # Admin services VM (tofu/services) on the private admin network: Wi-Fi
-# dashboard + Join Guest, OpenSpeedTest, iperf3. Reachable from admin only.
+# dashboard + Join Guest, iperf3. Reachable from admin only.
 # Its address is private (admin_services_vm in private.yml), read straight
 # from the file because it is needed to connect, before load-config runs.
 ansible_host: "{{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOMENET_PRIVATE', default='~/.config/home-network/private.yml') | expanduser) | from_yaml).admin_services_vm.ip }}"
-
-# OpenSpeedTest: browser speed test between a device and this VM - measures
-# the home network (Wi-Fi + mesh), not the internet line.
-# http://admin-services.home.arpa from a device on the admin network.
-speedtest_image: openspeedtest/latest
-speedtest_port: 80
 
 # Wi-Fi dashboard: http://admin-services.home.arpa:8080
 wifiweb_port: 8080

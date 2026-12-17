@@ -310,7 +310,6 @@ devices can open it. Debian 13 cloud image from `tofu/services`, configured by
 | Service | Address |
 | --- | --- |
 | Network Management dashboard | `http://admin-services.home.arpa:8080` |
-| OpenSpeedTest | `http://admin-services.home.arpa` |
 | iperf3 | `iperf3 -c admin-services.home.arpa` |
 
 **Modem watchdog** (`tools/modem-watchdog`, systemd, settings in
@@ -556,7 +555,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [ ] AP placement: AP3's mesh link (backhaul to AP2)
 - [x] DNS filtering: Pi-hole on its own VM, router forwards, Quad9 fallback
 - [x] VLAN-aware LAN bridge; Pi-hole moved to the private admin network
-- [x] admin-services VM: dashboard (restricted SSH reads), OpenSpeedTest, iperf3
+- [x] admin-services VM: dashboard (restricted SSH reads), iperf3
 - [x] Modem monitoring: exporter + Prometheus (30 days)
 - [x] Modem watchdog with phone notifications (ntfy) - observe mode first, then `act`
 - [x] Internet speed tests + constant pings (Prometheus)

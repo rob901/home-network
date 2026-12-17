@@ -50,8 +50,3 @@ tracked_software:
     kind: binary
     current: "{{ hostvars[groups['service_vms'][0]].speedtest_cli_url | regex_search('ookla-speedtest-([0-9.]+)-', '\\1') | first }}"
     source: none
-  - component: OpenSpeedTest
-    runs_on: admin-services
-    kind: container
-    current: "{{ hostvars[groups['admin_service_vms'][0]].speedtest_image.split(':')[-1] if ':' in hostvars[groups['admin_service_vms'][0]].speedtest_image else 'latest' }}"
-    source: none

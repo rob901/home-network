@@ -29,26 +29,19 @@
     state: "{{ 'restarted' if iperf_unit.changed else 'started' }}"
     daemon_reload: "{{ iperf_unit.changed }}"
 
-- name: Speed test app directory
-  ansible.builtin.file:
-    path: /opt/speedtest
-    state: directory
-    mode: "0755"
-
-- name: Speed test compose file
-  ansible.builtin.template:
-    src: speedtest-compose.yml.j2
-    dest: /opt/speedtest/compose.yml
-    mode: "0644"
-  register: speedtest_compose
-
-- name: Speed test running
-  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+# OpenSpeedTest was removed 2026-12 (the Wi-Fi dashboard has its own speed
+# test). These two tasks take the old container away; drop them later.
+- name: Old OpenSpeedTest container removed
+  ansible.builtin.command: docker compose down --rmi all
   args:
     chdir: /opt/speedtest
-  register: up
-  changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+    removes: /opt/speedtest/compose.yml
   when: not ansible_check_mode
+
+- name: Old OpenSpeedTest directory removed
+  ansible.builtin.file:
+    path: /opt/speedtest
+    state: absent
 
 # ---- Wi-Fi dashboard (tools/wifi-web) ----
 # Reads the router and APs over SSH with its own restricted key (key.yml);
