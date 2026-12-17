@@ -26,25 +26,12 @@ networks:
     subnet: 10.10.10
     description: Services - VMs on the E5 and wired hosts on AP ports
 
-  - name: internal
-    vlan: 20
-    subnet: 10.10.20
-    description: Household devices
-    ssid: true
-    wifi: { roaming: true }          # 802.11r/k/v fast roaming between APs
-
   - name: guest
     vlan: 30
     subnet: 10.10.30
     description: Guests - internet only
     ssid: true
     wifi: { isolate: true }          # guests can't see each other
-
-  - name: lab
-    vlan: 40
-    subnet: 10.10.40
-    description: Experiments - isolated from internal
-    ssid: true
 
 # Wi-Fi settings per network (`wifi:` above) override these defaults.
 # SSID names: private.yml `wifi_ssids` (or `<ssid_secret>_ssid` in secrets);
@@ -56,7 +43,7 @@ wifi_defaults:
   isolate: false
   hidden: false
 
-# Private networks (e.g. the hidden admin network) are NOT defined here — they
+# Private networks (e.g. the admin network) are NOT defined here — they
 # live in ~/.config/home-network/private.yml and are merged in at run time.
 # See README.md "Private admin network" and ansible/private.example.yml.
 

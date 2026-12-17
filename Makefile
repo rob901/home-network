@@ -38,7 +38,7 @@ help:
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
 	@echo "  ntfy-phone       login for the ntfy Android app (notifications)"
 	@echo "  runner-key       show the update runner's age key (it is also in the backup)"
-	@echo "  backup           everything outside the repo -> ~/Downloads/files.zip (keep it offline)"
+	@echo "  backup           everything outside the repo -> ~/Downloads/files-<date>.zip (keep it offline)"
 	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the service VMs)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
 	@echo "  router-rebuild-plan   plan recreating the router VM from the current image"
@@ -52,7 +52,7 @@ help:
 	@echo "  router-check     dry run: show what would change on the router"
 	@echo "  router           apply router configuration"
 	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
-	@echo "  aps              apply access point configuration (LIMIT=ap1 for one)"
+	@echo "  aps              apply access point configuration (LIMIT=ap1 for one; REPAIR=1 restarts Wi-Fi)"
 	@echo "  services-check   dry run for server-services (line monitoring collectors)"
 	@echo "  services         apply server-services configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
@@ -158,8 +158,8 @@ LIMIT ?=
 aps-check:
 	$(ANSIBLE) playbooks/aps.yml --check --diff $(if $(LIMIT),--limit $(LIMIT))
 
-aps:
-	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT))
+aps:  ## REPAIR=1 forces a full Wi-Fi restart (after the broadcast check)
+	$(ANSIBLE) playbooks/aps.yml --diff $(if $(LIMIT),--limit $(LIMIT)) $(if $(REPAIR),-e wifi_force_repair=true)
 
 services-check:
 	$(ANSIBLE) playbooks/services.yml --check --diff

@@ -11,11 +11,10 @@ private_networks:
   - name: admin
     vlan: 99              # pick any unused VLAN ID
     subnet: 10.10.99      # convention: 10.10.<N>.0/24, router is .1
-    description: Admin access to management - hidden WPA3-only SSID
+    description: Admin access to management - WPA3-only SSID
     ssid: true
-    ssid_hidden: true
     ssid_secret: admin    # reads admin_ssid / admin_wifi_password from the secrets file
-    wifi: { encryption: sae, ieee80211w: 2, hidden: true, roaming: true }   # WPA3 only, 802.11w required
+    wifi: { encryption: sae, ieee80211w: 2, hidden: false, roaming: true }   # WPA3 only, 802.11w required
 
 private_firewall_zones:
   admin: { input: ACCEPT }     # may log in to the router
@@ -29,9 +28,7 @@ private_firewall_forwardings:
 # Wi-Fi network names for the public networks (passwords: <name>_wifi_password
 # in secrets.sops.yaml).
 wifi_ssids:
-  internal: example-internal
   guest: example-guest
-  lab: example-lab
 
 # Pi-hole VM on the admin network (tofu/services reads this file too).
 pihole_vm:

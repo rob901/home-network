@@ -68,9 +68,7 @@ router_root_password:24
 ap_root_password:24
 admin_ssid:0
 admin_wifi_password:w5
-internal_wifi_password:w4
 guest_wifi_password:0
-lab_wifi_password:w4
 mesh_key:32
 pihole_admin_password:24
 modem_password:0

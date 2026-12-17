@@ -4,7 +4,7 @@
 # config, AP flash/calibration dumps, .env (Proxmox API token) and the OpenTofu
 # state. Restore steps are in RESTORE.txt inside the zip.
 #
-#   make backup            -> ~/Downloads/files.zip
+#   make backup            -> ~/Downloads/files-YYYY-MM-DD.zip
 #   BACKUP_ZIP=... make backup
 #
 # The zip holds the keys to everything (unencrypted): upload it to the offline
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${BACKUP_ZIP:-$HOME/Downloads/files.zip}
+OUT=${BACKUP_ZIP:-$HOME/Downloads/files-$(date +%Y-%m-%d).zip}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/homenet}
 AGE_KEY=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
 CONF=$(dirname "${HOMENET_SECRETS:-$HOME/.config/home-network/secrets.sops.yaml}")
@@ -57,7 +57,7 @@ Backup made $(date '+%Y-%m-%d %H:%M') from repo commit $(git -C "$REPO" rev-pars
 
 Restore on a new machine (macOS or Linux):
   1. git clone https://github.com/rob901/home-network.git
-  2. unzip files.zip -d restore
+  2. unzip $(basename "$OUT") -d restore
   3. cp -Rp restore/home/. ~/            # SSH key, age key, secrets, private config
   4. cp -Rp restore/repo/. home-network/ # .env + OpenTofu state
   5. chmod 600 ~/.ssh/$(basename "$SSH_KEY") ~/.config/sops/age/keys.txt

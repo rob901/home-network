@@ -11,8 +11,8 @@ secret() { sops -d --extract "[\"$1\"]" "$HOMENET_SECRETS" 2>/dev/null || echo "
 ssid_from_private() { sed -nE "/^wifi_ssids:/,/^[^ ]/ s/^  $1: *(.*)$/\1/p" "$HOMENET_PRIVATE"; }
 
 printf '%-16s %-10s %s\n' "SSID" "NETWORK" "PASSWORD"
-for net in internal guest lab; do
+for net in guest; do
   printf '%-16s %-10s %s\n' "$(ssid_from_private "$net")" "$net" "$(secret "${net}_wifi_password")"
 done
-printf '%-16s %-10s %s   (hidden: add manually, security WPA3 Personal)\n' \
+printf '%-16s %-10s %s   (WPA3 Personal)\n' \
   "$(secret admin_ssid)" "admin" "$(secret admin_wifi_password)"

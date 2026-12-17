@@ -225,8 +225,57 @@
       changed_when: false
       failed_when: false
 
+# ---- Wi-Fi health: every network must actually be broadcasting ----
+# `wifi reload` can leave a radio half-up: hostapd says ENABLED but no beacons
+# go out (seen twice on AP3's 5 GHz radio). The rollback timer can't catch it -
+# management still works over the mesh. So check on every run (read-only), and
+# if something's missing, do a full Wi-Fi restart on this AP and check again.
+# Force a repair by hand: make aps LIMIT=ap3 REPAIR=1
+- name: Install Wi-Fi check
+  ansible.builtin.copy:
+    src: wifi-check.sh
+    dest: /etc/homenet/wifi-check.sh
+    mode: "0700"
+
+- name: Check every Wi-Fi network is broadcasting
+  ansible.builtin.command: /etc/homenet/wifi-check.sh 30
+  register: wifi_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Repair Wi-Fi (full restart on this AP)
+  when: (wifi_check.rc != 0 or wifi_force_repair | default(false) | bool) and not ansible_check_mode
+  block:
+    - name: Report what isn't broadcasting
+      ansible.builtin.debug:
+        msg: "{{ wifi_check.stdout }} - restarting Wi-Fi on {{ inventory_hostname }}"
+
+    # Fire-and-forget: on mesh APs this cuts the SSH session for ~a minute.
+    - name: Full Wi-Fi restart (wifi down; wifi up)
+      ansible.builtin.shell: |
+        sleep 2
+        wifi down
+        sleep 3
+        wifi up
+      async: 60
+      poll: 0
+      changed_when: true
+
+    - name: Wait for the AP to come back
+      ansible.builtin.wait_for_connection:
+        delay: 20
+        timeout: 180
+
+    - name: Check again after the restart
+      ansible.builtin.command: /etc/homenet/wifi-check.sh 60
+      register: wifi_recheck
+      changed_when: false
+      failed_when: wifi_recheck.rc != 0
+
 - name: Restart usteer (after Wi-Fi changes, so it picks up every interface)
   ansible.builtin.service:
     name: usteer
     state: restarted
-  when: (usteer_config is changed or ap_wireless is changed) and not ansible_check_mode
+  when: (usteer_config is changed or ap_wireless is changed or wifi_check.rc != 0
+         or wifi_force_repair | default(false) | bool) and not ansible_check_mode

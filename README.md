@@ -39,11 +39,9 @@ Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is
 | Network | VLAN | Subnet | DHCP | Wi-Fi | May reach |
 | --- | --- | --- | --- | --- | --- |
 | Management (`lan`) | untagged | `192.168.109.0/24` | no (static) | none — wired | everything except guest |
-| Servers | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet, internal, lab |
-| Internal | 20 | `10.10.20.0/24` | yes | yes | internet, servers, lab |
+| Servers | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
 | Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
-| Lab | 40 | `10.10.40.0/24` | yes | yes | internet, servers, internal |
-| *Private admin network* | *private* | *private* | yes | hidden | management — see below |
+| *Private admin network* | *private* | *private* | yes | yes (WPA3 only) | management — see below |
 
 Fixed management addresses: router `.1`, Proxmox `.2`, setup laptop `.10`, APs `.11`–`.13`.
 
@@ -61,7 +59,7 @@ reasoned about without them.
 
 **How it works**
 
-1. A **hidden SSID** on the APs, **WPA3-SAE only** (no WPA2 fallback) with
+1. A **Wi-Fi network** on the APs (not hidden: hiding it adds no security, and makes devices call out its name everywhere), **WPA3-SAE only** (no WPA2 fallback) with
    **management frame protection required** (802.11w) and a long random passphrase.
 2. The APs map that SSID to a **dedicated VLAN**, carried tagged over the
    trunk (`vmbr0`) to the router like any other VLAN. VLAN IDs and IP
@@ -102,7 +100,8 @@ Nothing secret or private is committed. Everything lives under your home directo
 | `~/.ssh/<key>` (path = `SSH_KEY` in `.env`) | SSH login key for every device | **Back up with the age key.** Personal key, used only for this network. |
 
 **Backup:** `make backup` puts all of the above in one zip,
-`~/Downloads/files.zip`. It also includes `~/.config/home-network/backups`
+`~/Downloads/files-YYYY-MM-DD.zip` (today's date; a second run the same day
+replaces it). It also includes `~/.config/home-network/backups`
 (AP flash dumps) and the OpenTofu state, plus `RESTORE.txt` with the restore
 steps. It refuses to write the zip if the age key can't open the secrets.
 The zip is unencrypted and holds the keys to everything: upload it to the
@@ -360,12 +359,12 @@ Prometheus + Grafana and ntfy run on the Mac mini (`make mac`,
 
 | Service | Address |
 | --- | --- |
-| Grafana | `http://grafana.home.arpa` - from servers, internal or admin. User `admin`, password `grafana_admin_password` in secrets |
+| Grafana | `http://grafana.home.arpa` - from servers or admin. User `admin`, password `grafana_admin_password` in secrets |
 | ntfy (push notifications) | `http://ntfy.home.arpa` - see below |
 | Prometheus | Mac mini only (`127.0.0.1:9090`); UI via `ssh -L 9090:127.0.0.1:9090 <user>@mac-mini.home.arpa` |
 
 **Notifications (ntfy).** Alerts (e.g. from the modem watchdog) appear on the
-phone through the ntfy Android app, on the home network (internal or admin).
+phone through the ntfy Android app, on the home network (admin).
 Nobody gets in without an account (`auth-default-access: deny-all`); three
 accounts are defined in its config, passwords in secrets, only bcrypt hashes on
 the Mac: `phone` reads `homenet-alerts` and may post to `homenet-control` (the
