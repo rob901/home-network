@@ -6,6 +6,7 @@
 #   networks              += private_networks
 #   firewall_zones        |= private_firewall_zones
 #   firewall_forwardings  += private_firewall_forwardings
+#   firewall_rules        += private_firewall_rules
 
 private_networks:
   - name: admin
@@ -16,31 +17,51 @@ private_networks:
     ssid_secret: admin    # reads admin_ssid / admin_wifi_password from the secrets file
     wifi: { encryption: sae, ieee80211w: 2, hidden: false, roaming: true }   # WPA3 only, 802.11w required
 
+  # admin-network: the admin VMs (Pi-hole, admin-services) on the E5 only.
+  # Wired-only: no SSID, and `aps: false` keeps the VLAN off the APs entirely,
+  # so no Wi-Fi client or AP port can join it. Static addresses, no DHCP.
+  - name: adminnet
+    vlan: 98
+    subnet: 10.10.98
+    description: admin-network - admin VMs on the E5 (Pi-hole, admin-services)
+    aps: false
+    dhcp: false
+
 private_firewall_zones:
   admin: { input: ACCEPT }     # may log in to the router
+  adminnet: { input: REJECT }  # DHCP/DNS/ping only, plus private_firewall_rules
 
 # The only path into management (`lan`). Adjust what admin may reach.
 private_firewall_forwardings:
   - { src: admin, dest: lan }
   - { src: admin, dest: servers }
   - { src: admin, dest: wan }
+  - { src: admin, dest: adminnet }      # you -> dashboard, Pi-hole page
+  - { src: adminnet, dest: lan }        # dashboard + update runner -> APs, Proxmox
+  - { src: adminnet, dest: servers }    # ntfy, collectors, metrics push
+  - { src: adminnet, dest: wan }        # updates, Pi-hole upstream DNS, modem
+
+# Single-port exceptions (fields: name, src, src_ip, dest, dest_ip, proto,
+# dest_port, target). No dest = to the router itself.
+private_firewall_rules:
+  - { name: Allow-SSH-admin-services, src: adminnet, src_ip: 10.10.98.5, dest_port: 22 }   # dashboard + runner read the router
 
 # Wi-Fi network names for the public networks (passwords: <name>_wifi_password
 # in secrets.sops.yaml).
 wifi_ssids:
   guest: example-guest
 
-# Pi-hole VM on the admin network (tofu/services reads this file too).
+# Pi-hole VM on admin-network (tofu/services reads this file too).
 pihole_vm:
-  ip: 10.10.99.53
-  gateway: 10.10.99.1
-  vlan: 99
+  ip: 10.10.98.53
+  gateway: 10.10.98.1
+  vlan: 98
 
-# Admin services VM (Wi-Fi dashboard, iperf3) on the admin network.
+# Admin services VM (Wi-Fi dashboard, iperf3) on admin-network.
 admin_services_vm:
-  ip: 10.10.99.5
-  gateway: 10.10.99.1
-  vlan: 99
+  ip: 10.10.98.5
+  gateway: 10.10.98.1
+  vlan: 98
 
 # DHCP reservations: fixed IP + DNS name (<name>.home.arpa) per device.
 # Use an address OUTSIDE the network's automatic pool (.100-.249), i.e. .2-.99.

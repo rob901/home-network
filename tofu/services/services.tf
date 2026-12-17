@@ -1,9 +1,9 @@
 # Service VMs, each from the same Debian cloud image (tofu/modules/debian-vm).
 # Software inside is managed by Ansible.
 #
-#   pihole    admin network (address in private.yml)  Pi-hole (make dns). Its
+#   pihole    admin-network (address in private.yml)  Pi-hole (make dns). Its
 #             own VM: DNS is infrastructure and must not restart with app updates.
-#   admin-services  admin network  Wi-Fi dashboard, OpenSpeedTest, iperf3
+#   admin-services  admin-network  Wi-Fi dashboard, OpenSpeedTest, iperf3
 #             (make admin-services).
 #   server-services  10.10.10.5 (servers)  line monitoring collectors, read
 #             only by Prometheus on the Mac mini (make services).
@@ -20,14 +20,14 @@ resource "proxmox_download_file" "debian" {
 
 locals {
   ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
-  # The admin network's VLAN and addresses are private: read them from
+  # admin-network's VLAN and addresses are private: read them from
   # private.yml (outside the repo) instead of committing them.
   private           = yamldecode(file(pathexpand(var.private_file)))
   pihole_vm         = local.private.pihole_vm
   admin_services_vm = local.private.admin_services_vm
 }
 
-# Pi-hole on the private admin network: the router forwards every lookup to
+# Pi-hole on admin-network (wired-only VLAN, E5 VMs only): the router forwards every lookup to
 # it, and only admin devices can open its page. A tagged NIC on the
 # VLAN-aware LAN bridge makes it an access port for that VLAN alone.
 module "pihole" {
@@ -49,7 +49,7 @@ module "pihole" {
   startup_order  = 2 # right after the router
 }
 
-# Admin apps on the private admin network: Wi-Fi dashboard + Join Guest,
+# Admin apps on admin-network: Wi-Fi dashboard + Join Guest,
 # OpenSpeedTest, iperf3 (make admin-services). Reachable from admin only.
 module "admin_services" {
   source         = "../modules/debian-vm"

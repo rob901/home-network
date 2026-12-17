@@ -51,6 +51,12 @@ config dhcp '{{ mgmt.name }}'
 
 config dhcp '{{ n.name }}'
 	option interface '{{ n.name }}'
+{% if not n.dhcp | default(true) %}
+	# static addressing only - no DHCP
+	option ignore '1'
+	option dhcpv6 'disabled'
+	option ra 'disabled'
+{% else %}
 	option start '{{ n.dhcp_start | default(dhcp_defaults.start) }}'
 	option limit '{{ n.dhcp_limit | default(dhcp_defaults.limit) }}'
 	option leasetime '{{ n.leasetime | default(dhcp_defaults.leasetime) }}'
@@ -60,6 +66,7 @@ config dhcp '{{ n.name }}'
 	option ra_slaac '1'
 	list ra_flags 'managed-config'
 	list ra_flags 'other-config'
+{% endif %}
 {% endfor %}
 
 config dhcp 'wan'

@@ -69,7 +69,7 @@ static_hosts:
   - { name: ntfy, ip: "{{ monitoring_host_ip }}" }     # Mac mini: push notifications
   - { name: metrics, ip: "{{ monitoring_host_ip }}" }  # Mac mini: hosts push their stats here
 
-# Pi-hole lives on the private admin network, so its address is private too:
+# Pi-hole lives on admin-network (private VLAN), so its address is private too:
 # pihole_vm.ip in private.yml (loaded by every playbook's load-config step).
 pihole_ip: "{{ pihole_vm.ip }}"
 

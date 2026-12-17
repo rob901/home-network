@@ -16,3 +16,4 @@
     all_networks: "{{ networks + (private_networks | default([])) }}"
     all_firewall_zones: "{{ (firewall_zones | default({})) | combine(private_firewall_zones | default({})) }}"
     all_firewall_forwardings: "{{ (firewall_forwardings | default([])) + (private_firewall_forwardings | default([])) }}"
+    all_firewall_rules: "{{ (firewall_rules | default([])) + (private_firewall_rules | default([])) }}"

@@ -5,7 +5,13 @@
      | rejectattr('key', 'in', ap_ports_disabled | default([])) | list %}
 {# Disabled ports (ap_ports_disabled) belong to no network, so they are never
    brought up: plugging in does nothing. #}
-{% set vlan_networks = all_networks | selectattr('vlan', 'defined') | list %}
+{# Networks with `aps: false` (e.g. admin-network, VMs on the E5 only) never
+   reach the APs: no bridge VLAN, no mesh VLAN, no port can join them. #}
+{% set ns = namespace(vlan_networks=[]) %}
+{% for n in all_networks if n.vlan is defined and n.aps | default(true) %}
+{% set ns.vlan_networks = ns.vlan_networks + [n] %}
+{% endfor %}
+{% set vlan_networks = ns.vlan_networks %}
 {% set mesh = mesh_enabled | default(false) %}
 
 config interface 'loopback'

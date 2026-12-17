@@ -42,6 +42,7 @@ Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is
 | Servers | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
 | Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
 | *Private admin network* | *private* | *private* | yes | yes (WPA3 only) | management — see below |
+| *admin-network* (`adminnet`) | *private* | *private* | no (static) | none — E5 VMs only, not on the APs | admin VMs: Pi-hole, admin-services |
 
 Fixed management addresses: router `.1`, Proxmox `.2`, setup laptop `.10`, APs `.11`–`.13`.
 
@@ -77,10 +78,19 @@ reasoned about without them.
 | VLAN ID, subnet, firewall zone + forwardings | `~/.config/home-network/private.yml` | No |
 | SSID name (`admin_ssid`), passphrase (`admin_wifi_password`) | `~/.config/home-network/secrets.sops.yaml` (encrypted) | No |
 | File structure / placeholder example | [`ansible/private.example.yml`](ansible/private.example.yml) | Yes |
-| Merge logic | [`ansible/playbooks/router.yml`](ansible/playbooks/router.yml) (`private_networks`, `private_firewall_zones`, `private_firewall_forwardings`) | Yes |
+| Merge logic | [`ansible/playbooks/router.yml`](ansible/playbooks/router.yml) (`private_networks`, `private_firewall_zones`, `private_firewall_forwardings`, `private_firewall_rules`) | Yes |
 
 Ansible merges `private.yml` into the public inventory at run time, so the
 router templates treat the admin network exactly like the others.
+
+**admin-network** (`adminnet` in config) is a second private VLAN for the admin
+VMs (Pi-hole, admin-services) only. It exists only on the E5 (`vmbr0`) and the
+router: `aps: false` keeps it off the APs and the mesh, there is no SSID, and
+`dhcp: false` turns DHCP off. Keeping the VMs off the Wi-Fi VLAN means the
+router's firewall sits between your devices and them (devices on the same
+VLAN talk directly, past the router). Its zone takes DHCP/DNS/ping from the
+router plus single-port rules (`private_firewall_rules`), e.g. SSH from
+admin-services for the dashboard and update runner.
 
 **Telling a new session (or future you) about it:** "The admin network is
 defined in `~/.config/home-network/private.yml` (VLAN/subnet/firewall) with
@@ -133,7 +143,7 @@ bootstrap/        one-time setup: Proxmox API token, secrets store
 image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
                   an image.conf + first-boot defaults; built by image/build.sh
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
-tofu/services/    OpenTofu stack: pihole + admin-services (admin) and server-services (servers) VMs
+tofu/services/    OpenTofu stack: pihole + admin-services (admin-network) and server-services (servers) VMs
 tofu/modules/     shared OpenTofu modules (debian-vm)
 tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
@@ -301,9 +311,9 @@ unreachable over the mesh.
 
 ## Admin services VM
 
-`admin-services` (VM 120) sits on the private admin network (a VLAN-tagged NIC
-on `vmbr0`; its address is `admin_services_vm` in `private.yml`), so only admin
-devices can open it. Debian 13 cloud image from `tofu/services`, configured by
+`admin-services` (VM 120) sits on admin-network (a VLAN-tagged NIC on `vmbr0`;
+its address is `admin_services_vm` in `private.yml`), so only admin devices can
+open it. Debian 13 cloud image from `tofu/services`, configured by
 `make admin-services` (run from admin).
 
 | Service | Address |
@@ -552,8 +562,8 @@ compose CLIs. Published ports are reachable from the network
 ## DNS filtering (Pi-hole)
 
 `pihole` (VM 121) runs Pi-hole in Docker (`make dns`). Its own VM because DNS
-is infrastructure: app updates on other VMs never touch it. It sits on the
-**private admin network** (a VLAN-tagged NIC on `vmbr0`), so its address comes
+is infrastructure: app updates on other VMs never touch it. It sits on
+**admin-network** (a VLAN-tagged NIC on `vmbr0`), so its address comes
 from `pihole_vm` in `private.yml` (read by `tofu/services` and Ansible) rather
 than this repo, and only admin devices can open its page. Other networks still
 get filtering through the router, which is the only thing that talks to it.

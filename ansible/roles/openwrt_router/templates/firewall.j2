@@ -93,6 +93,28 @@ config rule
 	option target 'ACCEPT'
 
 {% endfor %}
+# ---------- extra rules: one port to the router or one host (routers.yml + private.yml) ----------
+{% for r in all_firewall_rules %}
+config rule
+	option name '{{ r.name }}'
+	option src '{{ r.src }}'
+{% if r.src_ip is defined %}
+	option src_ip '{{ r.src_ip }}'
+{% endif %}
+{% if r.dest is defined %}
+	option dest '{{ r.dest }}'
+{% endif %}
+{% if r.dest_ip is defined %}
+	option dest_ip '{{ r.dest_ip }}'
+{% endif %}
+	option proto '{{ r.proto | default('tcp') }}'
+{% if r.dest_port is defined %}
+	option dest_port '{{ r.dest_port }}'
+{% endif %}
+	option family 'ipv4'
+	option target '{{ r.target | default('ACCEPT') }}'
+
+{% endfor %}
 # ---------- admin devices allowed into management from other networks ----------
 {% for ip in mgmt_admin_ips %}
 config rule
