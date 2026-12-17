@@ -397,9 +397,9 @@ run it, then `make mac`.
   log events, uptime.
 
 Grafana's admin password is applied when Grafana first creates its database;
-afterwards change it in Grafana. Nothing from the admin network (Wi-Fi,
-Pi-hole) goes to Grafana: those stay in their own pages, so nothing has to
-cross from admin into servers.
+afterwards change it in Grafana. Of the admin network, only the admin VMs'
+host health is pushed out (Hosts dashboard, alerts); Wi-Fi and Pi-hole data
+stay in their own pages.
 
 - **Modem exporter** (`tools/modem-exporter`, systemd): reads the cable modem's
   status page (`192.168.100.1`, Netgear CM1200) every 5 minutes - downstream
@@ -449,9 +449,10 @@ How a host's stats reach Prometheus depends on its network:
   own exporter (Homebrew `node_exporter`, started at boot by `make mac-admin`)
   listens on the Mac only; Prometheus, in Colima, reaches it as
   `host.docker.internal`.
-- **More trusted networks (management): pushed out.** Nothing may connect into
-  management, so the host runs its own agent (`roles/host_agent`, `make pve`
-  for the E5). That is node_exporter on loopback plus Prometheus in agent mode,
+- **More trusted networks (management, admin): pushed out.** Nothing may
+  connect into those networks, so the host runs its own agent
+  (`roles/host_agent`: `make pve` for the E5, `make admin-services` and
+  `make dns` for the admin VMs - host health only, no app or DNS data). That is node_exporter on loopback plus Prometheus in agent mode,
   which sends to `http://metrics.home.arpa`. Caddy accepts only `POST
   /api/v1/write`, with one login per host (`metrics_push_<host>_password` in
   secrets, bcrypt hash on the Mac). The agent keeps unsent data while the Mac
@@ -464,6 +465,50 @@ How a host's stats reach Prometheus depends on its network:
 Adding a host: add it to `monitored_hosts` (and a colour in
 `tools/grafana-dashboards/build.py`), set up its exporter, then `make mac`.
 History is kept 30 days, like everything else; it is lab data and not backed up.
+
+## Alerts (Alertmanager -> ntfy)
+
+Prometheus checks the alert rules every minute
+(`roles/mac_services/templates/prometheus-alerts.yml.j2`); **Alertmanager**
+(next to it on the Mac mini) groups them **per host** and posts to the ntfy
+alerts topic: one message per machine listing its problems, a reminder every
+12 h while still broken, and "back to normal" when it clears. ntfy turns
+Alertmanager's JSON into that message with a template
+(`roles/mac_services/files/ntfy-templates/homenet-alertmanager.yml`), priority
+included. Alertmanager has its own ntfy login (write-only on alerts).
+
+| Alert | Fires when | Wait | Priority |
+| --- | --- | --- | --- |
+| Host down | a host stops answering, or a pushed/relayed one sends nothing (every host in `monitored_hosts`, plus the router) | 5 min | 5 for the E5, router and Pi-hole; 4 others |
+| Container down | an expected container isn't running | 3 min | 5 Pi-hole, 4 others |
+| Service down | an expected systemd service isn't active | 3 min | 4 |
+| Failed unit | anything systemd marks failed (catch-all, e.g. a nightly job that errored) | 5 min | 3 |
+| Collector down | the modem, speed test or ping collector doesn't answer Prometheus | 5 min | 4 |
+| Data stopped | no pings for 10 min, no modem reading for 15 min, no speed test for two runs | - | 3 |
+
+The waits ride out planned restarts (VMs and the Mac ~1 min, the E5 ~2 min).
+Add a minute or two on top: the health check, Prometheus' read and the rule
+check each run once a minute.
+
+**One root alert instead of a flood** (inhibit rules in
+`alertmanager.yml.j2`): the router down mutes everything that reports through
+it or runs on the E5; the E5's agent down mutes the APs it reads; a host down
+mutes its own container/service/data alerts. If the router (or the whole E5)
+is down, the phone can't be reached either - the alert arrives once it is back.
+
+**What is checked on each host** (`homenet-health-metrics`, every minute,
+node_exporter's textfile collector): failed systemd units, the services in
+`host_agent_services` and the containers in `host_agent_containers` (Docker
+Compose service names), set per group in `group_vars`. On the Mac mini a boot
+service (`make mac-admin`) checks `mac_health_containers`.
+
+**Silencing** (planned work):
+`docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093 silence add host=e5 --duration=1h --comment=...`
+in `~/homenet/monitoring` on the Mac mini.
+
+Not covered yet: the Mac mini itself, Alertmanager or ntfy dying (nothing is
+left to send) - a "home stopped checking in" check from outside, later. Disk,
+temperature and the like: later, with the Android app.
 
 ## Access points (Access points dashboard)
 

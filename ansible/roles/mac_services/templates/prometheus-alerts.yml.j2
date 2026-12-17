@@ -1,0 +1,107 @@
+# {{ ansible_managed }}
+# Alert rules. Prometheus checks them every minute; Alertmanager groups the
+# alerts per host and posts them to ntfy ({{ ntfy_alert_topic }}), plus "resolved".
+# Every alert carries:
+#   host      the machine it is about (one ntfy message per host)
+#   priority  ntfy priority: 5 the house is affected, 4 something is broken,
+#             3 degraded / data missing / look when convenient
+# Waits ("for") ride out planned restarts: a VM ~1 min, the Mac ~1 min, the E5 ~2 min.
+{% set speedtest_hours = hostvars[groups['service_vms'][0]].speedtest_interval_hours %}
+groups:
+  - name: hosts
+    rules:
+      # Read directly: the exporter stops answering. Pushed or relayed: nothing
+      # has arrived for 2 min (absent_over_time) - then the 3-min wait.
+{% for h in monitored_hosts %}
+      - alert: HostDown
+        expr: (max by (host) (up{host="{{ h.host }}"}) == 0) or absent_over_time(up{host="{{ h.host }}"}[2m])
+        for: 3m
+        labels: { host: {{ h.host }}, priority: "{{ h.alert_priority | default(4) }}" }
+        annotations:
+{% if h.os == 'macos' %}
+          summary: "Mac mini stats exporter not answering"
+{% elif h.via is defined %}
+          summary: "{{ h.host }} not answering (read by {{ h.via }})"
+{% elif h.push | default(false) %}
+          summary: "{{ h.host }} stopped reporting"
+{% else %}
+          summary: "{{ h.host }} not answering"
+{% endif %}
+{% endfor %}
+
+      # The router: if it is down, nothing beyond it can report (or deliver
+      # this alert to the phone until it is back). Down + the E5 not
+      # reporting usually means the whole E5.
+      - alert: HostDown
+        expr: up{job="router"} == 0
+        for: 5m
+        labels: { host: router, priority: "5" }
+        annotations:
+          summary: "Router not answering (the router VM, or the whole E5)"
+
+  - name: health
+    rules:
+      # From the health script on each host (roles/host_agent, every minute).
+      - alert: ContainerDown
+        expr: homenet_container_running == 0
+        for: 3m
+        labels: { priority: "{% raw %}{{ if eq $labels.container \"pihole\" }}5{{ else }}4{{ end }}{% endraw %}" }
+        annotations:
+          summary: "{% raw %}container {{ $labels.container }} not running{% endraw %}"
+
+      - alert: ServiceDown
+        expr: homenet_service_active == 0
+        for: 3m
+        labels: { priority: "4" }
+        annotations:
+          summary: "{% raw %}service {{ $labels.unit }} not running{% endraw %}"
+
+      # Catch-all: anything systemd marks failed, e.g. a nightly job that errored.
+      - alert: FailedUnit
+        expr: homenet_systemd_unit_failed == 1
+        for: 5m
+        labels: { priority: "3" }
+        annotations:
+          summary: "{% raw %}{{ $labels.unit }} failed{% endraw %}"
+
+      # The health script itself stopped (its old results would look fine).
+      - alert: HealthChecksStopped
+        expr: time() - homenet_health_last_run_timestamp_seconds > 300
+        for: 5m
+        labels: { priority: "3" }
+        annotations:
+          summary: "health checks not updating (homenet-health-metrics)"
+
+  - name: data
+    rules:
+      # Line monitoring on server-services. Down collectors also show as
+      # ServiceDown / ContainerDown; these catch "running but not working".
+      - alert: CollectorDown
+        expr: up{job=~"modem|speedtest|ping"} == 0
+        for: 5m
+        labels: { host: server-services, priority: "4" }
+        annotations:
+          summary: "{% raw %}{{ $labels.job }} collector not answering Prometheus{% endraw %}"
+
+      - alert: PingDataStopped
+        expr: sum(increase(smokeping_requests_total[10m])) == 0 or absent_over_time(smokeping_requests_total[10m])
+        for: 1m
+        labels: { host: server-services, priority: "3" }
+        annotations:
+          summary: "no pings recorded for 10 min"
+
+      # The modem watchdog's own modem restart takes ~5 min.
+      - alert: ModemDataStopped
+        expr: time() - modem_last_success_timestamp_seconds > 900
+        for: 1m
+        labels: { host: server-services, priority: "3" }
+        annotations:
+          summary: "no modem readings for 15 min"
+
+      # Two scheduled runs missed ({{ speedtest_hours }} h apart) plus an hour.
+      - alert: SpeedTestStopped
+        expr: time() - speedtest_last_timestamp_seconds > {{ (speedtest_hours * 2 + 1) * 3600 }}
+        for: 5m
+        labels: { host: server-services, priority: "3" }
+        annotations:
+          summary: "no speed test result for {{ speedtest_hours * 2 + 1 }} h"

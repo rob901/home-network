@@ -1,0 +1,24 @@
+# Managed by Ansible (roles/mac_services) - local changes are overwritten
+# ntfy message template for Alertmanager's webhook (one group = one host).
+# Title: "<host>: <problem>" (or "<host>: N problems"), "<host>: back to normal"
+# when all cleared. Priority: the highest `priority` label still firing; 2 when resolved.
+title: |
+  {{- if eq .status "resolved" -}}
+  {{ .groupLabels.host }}: back to normal
+  {{- else -}}
+  {{- $n := 0 -}}
+  {{- range .alerts }}{{ if eq .status "firing" }}{{ $n = add1 $n }}{{ end }}{{ end -}}
+  {{ .groupLabels.host }}: {{ if eq $n 1 }}{{ range .alerts }}{{ if eq .status "firing" }}{{ .annotations.summary }}{{ end }}{{ end }}{{ else }}{{ $n }} problems{{ end }}
+  {{- end }}
+message: |
+  {{- range .alerts }}
+  {{ if eq .status "firing" }}🔴{{ else }}✅{{ end }} {{ .annotations.summary }}{{ if eq .status "resolved" }} (cleared){{ end }}
+  {{- end }}
+priority: |
+  {{- if eq .status "resolved" -}}
+  2
+  {{- else -}}
+  {{- $p := 1 -}}
+  {{- range .alerts }}{{ if eq .status "firing" }}{{ $q := atoi .labels.priority }}{{ if gt $q $p }}{{ $p = $q }}{{ end }}{{ end }}{{ end -}}
+  {{ $p }}
+  {{- end }}

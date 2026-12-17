@@ -1,0 +1,25 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Container health for node_exporter's textfile collector, every minute (boot
+# service {{ mac_health_daemon_label }}). Same metric as the Linux hosts
+# (roles/host_agent): homenet_container_running{container} 1/0 for each
+# expected Docker Compose service (mac_health_containers). Alerts: Mac mini.
+set -u
+out={{ mac_textfile_dir }}/health.prom
+tmp=$(mktemp "$out.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+running=$(docker ps --filter status=running --format '{% raw %}{{.Label "com.docker.compose.service"}}{% endraw %}' 2>/dev/null)
+{
+  echo "# HELP homenet_container_running Expected container is running (1) or not (0)."
+  echo "# TYPE homenet_container_running gauge"
+  for c in {{ mac_health_containers | join(' ') }}; do
+    if grep -qx "$c" <<<"$running"; then v=1; else v=0; fi
+    echo "homenet_container_running{container=\"$c\"} $v"
+  done
+  echo "# HELP homenet_health_last_run_timestamp_seconds When this script last ran."
+  echo "# TYPE homenet_health_last_run_timestamp_seconds gauge"
+  echo "homenet_health_last_run_timestamp_seconds $(date +%s)"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$out"
+trap - EXIT

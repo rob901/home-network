@@ -55,6 +55,46 @@
   ansible.builtin.command: launchctl bootstrap system {{ node_exporter_daemon_plist }}
   when: _nodeexp_loaded.rc != 0
 
+# ---- container health for alerting (every minute, read by node_exporter) ----
+- name: Health directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: staff
+    mode: "0755"
+  loop:
+    - "{{ mac_textfile_dir }}"
+    - "{{ mac_health_script | dirname }}"
+
+- name: Health script
+  ansible.builtin.template:
+    src: health-metrics.sh.j2
+    dest: "{{ mac_health_script }}"
+    owner: "{{ ansible_user }}"
+    group: staff
+    mode: "0755"
+
+- name: Check the health boot service is loaded
+  ansible.builtin.command: launchctl print system/{{ mac_health_daemon_label }}
+  register: _health_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Health boot service
+  ansible.builtin.template:
+    src: health-metrics.plist.j2
+    dest: "{{ mac_health_daemon_plist }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Restart health boot service
+
+- name: Load the health boot service
+  ansible.builtin.command: launchctl bootstrap system {{ mac_health_daemon_plist }}
+  when: _health_loaded.rc != 0
+
 # ---- weekly update: restart rule + boot services (roles/mac_updates) ----
 - name: Weekly update boot services
   ansible.builtin.include_role:

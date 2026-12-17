@@ -22,6 +22,10 @@ watchdog_cooldown_hours: 6   # at most one reboot (or "would reboot") per this
 # The update runner lives here; it never logs in to itself.
 ssh_keys_runner: false
 
+# Host stats + health (roles/host_agent): pushed out to the Mac mini, like the
+# E5 - nothing connects into the admin network. Host health only, no app data.
+host_agent_services: [wifi-web, modem-watchdog, iperf3-server]
+
 # Restart after security updates (only if needed): after the runner's slots
 # (router Thu ~03:30), so the runner is never restarted in the middle of a job.
 vm_reboot_time: "05:15"

@@ -126,6 +126,54 @@
     state: started
   when: apt_units is changed and not ansible_check_mode
 
+# ---- Service + container health (textfile collector, every minute) ----
+- name: Health script
+  ansible.builtin.template:
+    src: health.sh.j2
+    dest: /usr/local/sbin/homenet-health-metrics
+    mode: "0755"
+  register: health_script
+
+- name: Health service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/homenet-health-metrics.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=Service + container health for node_exporter
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homenet-health-metrics
+    - ext: timer
+      content: |
+        [Unit]
+        Description=Service + container health every minute
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.ext }}" }
+  register: health_units
+
+- name: Health timer running
+  ansible.builtin.systemd_service:
+    name: homenet-health-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ health_units is changed }}"
+  when: not ansible_check_mode
+
+- name: First health check
+  ansible.builtin.systemd_service:
+    name: homenet-health-metrics.service
+    state: started
+  when: (health_script is changed or health_units is changed) and not ansible_check_mode
+
 # ---- Prometheus agent (push mode only; pinned release, checked against the release's sha256sums.txt) ----
 - name: Prometheus agent
   when: host_agent_push

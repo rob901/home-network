@@ -1,7 +1,9 @@
 # Services on the Mac mini (Docker via Colima, roles/mac_docker):
-#   Prometheus + Grafana - line monitoring (collectors on server-services and
-#     the router's WAN counters). Nothing from the admin network comes here.
-#   ntfy - push notifications to the Android app (modem watchdog alerts).
+#   Prometheus + Grafana - line and host monitoring (collectors on
+#     server-services, the router's WAN counters, hosts' stats; hosts in more
+#     trusted networks push theirs in through Caddy).
+#   Alertmanager - Prometheus' alerts -> ntfy.
+#   ntfy - push notifications to the Android app.
 #   Caddy - port 80, one name per app.
 
 - name: Ping targets (public defaults + private ones, e.g. the ISP's routers)
@@ -19,6 +21,7 @@
     - "{{ mac_monitoring_dir }}/grafana-provisioning/datasources"
     - "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards"
     - "{{ mac_monitoring_dir }}/grafana-provisioning/dashboards/homenet"
+    - "{{ mac_monitoring_dir }}/ntfy-templates"
 
 - name: Prometheus config
   ansible.builtin.template:
@@ -34,14 +37,56 @@
     mode: "0644"
   register: prom_rules
 
+- name: Prometheus alert rules
+  ansible.builtin.template:
+    src: prometheus-alerts.yml.j2
+    dest: "{{ mac_monitoring_dir }}/prometheus-alerts.yml"
+    mode: "0644"
+  register: prom_alerts
+
 # Checked with Prometheus' own tool before anything restarts.
 - name: Prometheus config is valid
   ansible.builtin.command: >-
     docker run --rm -v {{ mac_monitoring_dir }}/prometheus.yml:/check.yml:ro
     -v {{ mac_monitoring_dir }}/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+    -v {{ mac_monitoring_dir }}/prometheus-alerts.yml:/etc/prometheus/alerts.yml:ro
     --entrypoint promtool {{ prometheus_image }} check config /check.yml
   changed_when: false
   when: not ansible_check_mode
+
+- name: Alertmanager config
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: "{{ mac_monitoring_dir }}/alertmanager.yml"
+    mode: "0644"
+  register: am_config
+
+# Its ntfy login: owner-only on the Mac (Colima's file sharing still lets the
+# container read it).
+- name: Alertmanager ntfy password
+  ansible.builtin.copy:
+    dest: "{{ mac_monitoring_dir }}/alertmanager-ntfy-password"
+    content: "{{ ntfy_alertmanager_password }}"
+    mode: "0600"
+  no_log: true
+  diff: false
+  register: am_pw
+
+- name: Alertmanager config is valid
+  ansible.builtin.command: >-
+    docker run --rm -v {{ mac_monitoring_dir }}/alertmanager.yml:/check.yml:ro
+    -v {{ mac_monitoring_dir }}/alertmanager-ntfy-password:/etc/alertmanager/ntfy-password:ro
+    --entrypoint amtool {{ alertmanager_image }} check-config /check.yml
+  changed_when: false
+  when: not ansible_check_mode
+
+# ntfy turns Alertmanager's JSON into a readable message (homenet-alertmanager).
+- name: ntfy message templates
+  ansible.builtin.copy:
+    src: ntfy-templates/
+    dest: "{{ mac_monitoring_dir }}/ntfy-templates/"
+    mode: "0644"
+  register: ntfy_templates
 
 - name: Grafana data source
   ansible.builtin.template:
@@ -108,7 +153,7 @@
     dest: "{{ mac_monitoring_dir }}/compose.yml"
     mode: "0644"
 
-- name: Prometheus + Grafana running
+- name: Services running
   ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
   args:
     chdir: "{{ mac_monitoring_dir }}"
@@ -125,9 +170,10 @@
   args:
     chdir: "{{ mac_monitoring_dir }}"
   loop:
-    - { svc: prometheus, changed: "{{ prom_config is changed or prom_rules is changed }}" }
+    - { svc: prometheus, changed: "{{ prom_config is changed or prom_rules is changed or prom_alerts is changed }}" }
+    - { svc: alertmanager, changed: "{{ am_config is changed or am_pw is changed }}" }
     - { svc: grafana, changed: "{{ grafana_ds is changed or grafana_dash_provider is changed }}" }
-    - { svc: ntfy, changed: "{{ ntfy_config is changed }}" }
+    - { svc: ntfy, changed: "{{ ntfy_config is changed or ntfy_templates is changed }}" }
     - { svc: caddy, changed: "{{ caddy_config is changed }}" }
   loop_control: { label: "{{ item.svc }}" }
   when: item.changed | bool and not ansible_check_mode

@@ -3,7 +3,13 @@ global:
   scrape_interval: 60s       # the modem itself is read every {{ modem_poll_seconds }}s by the exporter
 
 rule_files:
-  - /etc/prometheus/rules.yml   # host:* - the same host stats for every OS
+  - /etc/prometheus/rules.yml    # host:* - the same host stats for every OS
+  - /etc/prometheus/alerts.yml   # alerts -> Alertmanager -> ntfy
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
   # Collectors on the server-services VM (they answer only this Mac)
@@ -54,3 +60,7 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["127.0.0.1:9090"]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]

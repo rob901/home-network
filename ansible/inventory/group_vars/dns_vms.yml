@@ -28,5 +28,9 @@ pihole_blocklists:
 # `make dns` so they can be moved into private.yml.
 pihole_allowlist: []
 
+# Host stats + health (roles/host_agent): pushed out to the Mac mini, like the
+# E5. Host health only - no DNS queries or Pi-hole data leave this VM.
+host_agent_containers: [pihole]
+
 # Restart after security updates (only if needed): DNS blips ~1 min.
 vm_reboot_time: "03:20"

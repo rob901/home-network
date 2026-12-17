@@ -2,6 +2,7 @@
 # Mac mini services. Caddy on port 80 sends each name to its app:
 #   {{ grafana_url }}  Grafana (+ Prometheus behind it, {{ monitoring_keep_days }} days)
 #   http://ntfy.home.arpa      ntfy push notifications
+# Alertmanager (no port): Prometheus' alerts -> ntfy.
 # Data lives in Docker volumes in the Colima VM.
 services:
   caddy:
@@ -20,6 +21,7 @@ services:
       TZ: "{{ zonename | replace(' ', '_') }}"
     volumes:
       - ./ntfy-server.yml:/etc/ntfy/server.yml:ro
+      - ./ntfy-templates:/etc/ntfy/templates:ro   # message templates (Alertmanager's alerts)
       - ntfy-cache:/var/cache/ntfy
       - ntfy-lib:/var/lib/ntfy
 
@@ -37,7 +39,20 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+      - ./prometheus-alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
+
+  alertmanager:
+    image: {{ alertmanager_image }}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=     # one instance, no cluster
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./alertmanager-ntfy-password:/etc/alertmanager/ntfy-password:ro
+      - alertmanager-data:/alertmanager   # silences + what was already sent
 
   grafana:
     image: {{ grafana_image }}
@@ -58,6 +73,7 @@ services:
       - grafana-data:/var/lib/grafana
 
 volumes:
+  alertmanager-data:
   prometheus-data:
   grafana-data:
   ntfy-cache:

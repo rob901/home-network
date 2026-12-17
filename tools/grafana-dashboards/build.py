@@ -165,7 +165,10 @@ modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal 
 # host appears here by itself. Give it a colour in HOST_COLORS.
 pid[0] = 0
 HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05",
-               "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f"}   # checked: adjacent pairs + the 3 APs together
+               "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f",
+               "admin-services": "#7b2cbf", "pihole": "#c1121f"}
+# checked: adjacent pairs + the 3 APs together; admin-services and pihole
+# against every other colour (normal-vision ΔE >= 15, colour-blind >= 8)
 hcolors = [{"matcher": {"id": "byRegexp", "options": f"^{h}( .*)?$"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]} for h, c in HOST_COLORS.items()]
 H = 'host=~"$host"'

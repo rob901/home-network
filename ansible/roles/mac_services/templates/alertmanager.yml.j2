@@ -1,0 +1,36 @@
+# {{ ansible_managed }}
+# Alertmanager: groups Prometheus' alerts (prometheus-alerts.yml) and posts
+# them to ntfy. ntfy turns the JSON into a readable message with the
+# homenet-alertmanager template (ntfy-templates/), priority included.
+{% set via_e5 = monitored_hosts | selectattr('via', 'defined') | selectattr('via', 'equalto', 'e5') | map(attribute='host') | list %}
+{% set beyond_router = monitored_hosts | rejectattr('host', 'equalto', 'mac-mini') | map(attribute='host') | list %}
+route:
+  receiver: ntfy
+  group_by: [host]        # one message per machine, listing its problems
+  group_wait: 30s         # gather what fires together
+  group_interval: 5m      # changes to an open group: at most every 5 min
+  repeat_interval: 12h    # reminder while still broken
+
+receivers:
+  - name: ntfy
+    webhook_configs:
+      - url: "http://ntfy/{{ ntfy_alert_topic }}?template=homenet-alertmanager"
+        send_resolved: true
+        http_config:
+          basic_auth:
+            username: alertmanager
+            password_file: /etc/alertmanager/ntfy-password
+
+# One root alert instead of a flood:
+inhibit_rules:
+  # Router down (the router VM or the whole E5): everything that reports
+  # through it, or runs on the E5, is muted. Only the Mac mini stays.
+  - source_matchers: [alertname="HostDown", host="router"]
+    target_matchers: ['host=~"{{ beyond_router | join('|') }}"']
+  # The E5's agent stopped: the APs it reads are muted.
+  - source_matchers: [alertname="HostDown", host="e5"]
+    target_matchers: ['host=~"{{ via_e5 | join('|') }}"']
+  # A host down: its own container / service / data alerts are muted.
+  - source_matchers: [alertname="HostDown"]
+    target_matchers: ['alertname!="HostDown"']
+    equal: [host]

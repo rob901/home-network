@@ -1,4 +1,5 @@
-# Configure the Pi-hole VM (admin network): Debian + Docker + Pi-hole.
+# Configure the Pi-hole VM (admin network): Debian + Docker + Pi-hole, and its
+# host stats + health pushed to the Mac mini (roles/host_agent).
 #   make dns-check   # dry run with diff (the compose file's password is never shown)
 #   make dns         # apply
 - name: Configure Pi-hole VM
@@ -12,3 +13,4 @@
   roles:
     - debian_docker
     - pihole
+    - host_agent

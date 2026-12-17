@@ -24,6 +24,13 @@ colima_daemon_plist: /Library/LaunchDaemons/local.homenet.colima.plist
 # as host.docker.internal.
 node_exporter_daemon_label: local.homenet.node-exporter
 node_exporter_daemon_plist: /Library/LaunchDaemons/local.homenet.node-exporter.plist
+# Container health for alerting (roles/mac_admin): a boot service checks every
+# minute that these Compose services run; node_exporter reports it.
+mac_textfile_dir: "/Users/{{ ansible_user }}/homenet/node-exporter"
+mac_health_script: "/Users/{{ ansible_user }}/homenet/health/homenet-health-metrics"
+mac_health_daemon_label: local.homenet.health-metrics
+mac_health_daemon_plist: /Library/LaunchDaemons/local.homenet.health-metrics.plist
+mac_health_containers: [caddy, ntfy, prometheus, alertmanager, grafana]
 # pmset values applied by `make mac-admin`
 mac_power_settings:
   sleep: 0          # never sleep (display can still sleep)
@@ -35,7 +42,7 @@ mac_power_settings:
 # only path into management) - it did once, via iCloud-synced Wi-Fi passwords.
 mac_wifi_enabled: false
 
-# ---- services (roles/mac_services): Caddy, Prometheus + Grafana, ntfy ----
+# ---- services (roles/mac_services): Caddy, Prometheus + Alertmanager + Grafana, ntfy ----
 mac_monitoring_dir: "/Users/{{ ansible_user }}/homenet/monitoring"
 prometheus_image: prom/prometheus:v3.17.0   # pinned; Renovate bumps it (renovate.json)
 prometheus_max_size: 8GB
@@ -43,5 +50,6 @@ grafana_image: grafana/grafana:13.4.0       # pinned; Renovate bumps it (renovat
 grafana_port: 80                            # Caddy on the Mac; Grafana itself listens on 3000 inside its container
 caddy_image: caddy:2.11.9-alpine            # pinned; Renovate bumps it (renovate.json)
 ntfy_image: binwiederhier/ntfy:v2.38.4      # pinned; Renovate bumps it (renovate.json)
+alertmanager_image: prom/alertmanager:v0.35.1 # pinned; Renovate bumps it (renovate.json)
 ntfy_keep_hours: 72                         # missed notifications kept this long
 grafana_url: "http://grafana.home.arpa{{ '' if grafana_port | int == 80 else ':' ~ grafana_port }}"   # admin password: grafana_admin_password in secrets

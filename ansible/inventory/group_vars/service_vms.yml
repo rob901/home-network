@@ -21,3 +21,6 @@ line_ping_interval: 1s
 # Host stats + OS update status (roles/host_agent): same network as the Mac
 # mini, so Prometheus reads it directly (port in collector_ports above).
 host_agent_push: false
+# Health checks (alerts if not running): the collectors
+host_agent_services: [modem-exporter, speedtest-exporter]
+host_agent_containers: [smokeping]

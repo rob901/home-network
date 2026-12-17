@@ -11,6 +11,8 @@
     <string>/opt/homebrew/bin/node_exporter</string>
     <!-- this Mac only: Prometheus in Colima reaches it as host.docker.internal -->
     <string>--web.listen-address=127.0.0.1:{{ node_exporter_port }}</string>
+    <!-- container health (health.prom), written every minute by {{ mac_health_daemon_label }} -->
+    <string>--collector.textfile.directory={{ mac_textfile_dir }}</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

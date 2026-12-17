@@ -1,0 +1,53 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Service and container health for node_exporter's textfile collector (every
+# minute). Alerts: prometheus-alerts.yml on the Mac mini.
+#   homenet_systemd_unit_failed{unit}   1 per unit systemd marks failed (catch-all)
+#   homenet_service_active{unit}        expected services: host_agent_services
+#   homenet_container_running{container} expected containers: host_agent_containers
+#                                       (Docker Compose service names)
+set -u
+out={{ host_agent_textfile_dir }}/health.prom
+tmp=$(mktemp "$out.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+{
+  echo "# HELP homenet_systemd_unit_failed A systemd unit in the failed state."
+  echo "# TYPE homenet_systemd_unit_failed gauge"
+  n=0
+  while read -r unit _; do
+    [ -n "$unit" ] || continue
+    echo "homenet_systemd_unit_failed{unit=\"$unit\"} 1"
+    n=$((n + 1))
+  done < <(systemctl list-units --state=failed --no-legend --plain 2>/dev/null)
+  echo "# HELP homenet_systemd_failed_units Number of failed systemd units."
+  echo "# TYPE homenet_systemd_failed_units gauge"
+  echo "homenet_systemd_failed_units $n"
+
+{% if host_agent_services %}
+  echo "# HELP homenet_service_active Expected service is active (1) or not (0)."
+  echo "# TYPE homenet_service_active gauge"
+  for u in {{ host_agent_services | join(' ') }}; do
+    if systemctl is-active --quiet "$u"; then v=1; else v=0; fi
+    echo "homenet_service_active{unit=\"$u\"} $v"
+  done
+{% endif %}
+
+{% if host_agent_containers %}
+  echo "# HELP homenet_container_running Expected container is running (1) or not (0)."
+  echo "# TYPE homenet_container_running gauge"
+  running=$(docker ps --filter status=running --format '{% raw %}{{.Label "com.docker.compose.service"}}{% endraw %}' 2>/dev/null)
+  for c in {{ host_agent_containers | join(' ') }}; do
+    if grep -qx "$c" <<<"$running"; then v=1; else v=0; fi
+    echo "homenet_container_running{container=\"$c\"} $v"
+  done
+{% endif %}
+
+  echo "# HELP homenet_health_last_run_timestamp_seconds When this script last ran."
+  echo "# TYPE homenet_health_last_run_timestamp_seconds gauge"
+  echo "homenet_health_last_run_timestamp_seconds $(date +%s)"
+} > "$tmp"
+
+chmod 0644 "$tmp"
+mv "$tmp" "$out"
+trap - EXIT

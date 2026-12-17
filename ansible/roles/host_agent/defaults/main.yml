@@ -21,3 +21,8 @@ host_agent_apt_update: true   # refresh the package list before installing
 
 # OS update status (pending / security / reboot needed), checked this often
 host_agent_apt_check_every: 6h
+
+# Health checks (every minute, textfile collector; alerts on the Mac mini):
+# any failed systemd unit, plus these expected services and containers.
+host_agent_services: []     # systemd units that must be active, e.g. [modem-exporter]
+host_agent_containers: []   # Docker Compose service names that must be running

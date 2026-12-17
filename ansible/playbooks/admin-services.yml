@@ -1,6 +1,7 @@
 # Admin services VM (admin network only): Wi-Fi dashboard + Join Guest,
-# iperf3. Also sets up what the dashboard reads on the router
-# and APs. Run from the admin network.
+# iperf3, and its host stats + health pushed to the Mac mini (roles/host_agent).
+# Also sets up what the dashboard reads on the router and APs. Run from the
+# admin network.
 #   make admin-services-check   # dry run with diff
 #   make admin-services         # apply
 
@@ -37,3 +38,4 @@
       tags: always
   roles:
     - admin_services
+    - host_agent
