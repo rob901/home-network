@@ -45,3 +45,78 @@
   ansible.builtin.apt:
     update_cache: true
   when: (src_enterprise is changed or src_pve is changed or src_ceph is changed) and not ansible_check_mode
+
+# ---- VLANs that stay inside the E5 ----
+# vmbr0 allows VLANs 2-4094 on every port. Networks with `aps: false` only
+# connect VMs on the E5 to the router VM, so their VLANs are taken off the
+# physical port: even a misconfigured switch or AP port can't reach them, and
+# the router firewall stays the only way in. The numbers come from private.yml.
+# ifupdown2 merges this stanza with the nic0 one in /etc/network/interfaces;
+# Proxmox's web UI never rewrites files in interfaces.d.
+- name: VLANs kept off the physical port
+  ansible.builtin.set_fact:
+    _e5_only_vids: "{{ all_networks | selectattr('vlan', 'defined') | rejectattr('aps', 'undefined') | rejectattr('aps') | map(attribute='vlan') | map('int') | sort }}"
+
+- name: Physical port VLAN list
+  ansible.builtin.copy:
+    dest: "{{ proxmox_uplink_vids_file }}"
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host): every VLAN except the ones
+      # that live only inside the E5 (networks with aps: false).
+      iface {{ proxmox_uplink }} inet manual
+      	bridge-vids {{ _ranges | join(' ') }}
+  vars:
+    _ranges: >-
+      {%- set ns = namespace(start=2, out=[]) -%}
+      {%- for v in _e5_only_vids -%}
+        {%- if v > ns.start -%}{%- set ns.out = ns.out + [(ns.start ~ '-' ~ (v - 1)) if v - 1 > ns.start else (ns.start | string)] -%}{%- endif -%}
+        {%- set ns.start = v + 1 -%}
+      {%- endfor -%}
+      {%- if ns.start < 4094 -%}{%- set ns.out = ns.out + [ns.start ~ '-4094'] -%}{%- elif ns.start == 4094 -%}{%- set ns.out = ns.out + ['4094'] -%}{%- endif -%}
+      {{ ns.out }}
+  when: _e5_only_vids | length > 0
+  register: uplink_vids
+
+- name: No VLAN list when every network may leave the E5
+  ansible.builtin.file:
+    path: "{{ proxmox_uplink_vids_file }}"
+    state: absent
+  when: _e5_only_vids | length == 0
+  register: uplink_vids_removed
+
+# Applied with a dead-man timer: unless the checks below pass and stop it,
+# the file is removed and the network reloaded (back to all VLANs on the port).
+- name: Apply the port VLAN list (automatic undo unless confirmed)
+  ansible.builtin.shell: |
+    set -eu
+    unit=homenet-vlan-undo-$(date +%s)
+    systemd-run --quiet --unit="$unit" --on-active={{ proxmox_vlan_rollback_seconds }} \
+      /bin/sh -c 'rm -f {{ proxmox_uplink_vids_file | quote }}; ifreload -a'
+    ifreload -a
+    echo "$unit"
+  register: vlan_apply
+  when: (uplink_vids is changed or uplink_vids_removed is changed) and not ansible_check_mode
+
+- name: Port carries exactly the intended VLANs
+  ansible.builtin.shell: |
+    set -eu
+    for v in {{ _e5_only_vids | join(' ') }}; do
+      if bridge vlan show dev {{ proxmox_uplink }} vid "$v" | grep -qw "$v"; then echo "VLAN $v still on the port" >&2; exit 1; fi
+    done
+    bridge vlan show dev {{ proxmox_uplink }} vid 10 | grep -qw 10 || { echo "VLAN 10 missing on the port" >&2; exit 1; }
+  changed_when: false
+  when: vlan_apply is changed
+
+- name: A fresh SSH login to the E5 still works
+  ansible.builtin.command: >-
+    ssh -o ControlPath=none -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10
+    -i {{ lookup('ansible.builtin.env', 'SSH_KEY') | quote }}
+    {{ ansible_user }}@{{ ansible_host }} true
+  delegate_to: localhost
+  changed_when: false
+  when: vlan_apply is changed
+
+- name: Keep it (cancel the automatic undo)
+  ansible.builtin.command: systemctl stop {{ vlan_apply.stdout_lines[-1] }}.timer
+  when: vlan_apply is changed

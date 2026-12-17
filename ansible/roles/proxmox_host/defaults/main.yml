@@ -5,3 +5,10 @@
 proxmox_suite: trixie                 # Debian release under Proxmox VE 9
 proxmox_ceph_release: ceph-tentacle   # the Ceph line Proxmox set up (client packages only; Ceph itself isn't used)
 proxmox_repo_url: http://download.proxmox.com/debian
+
+# The E5's physical LAN port (cable to AP1), a port of the VLAN-aware vmbr0.
+# VLANs of networks with `aps: false` (e.g. admin-network) live only inside the
+# E5 - router VM and admin VMs - so they are kept off this port.
+proxmox_uplink: nic0
+proxmox_uplink_vids_file: /etc/network/interfaces.d/homenet-e5-only-vlans
+proxmox_vlan_rollback_seconds: 180
