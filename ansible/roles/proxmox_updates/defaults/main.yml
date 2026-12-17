@@ -1,0 +1,6 @@
+# The E5's own weekly OS update (tools/update-runner/e5_update.py).
+# Off until the first batch has been run by hand (make e5-update-now).
+e5_auto_update_enabled: false
+e5_update_announce_time: "Fri *-*-* 20:00"   # evening notice, with Postpone
+e5_update_time: "Sat *-*-* 03:45"            # 15-min warning, then install ~04:00
+e5_update_min_free_gb: 3

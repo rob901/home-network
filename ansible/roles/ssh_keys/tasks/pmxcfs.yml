@@ -11,6 +11,9 @@
     {% for k in _keys_add %}
     grep -q -F -e {{ k.split()[1] | quote }} "$new" || printf '%s\n' {{ k | quote }} >> "$new"
     {% endfor %}
+    {% if _runner_key | length > 0 and ssh_keys_runner | default(true) %}
+    grep -q -F -e {{ _runner_key.split()[1] | quote }} "$new" || printf '%s\n' {{ (((_runner_options ~ ' ') if _runner_options else '') ~ _runner_key) | quote }} >> "$new"
+    {% endif %}
     lines=$(grep -c . "$new"); valid=$(ssh-keygen -lf "$new" | wc -l)
     [ "$lines" -gt 0 ] && [ "$lines" -eq "$valid" ] || { echo "refusing: $valid of $lines lines are valid keys" >&2; exit 1; }
     if ! cmp -s "$new" "$f"; then cat "$new" > "$f"; echo CHANGED; fi

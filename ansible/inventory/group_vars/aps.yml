@@ -35,7 +35,11 @@ mesh_band: 5g
 # Extra packages installed on running APs (they're also in image/ap/image.conf for
 # fresh flashes). Fetched on the laptop - APs may have no internet - and checked
 # twice: sha256 here, then apk verifies OpenWrt's signature on the AP.
-ap_feed: https://downloads.openwrt.org/releases/25.12.6/packages/aarch64_cortex-a53
+# The feed follows the AP image's OpenWrt release (image/ap/image.conf, bumped
+# by Renovate). The pins below are only used when a package is missing - after
+# an upgrade they come with the image itself.
+ap_openwrt_version: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../image/ap/image.conf') | regex_search('OPENWRT_VERSION=(\\S+)', '\\1') | first }}"
+ap_feed: "https://downloads.openwrt.org/releases/{{ ap_openwrt_version }}/packages/aarch64_cortex-a53"
 ap_packages:
   - name: usteer
     file: packages/usteer-2025.10.04~1d6524c6-r1.apk

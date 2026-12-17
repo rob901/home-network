@@ -18,3 +18,10 @@ watchdog_sustain_minutes: 10
 watchdog_loss_pct: 20
 watchdog_slow_mbps: 400      # two speed tests in a row below this
 watchdog_cooldown_hours: 6   # at most one reboot (or "would reboot") per this
+
+# The update runner lives here; it never logs in to itself.
+ssh_keys_runner: false
+
+# Restart after security updates (only if needed): after the runner's slots
+# (router Thu ~03:30), so the runner is never restarted in the middle of a job.
+vm_reboot_time: "05:15"

@@ -48,6 +48,7 @@ monitored_hosts:
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100
 
-# Prometheus agent on push hosts (roles/host_agent): same release as the Mac mini
+# Prometheus agent on push hosts (roles/host_agent). Renovate bumps the version;
+# the download is checked against the sha256sums.txt published with the release.
+# renovate: github-releases prometheus/prometheus
 prometheus_agent_version: 3.17.0
-prometheus_agent_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427

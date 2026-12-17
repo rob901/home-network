@@ -1,0 +1,103 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Renovate opens a pull request when something pinned in this repo has a newer stable release.",
+    "FOR NOW: pull requests only - nothing merges on its own (automerge false everywhere).",
+    "To switch on auto-merge later: set top-level automerge to true (minor/patch after the wait),",
+    "and automerge true in the Pi-hole and smokeping rules (marked 'later: automerge').",
+    "Majors always wait for a human (label 'major'). The update runner on admin-services sends an",
+    "ntfy alert per open Renovate PR and deploys what is merged, in its slot (group_vars/all/updates.yml).",
+    "0.x tools: a minor bump there can be breaking - decide per tool with its own rule below."
+  ],
+  "extends": [
+    "config:recommended"
+  ],
+  "timezone": "America/New_York",
+  "enabledManagers": [
+    "custom.regex"
+  ],
+  "dependencyDashboard": true,
+  "ignoreTests": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "minimumReleaseAge": "3 days",
+  "automerge": false,
+  "customManagers": [
+    {
+      "description": "Container images pinned in group_vars: <name>_image: <image>:<tag>",
+      "customType": "regex",
+      "matchStrings": [
+        "_image:\\s*(?<depName>[^\\s:]+):(?<currentValue>[^\\s#]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "fileMatch": [
+        "^ansible/inventory/group_vars/.+\\.yml$"
+      ]
+    },
+    {
+      "description": "Binaries from GitHub releases: '# renovate: github-releases <owner/repo>' on the line above",
+      "customType": "regex",
+      "matchStrings": [
+        "# renovate: github-releases (?<depName>\\S+)\\n[a-z_]+:\\s*(?<currentValue>[^\\s#]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v?(?<version>.+)$",
+      "fileMatch": [
+        "^ansible/inventory/group_vars/.+\\.yml$"
+      ]
+    },
+    {
+      "description": "OpenWrt release of the router and AP images. GitHub tags rather than downloads.openwrt.org because the tags carry dates (needed for the 7-day wait); -rc tags are skipped as unstable.",
+      "customType": "regex",
+      "matchStrings": [
+        "OPENWRT_VERSION=(?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "openwrt/openwrt",
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "fileMatch": [
+        "^image/(router|ap)/image\\.conf$"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Majors wait for a human; the runner alerts on PRs with this label",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "labels": [
+        "major"
+      ]
+    },
+    {
+      "description": "Pi-hole: 7 days; later: automerge true (decided: every update automatic, majors and January year changes included)",
+      "matchPackageNames": [
+        "pihole/pihole"
+      ],
+      "minimumReleaseAge": "7 days",
+      "automerge": false,
+      "labels": []
+    },
+    {
+      "description": "OpenWrt: router + APs in one PR, 7 days; a new series (e.g. 26.x) is major -> waits",
+      "matchPackageNames": [
+        "openwrt/openwrt"
+      ],
+      "groupName": "OpenWrt",
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "0.x tool, decided 2026-12: smokeping_prober minor updates may be automatic; later: automerge true",
+      "matchPackageNames": [
+        "quay.io/superq/smokeping-prober"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": false
+    }
+  ]
+}

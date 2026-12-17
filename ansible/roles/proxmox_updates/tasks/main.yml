@@ -1,0 +1,134 @@
+# The E5 updates itself: a runner inside a VM would be switched off by the
+# E5's own restart. Weekly: evening notice -> 15-min warning (Postpone) ->
+# full upgrade -> restart only if needed -> self-check after boot -> ntfy.
+- name: Updater directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /usr/local/lib/homenet-e5-update, mode: "0755" }
+    - { path: /etc/homenet-e5-update, mode: "0700" }
+    - { path: /var/lib/homenet-e5-update, mode: "0700" }
+
+- name: Updater scripts
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/update-runner/{{ item }}"
+    dest: "/usr/local/lib/homenet-e5-update/{{ item }}"
+    mode: "0644"
+  loop: [e5_update.py, homenet_ntfy.py]
+
+- name: ntfy logins (the E5's own + the phone buttons')
+  ansible.builtin.copy:
+    dest: "/etc/homenet-e5-update/{{ item.name }}"
+    content: "{{ item.content }}"
+    mode: "0600"
+  loop:
+    - { name: ntfy-password, content: "{{ ntfy_e5_password }}" }
+    - { name: buttons-auth, content: "buttons:{{ ntfy_buttons_password }}" }
+  loop_control: { label: "{{ item.name }}" }
+  no_log: true
+
+- name: Updater settings
+  ansible.builtin.copy:
+    dest: /etc/default/homenet-e5-update
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_updates) - changes here are overwritten
+      NTFY_URL={{ ntfy_url }}
+      NTFY_USER=e5
+      NTFY_PASSWORD_FILE=/etc/homenet-e5-update/ntfy-password
+      BUTTONS_AUTH_FILE=/etc/homenet-e5-update/buttons-auth
+      ALERT_TOPIC={{ ntfy_alert_topic }}
+      CONTROL_TOPIC={{ ntfy_control_topic }}
+      ROUTER_IP={{ hostvars['router'].ansible_host }}
+      MIN_FREE_GB={{ e5_update_min_free_gb }}
+      AGENT_UNIT=prometheus-agent
+
+- name: homenet-e5-update command
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/homenet-e5-update
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # homenet-e5-update check | announce | run [--now] | postboot
+      set -a; . /etc/default/homenet-e5-update; set +a
+      exec python3 /usr/local/lib/homenet-e5-update/e5_update.py "$@"
+
+- name: Updater services + timers
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: homenet-e5-update.service
+      content: |
+        [Unit]
+        Description=E5 weekly OS update (warning, install, restart if needed)
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homenet-e5-update run
+        TimeoutStartSec=2h
+    - name: homenet-e5-update.timer
+      content: |
+        [Unit]
+        Description=E5 weekly OS update
+        [Timer]
+        OnCalendar={{ e5_update_time }}
+        AccuracySec=1min
+        Persistent=false
+        [Install]
+        WantedBy=timers.target
+    - name: homenet-e5-update-announce.service
+      content: |
+        [Unit]
+        Description=E5 weekly OS update: evening notice
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homenet-e5-update announce
+    - name: homenet-e5-update-announce.timer
+      content: |
+        [Unit]
+        Description=E5 weekly OS update: evening notice
+        [Timer]
+        OnCalendar={{ e5_update_announce_time }}
+        AccuracySec=1min
+        Persistent=false
+        [Install]
+        WantedBy=timers.target
+    # After a restart the updater caused: wait for the VMs, check, report.
+    - name: homenet-e5-postboot.service
+      content: |
+        [Unit]
+        Description=E5 self-check after an update restart
+        After=network-online.target pve-guests.service
+        Wants=network-online.target
+        ConditionPathExists=/var/lib/homenet-e5-update/restart.json
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homenet-e5-update postboot
+        TimeoutStartSec=30min
+        [Install]
+        WantedBy=multi-user.target
+  loop_control: { label: "{{ item.name }}" }
+  register: e5_units
+
+- name: Self-check after restarts (always on)
+  ansible.builtin.systemd_service:
+    name: homenet-e5-postboot.service
+    enabled: true
+    daemon_reload: "{{ e5_units is changed }}"
+  when: not ansible_check_mode
+
+- name: Weekly timers ({{ 'on' if e5_auto_update_enabled else 'off until the first batch is done by hand' }})
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: "{{ e5_auto_update_enabled }}"
+    state: "{{ 'started' if e5_auto_update_enabled else 'stopped' }}"
+    daemon_reload: "{{ e5_units is changed }}"
+  loop: [homenet-e5-update.timer, homenet-e5-update-announce.timer]
+  when: not ansible_check_mode

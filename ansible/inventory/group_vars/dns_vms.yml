@@ -4,7 +4,7 @@
 # Its address is private (pihole_vm in private.yml), read straight from the
 # file because it is needed to connect, before load-config runs.
 ansible_host: "{{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOMENET_PRIVATE', default='~/.config/home-network/private.yml') | expanduser) | from_yaml).pihole_vm.ip }}"
-pihole_image: pihole/pihole:2026.11.0   # pinned; bump deliberately
+pihole_image: pihole/pihole:2026.11.0   # pinned; Renovate bumps it (renovate.json)
 pihole_upstreams:           # Quad9: privacy-focused, blocks known malware domains
   - 9.9.9.9
   - 149.112.112.112
@@ -27,3 +27,6 @@ pihole_blocklists:
 # deleted here. Allows made in the admin page are left alone and listed by
 # `make dns` so they can be moved into private.yml.
 pihole_allowlist: []
+
+# Restart after security updates (only if needed): DNS blips ~1 min.
+vm_reboot_time: "03:20"

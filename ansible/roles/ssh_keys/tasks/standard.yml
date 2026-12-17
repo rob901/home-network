@@ -18,3 +18,13 @@
     state: absent
   loop: "{{ ssh_keys_cleanup_users | product(_keys_retire) | list }}"
   loop_control: { label: "{{ item.0 }}: {{ item.1.split()[2] | default(item.1.split()[0]) }}" }
+
+- name: Authorize the update runner's key
+  ansible.posix.authorized_key:
+    user: "{{ ssh_keys_user }}"
+    key: "{{ _runner_key }}"
+    key_options: "{{ _runner_options or omit }}"
+    path: "{{ ssh_keys_path | default(omit) }}"
+    manage_dir: "{{ ssh_keys_path is not defined }}"
+    state: present
+  when: _runner_key | length > 0 and ssh_keys_runner | default(true)

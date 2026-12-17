@@ -23,11 +23,17 @@ if [ ! -f "$AGE_KEY" ]; then
 fi
 RECIPIENT="$(age-keygen -y "$AGE_KEY")"
 
+# Written once. Later recipients (the update runner's key, added by
+# bootstrap/runner-init.sh) must survive a re-run, so an existing file stays.
+if [ ! -f "$DIR/.sops.yaml" ]; then
 cat > "$DIR/.sops.yaml" <<EOF
 creation_rules:
   - path_regex: secrets\.sops\.yaml$
     age: $RECIPIENT
 EOF
+elif ! grep -q "$RECIPIENT" "$DIR/.sops.yaml"; then
+  echo "warning: $DIR/.sops.yaml does not list your age key ($RECIPIENT)" >&2
+fi
 
 gen() { (set +o pipefail; LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}"); }  # head closes the pipe early; that's expected
 

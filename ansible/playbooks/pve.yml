@@ -1,9 +1,9 @@
-# Proxmox host (E5): package sources (roles/proxmox_host) and host stats for
-# the Hosts dashboard - node_exporter on loopback + Prometheus agent pushing
-# to the Mac mini (roles/host_agent).
+# Proxmox host (E5): package sources (roles/proxmox_host), host stats for the
+# Hosts dashboard - node_exporter on loopback + Prometheus agent pushing to the
+# Mac mini (roles/host_agent) - and its own weekly OS update (roles/proxmox_updates).
 #   make pve-check   # dry run with diff
 #   make pve         # apply
-- name: Proxmox host - package sources + stats agent
+- name: Proxmox host - package sources, stats agent, own updates
   hosts: proxmox
   pre_tasks:
     - name: Load config
@@ -12,3 +12,4 @@
   roles:
     - proxmox_host
     - host_agent
+    - proxmox_updates

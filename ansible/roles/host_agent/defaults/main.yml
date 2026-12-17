@@ -9,8 +9,9 @@ host_agent_name: "{{ inventory_hostname }}"   # the `host` label; must be in mon
 host_agent_push: true
 host_agent_listen: "{{ '127.0.0.1' if host_agent_push else '0.0.0.0' }}"
 
-# Agent release: prometheus_agent_version / _sha256 in group_vars/all/monitoring.yml
+# Agent release: prometheus_agent_version in group_vars/all/monitoring.yml
 prometheus_agent_url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_agent_version }}/prometheus-{{ prometheus_agent_version }}.linux-amd64.tar.gz"
+prometheus_agent_checksum_url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_agent_version }}/sha256sums.txt"
 prometheus_agent_port: 9091          # its own status page, loopback only
 
 # LVM-thin pools (Proxmox local-lvm): node_exporter can't see how full they are

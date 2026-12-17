@@ -1,0 +1,16 @@
+# Update runner on admin-services: deploys what Renovate merged, in time slots
+# (group_vars/all/updates.yml). Needs `make runner-init` once (its keys), and
+# `make ssh-keys` so every device accepts its key. Run from the admin network.
+#   make runner-check   # dry run with diff
+#   make runner         # apply (also refreshes its copy of the secrets file)
+- name: Update runner
+  hosts: admin_service_vms
+  gather_facts: false
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - update_runner

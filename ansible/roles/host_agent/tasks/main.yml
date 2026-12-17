@@ -126,7 +126,7 @@
     state: started
   when: apt_units is changed and not ansible_check_mode
 
-# ---- Prometheus agent (push mode only; pinned release, sha256 checked) ----
+# ---- Prometheus agent (push mode only; pinned release, checked against the release's sha256sums.txt) ----
 - name: Prometheus agent
   when: host_agent_push
   block:
@@ -143,7 +143,7 @@
       ansible.builtin.get_url:
         url: "{{ prometheus_agent_url }}"
         dest: /opt/prometheus-agent/prometheus.tar.gz
-        checksum: "sha256:{{ prometheus_agent_sha256 }}"
+        checksum: "sha256:{{ prometheus_agent_checksum_url }}"
         mode: "0644"
       register: agent_tgz
 

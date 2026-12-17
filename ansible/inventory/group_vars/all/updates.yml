@@ -2,7 +2,7 @@
 # server-services) compares with the newest release. `current` is read from the
 # pin in this repo, so the list can't drift from what is deployed.
 #   source: github:<owner/repo> (latest release) | openwrt (latest stable) | none (not checked)
-update_check_time: "*-*-* 06:15"   # daily, after the night's quiet hours
+update_check_time: "*-*-* 01:30"   # daily, before the update slots (02:00 on)
 
 tracked_software:
   - component: OpenWrt (router)
@@ -50,3 +50,113 @@ tracked_software:
     kind: binary
     current: "{{ hostvars[groups['service_vms'][0]].speedtest_cli_url | regex_search('ookla-speedtest-([0-9.]+)-', '\\1') | first }}"
     source: none
+  - component: SOPS (update runner)
+    runs_on: admin-services
+    kind: binary
+    current: "{{ runner_sops_version }}"
+    source: github:getsops/sops
+
+# ---------------------------------------------------------------------------
+# Automatic updates. Renovate (renovate.json) bumps the pins above in the repo;
+# the update runner on admin-services (roles/update_runner) deploys what was
+# merged, each job in its own time slot (Eastern time; the VMs' clock zone).
+# A job runs only when files it watches changed since it last deployed.
+# The E5's own OS updates are not here: roles/proxmox_updates, on the E5.
+# Debian security updates on the VMs: vm_upgrade_* (roles/debian_docker).
+# ---------------------------------------------------------------------------
+runner_repo_url: https://github.com/rob901/home-network.git
+runner_github_repo: rob901/home-network
+runner_branch: main
+# renovate: github-releases getsops/sops
+runner_sops_version: 3.13.3
+
+runner_slots:                       # slot: systemd OnCalendar
+  nightly: "*-*-* 02:00"
+  dns:     "Tue *-*-* 03:00"
+  aps:     "Wed *-*-* 03:00"
+  router:  "Thu *-*-* 03:15"        # 15-min warning first, upgrade ~03:30
+runner_announce:                    # evening-before notice (with Postpone)
+  router:  "Wed *-*-* 20:00"
+runner_majors_slot: nightly         # where open Renovate PRs are checked
+# ntfy per open Renovate PR: "all" while Renovate only opens PRs (auto-merge
+# off, renovate.json); switch to "major" when auto-merge is turned on.
+runner_pr_alerts: all
+
+# Firmware rollouts flash nothing until armed (after their first supervised run).
+runner_firmware_armed: false
+
+# Access points, upgraded one at a time: mesh leaves first, the wired AP last,
+# so a failure stops the rollout before the AP the others depend on.
+runner_ap_order: [ap3, ap2, ap1]
+runner_router_vmid: 100           # tofu/core var.router_vm_id
+
+runner_jobs:
+  - name: mac
+    title: Mac mini services (Grafana, Prometheus, Caddy, ntfy)
+    slot: nightly
+    kind: deploy
+    target: mac
+    impact: Dashboards and alerts blip for ~30 s.
+    paths: [ansible/inventory/group_vars/mac_hosts.yml, ansible/inventory/group_vars/all/monitoring.yml,
+            ansible/roles/mac_services/*, ansible/roles/mac_docker/*]
+    checks:
+      - { name: Grafana, url: "http://grafana.home.arpa/api/health" }
+      - { name: ntfy, url: "http://ntfy.home.arpa/v1/health" }
+      - name: containers running
+        ssh: "{{ mac_user | default('') }}@mac-mini.home.arpa"
+        cmd: "PATH=/opt/homebrew/bin:$PATH docker ps --filter status=running --format '{{ '{{' }}.Names{{ '}}' }}'"
+        expect: [prometheus, grafana, caddy, ntfy]
+  - name: services
+    title: server-services (line monitoring)
+    slot: nightly
+    kind: deploy
+    target: services
+    impact: Short gap in the line graphs.
+    paths: [ansible/inventory/group_vars/service_vms.yml, ansible/inventory/group_vars/all/monitoring.yml,
+            ansible/inventory/group_vars/all/updates.yml, ansible/roles/monitoring/*, ansible/roles/host_agent/*,
+            ansible/roles/update_checks/*, tools/modem-exporter/*, tools/speedtest-exporter/*, tools/update-checker/*]
+  - name: e5-agent
+    title: E5 stats agent
+    slot: nightly
+    kind: deploy
+    target: pve
+    impact: Short gap in the E5's graphs.
+    paths: [ansible/inventory/group_vars/proxmox.yml, ansible/inventory/group_vars/all/monitoring.yml,
+            ansible/roles/host_agent/*, ansible/roles/proxmox_host/*, ansible/roles/proxmox_updates/*,
+            tools/update-runner/e5_update.py, tools/update-runner/homenet_ntfy.py]
+  - name: images
+    title: OpenWrt images (router + APs)
+    slot: nightly
+    kind: images
+    impact: Nothing changes on the devices; the images are built for their slots.
+    paths: [image/*]
+    timeout: 7200
+  - name: dns
+    title: Pi-hole
+    slot: dns
+    kind: deploy
+    target: dns
+    impact: DNS blips for ~30-60 s.
+    paths: [ansible/inventory/group_vars/dns_vms.yml, ansible/roles/pihole/*]
+    checks:
+      - { name: Pi-hole answers, dns: "{{ pihole_vm.ip | default('') }}" }
+  - name: aps
+    title: Access points (OpenWrt)
+    slot: aps
+    kind: aps
+    armed: "{{ runner_firmware_armed }}"
+    impact: One AP off for ~3 min at a time; devices roam to the others.
+    paths: [image/ap/*]
+  - name: router
+    title: Router (OpenWrt)
+    slot: router
+    kind: router
+    armed: "{{ runner_firmware_armed }}"
+    announce: true
+    impact: The whole network is down for ~2-3 min; a snapshot is taken first and restored if anything fails.
+    paths: [image/router/*]
+
+runner_router_checks:
+  - { name: internet, ping: 1.1.1.1 }
+  - { name: Pi-hole, dns: "{{ pihole_vm.ip | default('') }}" }
+  - { name: E5 reachable, ssh: "root@{{ hostvars['pve'].ansible_host }}", cmd: "true" }

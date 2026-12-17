@@ -1,0 +1,3 @@
+# Devices the runner logs in to; their host keys are copied from the laptop.
+runner_ssh_hosts: "{{ ['router', 'pve', 'ap1', 'ap2', 'ap3', 'server-services', 'pihole', 'mac-mini']
+                      | map('extract', hostvars, 'ansible_host') | list }}"

@@ -1,0 +1,6 @@
+# Debian security updates (unattended-upgrades) run in the night window;
+# the VM restarts afterwards only if an update needs it. Times per VM group
+# can be overridden (group_vars).
+vm_upgrade_download_time: "*-*-* 02:00"
+vm_upgrade_time: "*-*-* 02:30"
+vm_reboot_time: "03:00"

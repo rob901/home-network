@@ -15,7 +15,7 @@ speedtest_interval_hours: 4
 speedtest_cli_url: https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-x86_64.tgz
 speedtest_cli_sha256: 5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
 
-smokeping_image: quay.io/superq/smokeping-prober:v0.12.0   # pinned; bump deliberately
+smokeping_image: quay.io/superq/smokeping-prober:v0.12.0   # pinned; Renovate bumps it (renovate.json)
 line_ping_interval: 1s
 
 # Host stats + OS update status (roles/host_agent): same network as the Mac

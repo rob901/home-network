@@ -29,6 +29,46 @@
     state: started
   loop: [qemu-guest-agent, docker, unattended-upgrades]
 
+# ---- security updates: in the night window, restart only when needed ----
+- name: Automatic security updates restart the VM if needed, at a set time
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52homenet-unattended
+    mode: "0644"
+    content: |
+      // Managed by Ansible (roles/debian_docker) - changes here are overwritten
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ vm_reboot_time }}";
+
+- name: Timer drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    mode: "0755"
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+
+- name: Update timers moved into the night window
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.timer }}.d/homenet.conf"
+    mode: "0644"
+    content: |
+      [Timer]
+      OnCalendar=
+      OnCalendar={{ item.when }}
+      RandomizedDelaySec=0
+  loop:
+    - { timer: apt-daily.timer, when: "{{ vm_upgrade_download_time }}" }
+    - { timer: apt-daily-upgrade.timer, when: "{{ vm_upgrade_time }}" }
+  loop_control: { label: "{{ item.timer }}" }
+  register: apt_timers
+
+- name: Timers pick up the new times
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  when: apt_timers is changed and not ansible_check_mode
+
 # ---- log limits: nothing older than 30 days, and capped in size ----
 - name: journald drop-in directory
   ansible.builtin.file:

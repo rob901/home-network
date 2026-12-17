@@ -25,17 +25,19 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns pve-check pve mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
 	@echo "  bootstrap-token  create Proxmox API token for OpenTofu -> .env"
 	@echo "  secrets-init     create encrypted secrets store in ~/.config (outside repo)"
 	@echo "  ansible-deps     install Ansible collections"
+	@echo "  runner-init      create the update runner's keys + ntfy logins (in secrets)"
 	@echo "Secrets"
 	@echo "  secrets-edit     view/edit secrets (decrypts in your \$$EDITOR)"
 	@echo "  wifi-passwords   show each Wi-Fi network name with its password"
 	@echo "  ntfy-phone       login for the ntfy Android app (notifications)"
+	@echo "  runner-key       show the update runner's age key (it is also in the backup)"
 	@echo "  backup           everything outside the repo -> ~/Downloads/files.zip (keep it offline)"
 	@echo "Infrastructure (OpenTofu, STACK=$(STACK); STACK=services for the service VMs)"
 	@echo "  init / plan / apply   (extra tofu args: make plan ARGS='...')"
@@ -59,7 +61,12 @@ help:
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
 	@echo "  dns              apply Pi-hole VM configuration"
 	@echo "  pve-check        dry run for the Proxmox host (E5): package sources + stats agent"
-	@echo "  pve              apply: E5 package sources (no-subscription) + host stats agent"
+	@echo "  pve              apply: E5 package sources (no-subscription) + host stats agent + own updater"
+	@echo "  e5-update-check  what the E5's weekly update would install (installs nothing)"
+	@echo "  e5-update-now    install the E5's updates now, restarting if needed (asks first)"
+	@echo "Automatic updates (runner on admin-services; slots in group_vars/all/updates.yml)"
+	@echo "  runner-check     dry run for the update runner"
+	@echo "  runner           apply the update runner (also refreshes its copy of the secrets)"
 	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Prometheus, Grafana)"
 	@echo "  mac              apply Mac mini configuration"
 	@echo "  mac-admin        one-time Mac admin setup (power, start Colima at boot); asks for the Mac password"
@@ -195,6 +202,28 @@ pve-check:
 
 pve:
 	$(ANSIBLE) playbooks/pve.yml --diff
+
+# ---- automatic updates ----
+runner-init:
+	@bootstrap/runner-init.sh
+
+# The runner's private age key (prints to your terminal only)
+runner-key:
+	@cd $(dir $(HOMENET_SECRETS)) && sops -d --extract '["runner_age_key"]' $(notdir $(HOMENET_SECRETS))
+
+runner-check:
+	$(ANSIBLE) playbooks/runner.yml --check --diff
+
+runner:
+	$(ANSIBLE) playbooks/runner.yml --diff
+
+e5-update-check:
+	$(SSH) $(PVE_HOST) homenet-e5-update check
+
+# Interactive: shows what will be installed, asks, then runs with the same
+# script as the weekly timer (warning on ntfy, restart if needed, self-check).
+e5-update-now:
+	$(SSH) -t $(PVE_HOST) homenet-e5-update run --now
 
 wifi-status:
 	@tools/wifi-status.sh

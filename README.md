@@ -465,13 +465,74 @@ only: nothing installs from here.
   and when it last checked and last installed. It reaches Prometheus like
   the host's other stats.
 - **Pinned software** (`roles/update_checks`, on server-services): daily at
-  06:15 it compares each version pinned in the repo (`tracked_software` in
+  01:30 it compares each version pinned in the repo (`tracked_software` in
   `group_vars/all/updates.yml`: containers, the E5's agent, OpenWrt images)
   with the newest release on GitHub or downloads.openwrt.org.
 
 server-services is in host monitoring too (read directly; its firewall allows
 only the Mac mini). Not covered yet: the Mac mini's macOS, the admin-network
 VMs, the Windows PC.
+
+## Automatic updates
+
+Lowest impact first, all in the 2-6 AM (Eastern) window. Every change that
+takes the network down is announced on ntfy first, with a **Postpone a week**
+button, and checked afterwards.
+
+| What | Done by | When | Notes |
+| --- | --- | --- | --- |
+| Grafana, Prometheus, Caddy, ntfy (Mac mini); smokeping (server-services); E5 stats agent | Renovate → runner | nightly 02:00 | 3 days after release |
+| VM operating systems (server-services, admin-services, Pi-hole) | each VM (Debian `unattended-upgrades`) | 02:30; restart only if needed: 03:00 / 05:15 / 03:20 | security updates |
+| Pi-hole | Renovate → runner | Tue 03:00 | 7 days after release; DNS checked afterwards |
+| Access points | Renovate → runner builds the images | Wed 03:00, one AP at a time (ap3, ap2, ap1) | OpenWrt releases, 7 days after release |
+| Router | Renovate → runner builds the image | Thu 03:15 warning, ~03:30 upgrade | ntfy Wed 20:00; Proxmox snapshot first, rolled back if anything fails |
+| E5 (Proxmox OS) | the E5 itself | Sat 03:45 warning, ~04:00 install | ntfy Fri 20:00; restart only if needed; self-check after boot |
+
+**Renovate** (GitHub app; `renovate.json`) watches every version pinned in the
+repo: container images in `group_vars`, binaries marked
+`# renovate: github-releases`, and OpenWrt (`image/*/image.conf`, from
+OpenWrt's release tags). It opens a pull request per update, once the
+release is 3 days old (Pi-hole and OpenWrt 7). **For now it only opens pull
+requests**: you merge them, and the runner sends an ntfy alert per open one
+(`runner_pr_alerts: all`). The agreed end state, switched on later in
+`renovate.json` (see its description): minor and patch updates merge on their
+own; **major** updates (label `major`) wait for you, except Pi-hole (all
+automatic); then `runner_pr_alerts: major`. A `0.x` tool gets its own rule.
+
+**The update runner** (`tools/update-runner/runner.py`, `roles/update_runner`,
+on admin-services, the only network that reaches every device) pulls the
+public repo each night. Each job watches some files; when they changed since
+the job last deployed, it runs in its slot: the same `make` target as by hand
+(`mac`, `services`, `pve`, `dns`), image builds, or the OpenWrt rollouts.
+Then health checks, and the result goes to ntfy. A failed job keeps its last
+good commit and is tried again in its next slot. Nightly, it also sends one
+ntfy alert per open Renovate pull request (majors only, once auto-merge is on). Jobs and slots:
+`runner_jobs` / `runner_slots` in `group_vars/all/updates.yml`.
+
+- It has **its own keys**, so yours never leave the laptop: an age key (the
+  secrets file is encrypted to yours and the runner's) and an SSH key that
+  devices accept only from admin-services' address (OpenWrt's dropbear has no
+  such option). Both live in the secrets file (`make runner-init` created
+  them; `make runner-key` shows the age key; `make backup` covers them).
+- `make runner` installs it and copies the encrypted secrets file and
+  `private.yml` to it. **Run it again after changing secrets or `private.yml`.**
+- On admin-services: `homenet-runner status` (what is waiting), logs in
+  `/var/lib/homenet-runner/logs/`.
+- The router and AP rollouts are **not armed** (`runner_firmware_armed: false`)
+  until their first supervised run. Until then they build the images and say
+  so on ntfy, but flash nothing.
+
+**The E5 updates itself** (`roles/proxmox_updates`): a runner inside a VM would
+be switched off by the E5's own restart. `homenet-e5-update` does pre-checks
+(disk space, no backup running, dpkg healthy), the full upgrade, then restarts
+only for a new kernel, C library, systemd or firmware. After the restart it
+checks the VMs, router, internet, DNS and stats, then reports "back after N
+min". `make e5-update-check` shows what is waiting; `make e5-update-now` runs
+it by hand (asks first). The weekly timers stay off until
+`e5_auto_update_enabled: true` (group_vars/proxmox.yml).
+
+Not automatic yet: Homebrew on the Mac mini (node_exporter, Colima), macOS,
+the modem (Comcast pushes its firmware).
 
 ## Mac mini (servers network)
 
@@ -566,6 +627,8 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Device blocking / timed pauses from the dashboard
 - [x] Grafana dashboards (internet line, cable modem)
 - [x] Host monitoring: Mac mini + E5 (Hosts dashboard); Windows next
+- [x] Update status (Updates dashboard)
+- [x] Automatic updates: Renovate + update runner, VM security updates, E5 self-update (first E5 batch by hand; router/AP rollouts armed after a supervised run)
 - [ ] WireGuard, SQM
 
 Design notes and the original build plan: [Home Network Build & Flash Plan](<Home Network Build & Flash Plan — OpenWrt.md>).

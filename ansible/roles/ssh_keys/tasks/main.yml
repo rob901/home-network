@@ -8,6 +8,14 @@
     _all_files: "{{ (ssh_key_files + ssh_retired_key_files) | map('expanduser') | unique | list }}"
     _keyfile_contents: "{{ dict(_all_files | zip(query('ansible.builtin.file', *_all_files))) }}"
 
+# The update runner (admin-services) logs in with its own key, accepted only
+# from admin-services' address. OpenWrt's dropbear has no from= option, so
+# there the key is plain. Created by `make runner-init` (secrets).
+- name: Update runner's key
+  ansible.builtin.set_fact:
+    _runner_key: "{{ runner_ssh_public_key | default('') | trim }}"
+    _runner_options: "{{ '' if 'openwrt' in group_names else 'from=\"' ~ admin_services_vm.ip ~ '\"' }}"
+
 - name: Refuse changes that could lock us out
   ansible.builtin.assert:
     that:

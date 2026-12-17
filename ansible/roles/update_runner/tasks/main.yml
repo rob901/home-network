@@ -1,0 +1,253 @@
+# Update runner on admin-services (tools/update-runner/runner.py): pulls the
+# public repo each night and deploys what Renovate merged, in time slots
+# (group_vars/all/updates.yml). It runs the same `make` targets as the laptop,
+# so it gets its own copies of what they need: its own SSH key and age key
+# (both from `make runner-init`), the encrypted secrets file and private.yml.
+# admin-services is the only network that may reach every device.
+
+- name: The runner's keys exist (make runner-init)
+  ansible.builtin.assert:
+    that:
+      - runner_age_key is defined
+      - runner_ssh_key is defined
+      - runner_ssh_public_key is defined
+      - ntfy_runner_password is defined
+    fail_msg: "Run `make runner-init` first (creates the runner's keys in the secrets file)."
+    quiet: true
+
+- name: Packages
+  ansible.builtin.apt:
+    name: [git, make, ansible, age, bind9-dnsutils, iputils-ping]
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: SOPS (pinned release, checked against its published checksums)
+  ansible.builtin.get_url:
+    url: "https://github.com/getsops/sops/releases/download/v{{ runner_sops_version }}/sops-v{{ runner_sops_version }}.linux.amd64"
+    dest: /usr/local/bin/sops
+    checksum: "sha256:https://github.com/getsops/sops/releases/download/v{{ runner_sops_version }}/sops-v{{ runner_sops_version }}.checksums.txt"
+    mode: "0755"
+
+- name: Runner account (can use Docker, for the image builds)
+  ansible.builtin.user:
+    name: homenet-runner
+    system: true
+    home: /var/lib/homenet-runner
+    create_home: true
+    shell: /usr/sbin/nologin
+    groups: [docker]
+    append: true
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/homenet-runner, group: homenet-runner, mode: "0750" }
+    - { path: /usr/local/lib/homenet-runner, mode: "0755" }
+    - { path: /var/lib/homenet-runner, owner: homenet-runner, group: homenet-runner, mode: "0750" }
+    - { path: /var/lib/homenet-runner/.ssh, owner: homenet-runner, group: homenet-runner, mode: "0700" }
+
+# ---- keys + config the playbooks need (secret ones: no_log) ----
+- name: Runner's age key + SSH key + ntfy logins
+  ansible.builtin.copy:
+    dest: "/etc/homenet-runner/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: "{{ item.owner | default('root') }}"
+    group: homenet-runner
+    mode: "{{ item.mode | default('0640') }}"
+  loop:
+    - { name: age.key, content: "{{ runner_age_key | trim }}\n" }
+    - { name: ssh_key, content: "{{ runner_ssh_key | trim }}\n", owner: homenet-runner, mode: "0600" }
+    - { name: ntfy-password, content: "{{ ntfy_runner_password }}" }
+    - { name: buttons-auth, content: "buttons:{{ ntfy_buttons_password }}" }
+  loop_control: { label: "{{ item.name }}" }
+  no_log: true
+
+- name: Encrypted secrets file + private.yml (copies of the laptop's)
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/etc/homenet-runner/{{ item.name }}"
+    group: homenet-runner
+    mode: "0640"
+  loop:
+    - { name: secrets.sops.yaml, src: "{{ lookup('ansible.builtin.env', 'HOMENET_SECRETS') }}" }
+    - { name: private.yml, src: "{{ lookup('ansible.builtin.env', 'HOMENET_PRIVATE') }}" }
+  loop_control: { label: "{{ item.name }}" }
+
+# Public keys baked into images the runner builds: yours + the runner's, so a
+# freshly flashed device accepts both (an upgrade keeps the device's own list).
+- name: Keys for the images it builds
+  ansible.builtin.copy:
+    dest: /etc/homenet-runner/image_keys.pub
+    mode: "0644"
+    content: |
+      {{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'SSH_KEY') ~ '.pub') | trim }}
+      {{ runner_ssh_public_key | trim }}
+
+# Host keys come from this laptop's known_hosts (already trusted), so the
+# runner never has to accept a key blindly.
+- name: Known host keys (from the laptop)
+  ansible.builtin.command: ssh-keygen -F {{ item | quote }}
+  loop: "{{ runner_ssh_hosts }}"
+  delegate_to: localhost
+  register: kh
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Every device has a known host key
+  ansible.builtin.assert:
+    that: missing | length == 0
+    fail_msg: "No host key on this laptop for: {{ missing | join(', ') }} (ssh to it once first)."
+    quiet: true
+  vars:
+    missing: "{{ kh.results | selectattr('stdout', 'equalto', '') | map(attribute='item') | list }}"
+
+- name: Runner's known_hosts
+  ansible.builtin.copy:
+    dest: /var/lib/homenet-runner/.ssh/known_hosts
+    owner: homenet-runner
+    group: homenet-runner
+    mode: "0644"
+    content: |
+      {% for r in kh.results %}
+      {% for line in r.stdout_lines if not line.startswith('#') %}
+      {{ line }}
+      {% endfor %}
+      {% endfor %}
+
+- name: Runner settings (no secrets)
+  ansible.builtin.copy:
+    dest: /etc/homenet-runner/runner.json
+    group: homenet-runner
+    mode: "0640"
+    content: "{{ runner_config | to_nice_json }}\n"
+  vars:
+    runner_config:
+      repo_url: "{{ runner_repo_url }}"
+      branch: "{{ runner_branch }}"
+      github_repo: "{{ runner_github_repo }}"
+      repo_dir: /var/lib/homenet-runner/repo
+      state_file: /var/lib/homenet-runner/state.json
+      log_dir: /var/lib/homenet-runner/logs
+      keep_days: "{{ monitoring_keep_days | default(30) | int }}"
+      majors_slot: "{{ runner_majors_slot }}"
+      pr_alerts: "{{ runner_pr_alerts }}"
+      slot_times: "{{ runner_slots | dict2items | items2dict(key_name='key', value_name='value') }}"
+      env:
+        HOME: /var/lib/homenet-runner
+        HOMENET_SECRETS: /etc/homenet-runner/secrets.sops.yaml
+        HOMENET_PRIVATE: /etc/homenet-runner/private.yml
+        SSH_KEY: /etc/homenet-runner/ssh_key
+        SOPS_AGE_KEY_FILE: /etc/homenet-runner/age.key
+        SSH_PUBKEY: /etc/homenet-runner/image_keys.pub
+        ANSIBLE_NOCOLOR: "1"
+        PATH: /usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
+      ntfy:
+        url: "{{ ntfy_url }}"
+        alert_topic: "{{ ntfy_alert_topic }}"
+        control_topic: "{{ ntfy_control_topic }}"
+        user: runner
+        password_file: /etc/homenet-runner/ntfy-password
+        buttons_auth_file: /etc/homenet-runner/buttons-auth
+      pve_host: "root@{{ hostvars['pve'].ansible_host }}"
+      router_host: "root@{{ hostvars['router'].ansible_host }}"
+      router_vmid: "{{ runner_router_vmid }}"
+      router_checks: "{{ runner_router_checks }}"
+      aps: "{{ _aps }}"
+      jobs: "{{ runner_jobs }}"
+    _aps: >-
+      {% set out = [] %}{% for ap in runner_ap_order %}{% set _ = out.append({'name': ap, 'host': 'root@' ~ hostvars[ap].ansible_host}) %}{% endfor %}{{ out }}
+
+# ---- the runner itself ----
+- name: Runner scripts
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../tools/update-runner/{{ item }}"
+    dest: "/usr/local/lib/homenet-runner/{{ item }}"
+    mode: "0644"
+  loop: [runner.py, homenet_ntfy.py]
+
+- name: homenet-runner command (runs as the runner account)
+  ansible.builtin.copy:
+    dest: /usr/local/bin/homenet-runner
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # homenet-runner status | init | slot <slot> | announce <slot>
+      [ "$(id -un)" = homenet-runner ] || exec runuser -u homenet-runner -- "$0" "$@"
+      cd /var/lib/homenet-runner && exec python3 /usr/local/lib/homenet-runner/runner.py "$@"
+
+- name: Runner services (one run per slot) + timers
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop: "{{ _units }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: runner_units
+  vars:
+    _service: |
+      [Unit]
+      Description=Update runner: @WHAT@ %i
+      After=network-online.target docker.service
+      Wants=network-online.target
+      [Service]
+      Type=oneshot
+      User=homenet-runner
+      Group=homenet-runner
+      SupplementaryGroups=docker
+      WorkingDirectory=/var/lib/homenet-runner
+      ExecStart=/usr/bin/python3 /usr/local/lib/homenet-runner/runner.py @MODE@ %i
+      TimeoutStartSec=4h
+      Nice=10
+    _timer: |
+      [Unit]
+      Description=Update runner: @WHAT@ @SLOT@
+      [Timer]
+      OnCalendar=@CAL@
+      AccuracySec=1min
+      Persistent=false
+      Unit=@SERVICE@@@SLOT@.service
+      [Install]
+      WantedBy=timers.target
+    _units: >-
+      {% set out = [
+        {'name': 'homenet-runner@.service', 'content': _service | replace('@WHAT@', 'slot') | replace('@MODE@', 'slot')},
+        {'name': 'homenet-runner-announce@.service', 'content': _service | replace('@WHAT@', 'evening notice for') | replace('@MODE@', 'announce')}] %}
+      {% for slot, cal in runner_slots.items() %}{% set _ = out.append({'name': 'homenet-runner-' ~ slot ~ '.timer',
+        'content': _timer | replace('@WHAT@', 'slot') | replace('@SLOT@', slot) | replace('@CAL@', cal) | replace('@SERVICE@', 'homenet-runner')}) %}{% endfor %}
+      {% for slot, cal in runner_announce.items() %}{% set _ = out.append({'name': 'homenet-runner-announce-' ~ slot ~ '.timer',
+        'content': _timer | replace('@WHAT@', 'evening notice for') | replace('@SLOT@', slot) | replace('@CAL@', cal) | replace('@SERVICE@', 'homenet-runner-announce')}) %}{% endfor %}
+      {{ out }}
+
+- name: Timers enabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ runner_units is changed }}"
+  loop: "{{ (runner_slots.keys() | map('regex_replace', '^', 'homenet-runner-') | map('regex_replace', '$', '.timer') | list)
+            + (runner_announce.keys() | map('regex_replace', '^', 'homenet-runner-announce-') | map('regex_replace', '$', '.timer') | list) }}"
+  when: not ansible_check_mode
+
+# Clone the repo and record each job's starting point now, so the first night
+# deploys only what is merged after today.
+- name: Repo cloned + starting points recorded
+  ansible.builtin.command: /usr/local/bin/homenet-runner init
+  register: runner_init
+  changed_when: "'starting point' in runner_init.stdout"
+  when: not ansible_check_mode
+
+- name: Ansible collections the playbooks need (as the runner)
+  ansible.builtin.command:
+    cmd: ansible-galaxy collection install -r /var/lib/homenet-runner/repo/ansible/requirements.yml
+  become_user: homenet-runner
+  environment: { HOME: /var/lib/homenet-runner }
+  register: galaxy
+  changed_when: "'was installed successfully' in galaxy.stdout"
+  when: not ansible_check_mode
