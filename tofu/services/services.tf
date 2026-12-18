@@ -3,8 +3,8 @@
 #
 #   pihole    admin-network (address in private.yml)  Pi-hole (make dns). Its
 #             own VM: DNS is infrastructure and must not restart with app updates.
-#   admin-services  admin-network  Wi-Fi dashboard, OpenSpeedTest, iperf3
-#             (make admin-services).
+#   admin-services  admin-network  Wi-Fi dashboard, modem watchdog, iperf3,
+#             update runner (make admin-services, make runner).
 #   server-services  10.10.10.5 (servers)  line monitoring collectors, read
 #             only by Prometheus on the Mac mini (make services).
 
@@ -49,14 +49,15 @@ module "pihole" {
   startup_order  = 2 # right after the router
 }
 
-# Admin apps on admin-network: Wi-Fi dashboard + Join Guest,
-# OpenSpeedTest, iperf3 (make admin-services). Reachable from admin only.
+# Admin apps on admin-network: Wi-Fi dashboard + Join Guest, modem
+# watchdog, iperf3, update runner (make admin-services, make runner).
+# Reachable from admin only.
 module "admin_services" {
   source         = "../modules/debian-vm"
   node_name      = var.node_name
   name           = "admin-services"
   vm_id          = var.admin_services_vm_id
-  description    = "Admin apps: Wi-Fi dashboard, OpenSpeedTest, iperf3. Managed by OpenTofu (tofu/services) + Ansible (make admin-services)."
+  description    = "Admin apps: Wi-Fi dashboard, modem watchdog, iperf3, update runner. Managed by OpenTofu (tofu/services) + Ansible (make admin-services)."
   tags           = ["admin", "debian"]
   image_id       = proxmox_download_file.debian.id
   bridge         = "vmbr0"
