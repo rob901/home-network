@@ -4,6 +4,8 @@
 # service {{ mac_health_daemon_label }}). Same metric as the Linux hosts
 # (roles/host_agent): homenet_container_running{container} 1/0 for each
 # expected Docker Compose service (mac_health_containers). Alerts: Mac mini.
+# Also homenet_login_failures{service="ssh"}: failed SSH logins in the last
+# 5 minutes, from the unified log (alert LoginFailures).
 set -u
 out={{ mac_textfile_dir }}/health.prom
 tmp=$(mktemp "$out.XXXXXX")
@@ -16,6 +18,12 @@ running=$(docker ps --filter status=running --format '{% raw %}{{.Label "com.doc
     if grep -qx "$c" <<<"$running"; then v=1; else v=0; fi
     echo "homenet_container_running{container=\"$c\"} $v"
   done
+  echo "# HELP homenet_login_failures Failed logins in the last 5 minutes."
+  echo "# TYPE homenet_login_failures gauge"
+  n=$(/usr/bin/log show --last 5m --info --style compact \
+      --predicate 'process BEGINSWITH "sshd" AND messageType == info' 2>/dev/null |
+      grep -cE 'Failed (password|publickey)|Invalid user|authenticating user .*\[preauth\]|maximum authentication attempts')
+  echo "homenet_login_failures{service=\"ssh\"} ${n:-0}"
   echo "# HELP homenet_health_last_run_timestamp_seconds When this script last ran."
   echo "# TYPE homenet_health_last_run_timestamp_seconds gauge"
   echo "homenet_health_last_run_timestamp_seconds $(date +%s)"

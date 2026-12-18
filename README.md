@@ -131,6 +131,13 @@ Proxmox's own `root@<node>` key, are left alone. It refuses to retire the key
 it is using, then checks that a fresh login still works. New images and VMs
 pick up `SSH_KEY` automatically.
 
+**Keys only, everywhere.** No device accepts an SSH password: the router and
+APs (dropbear), the VMs, the E5 (`make pve`, `roles/proxmox_host`) and the Mac
+mini (`make mac-admin`, `roles/mac_admin`). The key is in `make backup`. Ways
+in without it: the E5 web UI (root password; its Shell button) or its own
+keyboard and screen; the Mac mini's keyboard and screen or Screen Sharing; an
+AP's break-glass port. A failed SSH login anywhere sends an alert (below).
+
 Rotating: create the new key, list both in `ssh_key_files` in `private.yml`,
 `make ssh-keys`, switch `SSH_KEY` in `.env`, run the `make *-check` targets,
 then drop `ssh_key_files`, add the old key to `ssh_retired_key_files` and
@@ -544,12 +551,13 @@ receiver in `alertmanager.yml.j2`).
 | --- | --- | --- |
 | New device | the router hears a MAC on a network it hasn't seen there for 30 days. Every network except those in `router_unwatched_networks` (guest) | 5 on management / admin-network, 4 others |
 | Blocked connections (tripwire) | a device on a network in `router_tripwire_networks` (guest, servers) opens a connection the firewall refuses: to the router's own ports beyond DHCP/DNS/NTP/ping, or into another network inside. Nothing there does that in normal use | 4; 5 for 50+ in 5 min (a scan) |
-| Failed logins | a failed SSH login on the router, an AP, the E5 or a VM (keys only, so never in normal use), or a failed E5 web UI login | 4 |
+| Failed logins | a failed SSH login on the router, an AP, the E5, a VM or the Mac mini (keys only, so never in normal use), or a failed E5 web UI login | 4 |
 | Lookalike network | an AP's hourly scan hears one of our Wi-Fi names (or a near copy: case, spaces, punctuation) from a radio that isn't ours (a fake "evil twin" network) | 5 admin, 4 guest |
 
 Where they come from: the router's `homenet_security.lua` (neighbour table,
 the counting-only nft table `inet homenet_security`) and `homenet_logins.lua`
-(dropbear's log; also on the APs); the health script on the hosts (journal);
+(dropbear's log; also on the APs); the health script on the hosts (journal;
+on the Mac mini the unified log, `health-metrics.sh.j2`);
 on the APs `homenet-airscan` (cron, one AP at a time: :05, :20, :35, :50) and
 `homenet_wifi_lookalike.lua`. Network names are exported, never the SSIDs.
 
@@ -727,6 +735,12 @@ compose CLIs. Published ports are reachable from the network
   wake for network) needs admin rights once: `make mac-admin`.
 - Wi-Fi is kept **off** (`mac_wifi_enabled: false`): wired only, so the Mac
   can't also join the admin network (the only path into management).
+- **Exposure** (set by hand in System Settings, not by Ansible): firewall on
+  with stealth mode; Sharing keeps only Remote Login (the admin user only) and
+  Screen Sharing; File Sharing and Remote Application Scripting are off.
+  Built-in Apple services pass the firewall anyway, so turning a service off
+  is what closes its port. Listening: 22, 80 (Caddy), 5900/88 (Screen
+  Sharing), 5000/7000 (AirPlay Receiver), 53 (Colima's own DNS helper).
 
 ## DNS filtering (Pi-hole)
 

@@ -100,3 +100,34 @@
   ansible.builtin.include_role:
     name: mac_updates
     tasks_from: admin.yml
+
+# ---- SSH: keys only (same as roles/proxmox_host) ----
+# macOS allows password logins by default. sshd_config includes
+# sshd_config.d/* before its own settings and the first value wins, so this
+# file decides. launchd starts sshd per connection: no reload needed. Way in
+# without the key: the Mac's own keyboard and screen, or Screen Sharing.
+- name: "SSH: keys only"
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/010-homenet.conf
+    owner: root
+    group: wheel
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/mac_admin): SSH keys only, no passwords.
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+  register: _sshd_keys
+
+- name: "SSH: config is valid (removes the file again if not)"
+  ansible.builtin.shell: |
+    /usr/sbin/sshd -t || { rm -f /etc/ssh/sshd_config.d/010-homenet.conf; exit 1; }
+  when: _sshd_keys is changed
+
+- name: "SSH: a fresh key login still works"
+  when: _sshd_keys is changed
+  block:
+    - name: Drop the open connection
+      ansible.builtin.meta: reset_connection
+    - name: Log in again with the key
+      ansible.builtin.ping:
