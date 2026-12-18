@@ -84,17 +84,35 @@ def dashboard(uid, title, desc, panels):
             "graphTooltip": 1, "links": [{"type": "dashboards", "tags": ["homenet"], "title": "Home network", "asDropdown": False}],
             "panels": panels}
 
+# Modem restarts, marked on every graph of a dashboard: the modem's uptime is
+# under 15 min (the modem is read every 5 min). Any restart: the watchdog's,
+# by hand, or by itself - the ntfy messages say which.
+RESTARTS = {"datasource": DS, "enable": True, "name": "Modem restarts", "iconColor": "#e24d8b",
+            "expr": "modem_uptime_seconds < 900", "step": "60s",
+            "titleFormat": "Modem restarted", "textFormat": "watchdog, by hand or by itself (see ntfy)"}
+
+def with_restarts(d):
+    d["annotations"] = {"list": [RESTARTS]}
+    return d
+
+def link(p, uid, name):
+    """Clicking the panel (or the link in its corner) opens another dashboard, same time range."""
+    url = f"/d/{uid}?${{__url_time_range}}"
+    p["links"] = [{"title": f"Open {name}", "url": url}]
+    p["fieldConfig"]["defaults"]["links"] = [{"title": f"Open {name}", "url": url}]
+    return p
+
 # ------------------------------------------------------------ Internet line
 pid[0] = 0
 loss = lambda sel, r: f'100 * (1 - sum by (name) (rate(smokeping_response_duration_seconds_count{sel}[{r}])) / sum by (name) (rate(smokeping_requests_total{sel}[{r}])))'
-line = dashboard("homenet-line", "Internet line", "Is the internet OK right now, and how has it been? Speeds, pings, modem state, WAN traffic.", [
-    stat("Modem", 0, 0, 3, 4, "modem_operational", "Netgear CM1200 status page: Operational = registered with Comcast.",
+line = with_restarts(dashboard("homenet-line", "Internet line", "Is the internet OK right now, and how has it been? Speeds, pings, modem state, WAN traffic.", [
+    link(stat("Modem", 0, 0, 3, 4, "modem_operational", "Netgear CM1200 status page: Operational = registered with Comcast.",
          steps=[(None, CRIT), (1, GOOD)],
          mappings=[{"type": "value", "options": {"1": {"text": "✓ Operational"}, "0": {"text": "✗ Not operational"}}},
-                   {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]),
-    stat("Downstream channels (of 32)", 3, 0, 3, 4, "modem_ds_channels_locked", "SC-QAM channels locked. The modem normally locks 32.", steps=[(None, CRIT), (32, GOOD)]),
-    stat("Upstream channels (of 4)", 6, 0, 3, 4, "modem_us_channels_locked", "Upstream channels locked. Normally 4.", steps=[(None, CRIT), (4, GOOD)]),
-    stat("OFDM channels", 9, 0, 3, 4, "count(modem_ofdm_mer_db) or vector(0)", "DOCSIS 3.1 downstream channels locked (690 MHz; sometimes also 957 MHz)."),
+                   {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]), "homenet-modem", "Cable modem signal"),
+    link(stat("Downstream channels (of 32)", 3, 0, 3, 4, "modem_ds_channels_locked", "SC-QAM channels locked. The modem normally locks 32.", steps=[(None, CRIT), (32, GOOD)]), "homenet-modem", "Cable modem signal"),
+    link(stat("Upstream channels (of 4)", 6, 0, 3, 4, "modem_us_channels_locked", "Upstream channels locked. Normally 4.", steps=[(None, CRIT), (4, GOOD)]), "homenet-modem", "Cable modem signal"),
+    link(stat("OFDM channels", 9, 0, 3, 4, "count(modem_ofdm_mer_db) or vector(0)", "DOCSIS 3.1 downstream channels locked (690 MHz; sometimes also 957 MHz)."), "homenet-modem", "Cable modem signal"),
     stat("Last download", 12, 0, 3, 4, "speedtest_download_mbps", "Latest Ookla speed test from server-services. Below 400 counts as slow for the watchdog.",
          unit="Mbits", steps=[(None, CRIT), (400, WARN), (600, GOOD)], decimals=0),
     stat("Last upload", 15, 0, 3, 4, "speedtest_upload_mbps", "Latest Ookla speed test.", unit="Mbits", decimals=0),
@@ -112,18 +130,26 @@ line = dashboard("homenet-line", "Internet line", "Is the internet OK right now,
        colors=TARGET.items(), minv=0),
     ts("Ping loss", 12, 12, 12, 8, [{"expr": loss("", "5m"), "legendFormat": "{{name}}"}], "percent",
        "Share of pings lost (5 min windows).", colors=TARGET.items(), minv=0, maxv=5),
-    ts("WAN traffic (whole house)", 0, 20, 24, 8,
+    ts("Ping jitter", 0, 20, 12, 8,
+       [{"expr": "1000 * (histogram_quantile(0.9, sum by (name, le) (rate(smokeping_response_duration_seconds_bucket[5m])))"
+                  " - histogram_quantile(0.1, sum by (name, le) (rate(smokeping_response_duration_seconds_bucket[5m]))))",
+         "legendFormat": "{{name}}"}],
+       "ms", "How much the ping time varies (spread between the fastest and slowest pings, 10th to 90th percentile, 5 min). "
+       "Calls and games stutter from jitter even when the average looks fine; a few ms is normal, 20+ ms is felt. "
+       "A rise at the modem too points at the house side; starting at the ISP hop, at the line or Comcast.",
+       colors=TARGET.items(), minv=0),
+    ts("WAN traffic (whole house)", 12, 20, 12, 8,
        [{"expr": "rate(node_network_receive_bytes_total{job=\"router\"}[2m]) * 8 / 1e6", "legendFormat": "Download"},
         {"expr": "rate(node_network_transmit_bytes_total{job=\"router\"}[2m]) * 8 / 1e6", "legendFormat": "Upload"}],
        "Mbits", "What the router's WAN port carried - check a slow speed test against what the rest of the house was doing.",
        colors=[("Download", DOWN), ("Upload", UP)], minv=0),
-])
+]))
 
 # ------------------------------------------------------------ Cable modem signal
 pid[0] = 0
 ofdm_unc = ('100 * sum by (freq_mhz) (rate(modem_ofdm_codewords_total{result="uncorrectable"}[15m]))'
             ' / sum by (freq_mhz) (rate(modem_ofdm_codewords_total[15m]))')
-modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal levels, read every 5 min. Dashed lines are the usual DOCSIS ranges.", [
+modem = with_restarts(dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal levels, read every 5 min. Dashed lines are the usual DOCSIS ranges.", [
     bars_by_freq("Downstream power now, by frequency", 0, 0, 12, 9, "modem_ds_power_dbmv", "dBmV",
                  "Power per SC-QAM channel, low to high frequency. Should be flat-ish and within -7..+7 dBmV (dashed). A slope down to the right is 'tilt' (often cable/splitter loss).", [-7, 7]),
     bars_by_freq("Downstream SNR now, by frequency", 12, 0, 12, 9, "modem_ds_snr_db", "dB",
@@ -158,7 +184,35 @@ modem = dashboard("homenet-modem", "Cable modem signal", "Netgear CM1200 signal 
        colors=[("critical", CRIT), ("error", SERIOUS), ("warning", WARN), ("notice", GRAY)], bars=True, stack=True, decimals=0),
     ts("Modem uptime", 0, 41, 24, 6, [{"expr": "modem_uptime_seconds", "legendFormat": "Uptime"}], "dtdurations",
        "Drops to zero = the modem restarted (by the watchdog, by hand, or by itself).", minv=0),
-])
+]))
+
+# "Signal now": one tile per reading, green inside the usual DOCSIS range.
+# The rest of the dashboard moves down to make room.
+for p_ in modem["panels"]:
+    p_["gridPos"]["y"] += 4
+modem["panels"][:0] = [
+    stat("Downstream power, lowest", 0, 0, 4, 4, "min(modem_ds_power_dbmv)",
+         "Weakest of the 32 downstream channels. Usual range -7..+7 dBmV.", "dBmV",
+         steps=[(None, CRIT), (-10, WARN), (-7, GOOD)], decimals=1),
+    stat("Downstream power, highest", 4, 0, 4, 4, "max(modem_ds_power_dbmv)",
+         "Strongest downstream channel. Usual range -7..+7 dBmV.", "dBmV",
+         steps=[(None, GOOD), (7, WARN), (10, CRIT)], decimals=1),
+    stat("Downstream SNR, lowest", 8, 0, 4, 4, "min(modem_ds_snr_db)",
+         "Worst channel's signal-to-noise. 33 dB or more is healthy.", "dB",
+         steps=[(None, CRIT), (30, WARN), (33, GOOD)], decimals=1),
+    stat("Upstream power, highest", 12, 0, 4, 4, "max(modem_us_power_dbmv)",
+         "How loud the modem has to send. Up to 51 dBmV is normal with 4 channels.", "dBmV",
+         steps=[(None, GOOD), (51, WARN), (54, CRIT)], decimals=1),
+    stat("DOCSIS 3.1 channel", 16, 0, 4, 4, "count(modem_ofdm_mer_db) or vector(0)",
+         "DOCSIS 3.1 downstream channels locked (needed for full speed).", steps=[(None, CRIT), (1, GOOD)],
+         mappings=[{"type": "value", "options": {"0": {"text": "✗ Not locked"}, "1": {"text": "✓ Locked"},
+                                                  "2": {"text": "✓ 2 locked"}}}]),
+    link(stat("Internet now", 20, 0, 4, 4, 'max(modem_operational)',
+              "Modem registered with Comcast. Click for the Internet line dashboard (speeds, pings).",
+              steps=[(None, CRIT), (1, GOOD)],
+              mappings=[{"type": "value", "options": {"1": {"text": "✓ Online"}, "0": {"text": "✗ Down"}}}]),
+         "homenet-line", "Internet line"),
+]
 
 # ------------------------------------------------------------ Hosts
 # Built on the host:* stats (Prometheus rules: the same for every OS), so a new
@@ -612,6 +666,19 @@ alerts_tbl = panel("table", "Alerts firing now", 0, 8, 8, 9,
         "indexByName": {"host": 0, "alertname": 1, "priority": 2, "Value": 3},
         "renameByName": {"host": "Host", "alertname": "Alert", "priority": "Priority", "Value": "Since"}}}])
 
+# Speed tests: download on the left scale, upload on the right (dashed); both
+# scales fit the time range shown (not from 0), so the swings are visible.
+speed_tests = ts("Speed tests", 16, 8, 8, 9,
+    [{"expr": "speedtest_download_mbps", "legendFormat": "Download (left)"},
+     {"expr": "speedtest_upload_mbps", "legendFormat": "Upload (right)"}],
+    "Mbits", "Ookla speed test every 4 h. Download on the left scale, upload on the right (dashed). "
+    "Each scale fits the time range shown, so changes between tests are easy to see - check the numbers, not the height.",
+    colors=[("Download (left)", DOWN), ("Upload (right)", UP)], step=True)
+speed_tests["fieldConfig"]["overrides"].append(by_name("Upload (right)",
+    {"id": "custom.axisPlacement", "value": "right"},
+    {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}))
+speed_tests["options"]["legend"].update({"displayMode": "table", "calcs": ["lastNotNull", "min", "max"]})
+
 home = dashboard("homenet-home", "Home", "Is everything OK? One tile per area; click a tile for its detail dashboard.", [
     # row 1: internet
     problems,
@@ -652,12 +719,28 @@ home = dashboard("homenet-home", "Home", "Is everything OK? One tile per area; c
     to(ts("Ping latency (average)", 8, 8, 8, 9,
           [{"expr": "1000 * sum by (name) (rate(smokeping_response_duration_seconds_sum[5m])) / sum by (name) (rate(smokeping_response_duration_seconds_count[5m]))", "legendFormat": "{{name}}"}],
           "ms", "Pings from server-services every second.", colors=TARGET.items(), minv=0), "line"),
-    to(ts("Speed tests", 16, 8, 8, 9,
-          [{"expr": "speedtest_download_mbps", "legendFormat": "Download"}, {"expr": "speedtest_upload_mbps", "legendFormat": "Upload"}],
-          "Mbits", "Ookla speed test every 4 h. Dashed: 400 Mbit/s, the watchdog's 'slow' limit.",
-          colors=[("Download", DOWN), ("Upload", UP)], lines=[400], step=True, minv=0), "line"),
+    to(speed_tests, "line"),
 ])
 home["tags"] = ["homenet"]
+with_restarts(home)
+
+# Internet use (whole house) at the top: the router's WAN port. Download on the
+# left scale, upload on the right - they differ ~20x, so each gets its own.
+for p_ in home["panels"]:
+    p_["gridPos"]["y"] += 8
+wan_use = ts("Internet use (whole house)", 0, 0, 24, 8,
+             [{"expr": 'rate(node_network_receive_bytes_total{job="router"}[2m]) * 8 / 1e6', "legendFormat": "Download (left scale)"},
+              {"expr": 'rate(node_network_transmit_bytes_total{job="router"}[2m]) * 8 / 1e6', "legendFormat": "Upload (right scale)"}],
+             "Mbits", "Everything the house sends and receives over the internet (the router's WAN port, 2 min average). "
+             "Download uses the left scale, upload the right one (dashed). Click for the Internet line dashboard (speed tests, pings).",
+             colors=[("Download (left scale)", DOWN), ("Upload (right scale)", UP)], minv=0)
+wan_use["fieldConfig"]["overrides"].append(by_name("Upload (right scale)",
+    {"id": "custom.axisPlacement", "value": "right"},
+    {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}))
+wan_use["options"]["legend"]["calcs"] = ["lastNotNull", "max"]
+wan_use["options"]["legend"]["displayMode"] = "table"
+wan_use["options"]["legend"]["placement"] = "right"
+home["panels"].insert(0, link(wan_use, "homenet-line", "Internet line"))
 
 OUT.mkdir(parents=True, exist_ok=True)
 for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash)):

@@ -29,7 +29,10 @@ import csv
 import ipaddress
 import json
 import os
+import random
 import re
+import socket
+import struct
 import subprocess
 import threading
 import time
@@ -37,10 +40,18 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+import urllib.request
 
 APS = [a.split("=") for a in os.environ.get(
     "APS", "ap1=192.168.109.11 ap2=192.168.109.12 ap3=192.168.109.13").split()]
 ROUTER = os.environ.get("ROUTER", "192.168.109.1")
+PIHOLE = os.environ.get("PIHOLE", "")            # Pi-hole's address (private.yml), for the Home checks
+GRAFANA_URL = os.environ.get("GRAFANA_URL", "")  # linked from Home
+HEALTH_EVERY = 30  # seconds between the Home page's network checks (DNS, internet)
+BLOCK_TEST = "doubleclick.net"  # on the blocklists: answered 0.0.0.0 when blocking works
+SPEEDTEST_URL = os.environ.get("SPEEDTEST_URL", "").rstrip("/")  # speedtest-exporter, last result on Home
+WAN_KEEP = 900     # internet traffic readings kept (router read every ~4 s: about an hour)
+WAN_SHOW = 1800    # seconds of it sent to the page
 BIND = os.environ.get("WIFI_WEB_BIND", "192.168.109.10")
 PORT = int(os.environ.get("WIFI_WEB_PORT", "8080"))
 ROUTER_EVERY = 4  # seconds between router reads (leases, neighbours)
@@ -87,6 +98,8 @@ state = {"aps": {}, "leases": {}, "router": None, "blocked": {}, "updated": 0}
 history = {}  # mac -> deque of [t, signal, ap]
 port_seen = {}  # mac -> (ap, port, time): APs forget a quiet wired device after ~5 min
 airtime = {}  # (ap, radio interface) -> deque of (t, survey reading)
+wan_hist = deque(maxlen=WAN_KEEP)  # (t, download Mbit/s, upload Mbit/s), whole house
+wan_last = None  # (t, rx bytes, tx bytes)
 # Nearby networks: latest scan per AP, kept in memory only (neighbours' names
 # are never written to disk). Scans run only when asked, one AP at a time.
 scan_state = {"running": False, "current": None, "aps": {}}  # ap -> {time, nets, own, error}
@@ -320,6 +333,92 @@ def scan_view():
                 "min_gap_s": SCAN_MIN_GAP}
 
 
+def dns_query(server, name, timeout=2.0):
+    """One A-record lookup over UDP (stdlib only) -> (answered, first IPv4 or rcode text, ms)."""
+    qid = random.randint(0, 0xFFFF)
+    q = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + b"".join(
+        bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0" + struct.pack(">HH", 1, 1)
+    t0 = time.time()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+        sk.settimeout(timeout)
+        try:
+            sk.sendto(q, (server, 53))
+            data = sk.recv(1500)
+        except OSError:
+            return False, "no answer", None
+    ms = round((time.time() - t0) * 1000)
+    if len(data) < 12 or struct.unpack(">H", data[:2])[0] != qid:
+        return False, "bad answer", ms
+    flags, qd, an = struct.unpack(">HHH", data[2:8])
+    rcode = flags & 0xF
+    if rcode:
+        return True, {3: "NXDOMAIN", 2: "SERVFAIL", 5: "REFUSED"}.get(rcode, f"rcode {rcode}"), ms
+    i = 12
+    for _ in range(qd):  # skip the question
+        while data[i]:
+            i += data[i] + 1
+        i += 5
+    for _ in range(an):
+        if data[i] & 0xC0 == 0xC0:
+            i += 2
+        else:
+            while data[i]:
+                i += data[i] + 1
+            i += 1
+        rtype, _, _, rdlen = struct.unpack(">HHIH", data[i:i + 10])
+        i += 10
+        if rtype == 1 and rdlen == 4:
+            return True, socket.inet_ntoa(data[i:i + 4]), ms
+        i += rdlen
+    return True, "no address", ms
+
+
+def tcp_ms(host, port, timeout=3.0):
+    t0 = time.time()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return round((time.time() - t0) * 1000)
+    except OSError:
+        return None
+
+
+def check_health():
+    """The Home page's network checks: what devices get from DNS, whether ads
+    are really blocked, Pi-hole itself, and the internet."""
+    out = {"time": time.time()}
+    ok, ans, ms = dns_query(ROUTER, "example.com")
+    out["dns"] = {"ok": ok and ans[0:1].isdigit(), "answer": ans, "ms": ms}
+    ok, ans, ms = dns_query(ROUTER, BLOCK_TEST)
+    out["blocking"] = {"ok": ok and ans in ("0.0.0.0", "NXDOMAIN", "no address"), "answer": ans, "ms": ms,
+                       "checked": ok}
+    if PIHOLE:
+        ok, ans, ms = dns_query(PIHOLE, "example.com")
+        out["pihole"] = {"ok": ok and ans[0:1].isdigit(), "answer": ans, "ms": ms}
+    ms = tcp_ms("1.1.1.1", 443)
+    out["internet"] = {"ok": ms is not None, "ms": ms}
+    if SPEEDTEST_URL:
+        try:
+            with urllib.request.urlopen(SPEEDTEST_URL + "/metrics", timeout=5) as r:
+                m = dict(re.findall(r"^(speedtest_(?:download_mbps|upload_mbps|last_timestamp_seconds))\s+(\S+)",
+                                    r.read().decode(), re.M))
+            out["speedtest"] = {"down": float(m["speedtest_download_mbps"]), "up": float(m["speedtest_upload_mbps"]),
+                                "time": float(m.get("speedtest_last_timestamp_seconds", 0)) or None}
+        except Exception:  # noqa: BLE001 - optional
+            pass
+    return out
+
+
+def health_loop():
+    while True:
+        try:
+            h = check_health()
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            h = {"time": time.time(), "error": str(e)[:200]}
+        with lock:
+            state["health"] = h
+        time.sleep(HEALTH_EVERY)
+
+
 def parse_leases(text):
     leases = {}
     for line in text.splitlines():
@@ -334,7 +433,7 @@ def parse_router(text):
     """Router homenet-status: @LEASES / @NEIGH / @STATIC sections (or just leases)."""
     if "@LEASES" not in text:
         return {"leases": parse_leases(text), "neigh": {}, "nets": [], "hosts": {}, "domains": {}}
-    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": [], "@BLOCKED": []}
+    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": [], "@BLOCKED": [], "@WAN": []}
     for line in text.splitlines():
         if line.strip() in parts:
             sec = line.strip()
@@ -364,7 +463,9 @@ def parse_router(text):
             domains.setdefault(v["ip"], v["name"])
     return {"leases": parse_leases("\n".join(parts["@LEASES"])), "neigh": neigh,
             "nets": nets, "hosts": hosts, "domains": domains,
-            "blocked": parse_blocked("\n".join(parts["@BLOCKED"]))}
+            "blocked": parse_blocked("\n".join(parts["@BLOCKED"])),
+            "wan": next(([int(x) for x in l.split()[:2]] for l in parts["@WAN"]
+                         if len(l.split()) >= 2 and l.split()[0].isdigit() and l.split()[1].isdigit()), None)}
 
 
 def parse_blocked(text):
@@ -425,6 +526,7 @@ def poll_ap(name, host, out):
 
 
 def poller():
+    global wan_last
     last_leases, last_prune = 0, 0
     while True:
         t0 = time.time()
@@ -451,6 +553,13 @@ def poller():
             for name, ap in aps.items():
                 for r in ap.get("survey", []):
                     airtime.setdefault((name, r["iface"]), deque(maxlen=AIRTIME_KEEP)).append((t0, r))
+            if router is not None and router.get("wan"):
+                rx, tx = router["wan"]
+                if wan_last and t0 > wan_last[0] and rx >= wan_last[1] and tx >= wan_last[2]:
+                    dt = t0 - wan_last[0]
+                    wan_hist.append((round(t0, 1), round((rx - wan_last[1]) * 8 / dt / 1e6, 2),
+                                     round((tx - wan_last[2]) * 8 / dt / 1e6, 2)))
+                wan_last = (t0, rx, tx)
             if router is not None:
                 state["router"] = router
                 state["leases"] = router["leases"]
@@ -651,11 +760,13 @@ def snapshot(client_ip, detail=None):
                                     "you": s["mac"].lower() == you})
             clients.sort(key=lambda c: -(c["signal"] or -999))
             out_aps.append({"name": name, "ok": ap["ok"], "error": ap.get("error"),
-                            "clients": clients})
+                            "clients": clients, "uplink": ap.get("uplink", "")})
         detail = (detail or "").lower()
         return {"updated": state["updated"], "you": you, "client_ip": client_ip,
                 "aps": out_aps, "links": links, "spots": spots[-50:], "networks": networks,
                 "blocked": blocked_list, "airtime": airtime_view(),
+                "health": state.get("health"), "grafana": GRAFANA_URL, "pihole_set": bool(PIHOLE),
+                "wan": [w for w in wan_hist if w[0] >= time.time() - WAN_SHOW],
                 "history": list(history.get(you, [])) if you else [],
                 "detail_history": list(history.get(detail, [])) if detail else []}
 
@@ -883,6 +994,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     load_spots()
     threading.Thread(target=poller, daemon=True).start()
+    threading.Thread(target=health_loop, daemon=True).start()
     print(f"Recording to {DATA}")
     print(f"Wi-Fi dashboard: http://{BIND}:{PORT}  (Ctrl-C to stop)", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

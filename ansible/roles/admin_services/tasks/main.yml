@@ -86,6 +86,9 @@
       Environment=WIFI_SURVEY_DIR=/var/lib/wifi-web
       Environment="APS={% for h in groups['aps'] %}{{ h }}={{ hostvars[h].ansible_host }}{{ ' ' if not loop.last }}{% endfor %}"
       Environment=ROUTER={{ hostvars[groups['routers'][0]].ansible_host }}
+      Environment=PIHOLE={{ pihole_vm.ip | default('') }}
+      Environment=SPEEDTEST_URL=http://{{ server_services_ip }}:{{ speedtest_exporter_port }}
+      Environment=GRAFANA_URL={{ hostvars[groups['mac_hosts'][0]].grafana_url | default('') }}
       ExecStart=/usr/bin/python3 /opt/wifi-web/server.py
       LoadCredential=ssh-key:/etc/wifi-web/id_ed25519
       LoadCredential=known-hosts:/etc/wifi-web/known_hosts

@@ -91,7 +91,13 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "links": [
+            {
+              "title": "Open Cable modem signal",
+              "url": "/d/homenet-modem?${__url_time_range}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -108,7 +114,13 @@
         "textMode": "value",
         "justifyMode": "center",
         "showPercentChange": false
-      }
+      },
+      "links": [
+        {
+          "title": "Open Cable modem signal",
+          "url": "/d/homenet-modem?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 2,
@@ -155,7 +167,13 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "links": [
+            {
+              "title": "Open Cable modem signal",
+              "url": "/d/homenet-modem?${__url_time_range}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -172,7 +190,13 @@
         "textMode": "value",
         "justifyMode": "center",
         "showPercentChange": false
-      }
+      },
+      "links": [
+        {
+          "title": "Open Cable modem signal",
+          "url": "/d/homenet-modem?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 3,
@@ -219,7 +243,13 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "links": [
+            {
+              "title": "Open Cable modem signal",
+              "url": "/d/homenet-modem?${__url_time_range}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -236,7 +266,13 @@
         "textMode": "value",
         "justifyMode": "center",
         "showPercentChange": false
-      }
+      },
+      "links": [
+        {
+          "title": "Open Cable modem signal",
+          "url": "/d/homenet-modem?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 4,
@@ -271,7 +307,13 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
-          }
+          },
+          "links": [
+            {
+              "title": "Open Cable modem signal",
+              "url": "/d/homenet-modem?${__url_time_range}"
+            }
+          ]
         },
         "overrides": []
       },
@@ -288,7 +330,13 @@
         "textMode": "value",
         "justifyMode": "center",
         "showPercentChange": false
-      }
+      },
+      "links": [
+        {
+          "title": "Open Cable modem signal",
+          "url": "/d/homenet-modem?${__url_time_range}"
+        }
+      ]
     },
     {
       "id": 5,
@@ -899,8 +947,8 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "WAN traffic (whole house)",
-      "description": "What the router's WAN port carried - check a slow speed test against what the rest of the house was doing.",
+      "title": "Ping jitter",
+      "description": "How much the ping time varies (spread between the fastest and slowest pings, 10th to 90th percentile, 5 min). Calls and games stutter from jitter even when the average looks fine; a few ms is normal, 20+ ms is felt. A rise at the modem too points at the house side; starting at the ISP hop, at the line or Comcast.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -908,7 +956,124 @@
       "gridPos": {
         "x": 0,
         "y": 20,
-        "w": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "1000 * (histogram_quantile(0.9, sum by (name, le) (rate(smokeping_response_duration_seconds_bucket[5m]))) - histogram_quantile(0.1, sum by (name, le) (rate(smokeping_response_duration_seconds_bucket[5m]))))",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "modem"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "comcast-hop"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cloudflare"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "google"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "WAN traffic (whole house)",
+      "description": "What the router's WAN port carried - check a slow speed test against what the rest of the house was doing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -992,5 +1157,22 @@
         }
       }
     }
-  ]
+  ],
+  "annotations": {
+    "list": [
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "name": "Modem restarts",
+        "iconColor": "#e24d8b",
+        "expr": "modem_uptime_seconds < 900",
+        "step": "60s",
+        "titleFormat": "Modem restarted",
+        "textFormat": "watchdog, by hand or by itself (see ntfy)"
+      }
+    ]
+  }
 }

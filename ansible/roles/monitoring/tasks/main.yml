@@ -168,12 +168,14 @@
           restart: unless-stopped
           network_mode: host        # metrics on :{{ smokeping_port }}
           cap_add: [NET_RAW]
-          command: ["--config.file=/config.yml", "--web.listen-address=:{{ smokeping_port }}"]
+          command: ["--config.file=/config.yml", "--web.listen-address=:{{ smokeping_port }}",
+                    "--buckets={{ smokeping_buckets | join(',') }}"]
           volumes:
             - ./config.yml:/config.yml:ro
+  register: smokeping_compose
 
 - name: Smokeping running
-  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans {{ '--force-recreate' if smokeping_config is changed else '' }}
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans {{ '--force-recreate' if smokeping_config is changed or smokeping_compose is changed else '' }}
   args:
     chdir: /opt/smokeping
   register: up_smoke

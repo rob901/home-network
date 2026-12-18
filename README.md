@@ -257,7 +257,14 @@ index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 
 **Network Management dashboard** (tools/wifi-web) — always on at
 `http://admin-services.home.arpa:8080`, **admin network only**. Pages
-(☰ menu): **Home** (your phone's AP, signal and history), **Speed Check**
+(☰ menu): **Home** (the whole network at a glance: a graph of the whole
+house's internet use over 30 min - download and upload, each on its own
+scale, from the router's WAN counters - with the last speed test; one status
+line, "All OK" or each problem as a link down to its section; each AP online, its
+devices, uplink or mesh signal and channel use; devices' DNS through the
+router, whether ad blocking really works end to end, Pi-hole answering, the
+internet; devices online per network; checks every 30 s), **This Device**
+(your phone's AP, signal and history), **Speed Check**
 (save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh,
 not the internet), **Mesh Link**, **Channel Use** (how busy each AP's
 channels are - sending, receiving, other - now and over 10 min), **Nearby
@@ -409,11 +416,18 @@ about to drop), 4 heads-up or problem, 3 waiting for you, 2 FYI (info topic).
 installed by `make mac`, read-only in Grafana. To change one: edit `build.py`,
 run it, then `make mac`.
 
-- **Internet line**: status tiles, then speed tests, ping latency and loss per
-  target, and whole-house WAN traffic.
-- **Cable modem signal**: downstream power/SNR by frequency (tilt) and over
-  time, upstream power, OFDM MER/power/uncorrectable %, codeword errors, modem
-  log events, uptime.
+- **Internet line**: status tiles (the modem ones open Cable modem signal),
+  then speed tests, ping latency, loss and jitter per target (10th-90th
+  percentile spread over 5 min; the prober uses fine buckets,
+  `smokeping_buckets`), and whole-house WAN traffic.
+- **Cable modem signal**: a "signal now" row (lowest/highest downstream
+  power, lowest SNR, highest upstream power, DOCSIS 3.1 lock, online - green
+  inside the usual DOCSIS ranges), downstream power/SNR by frequency (tilt) and
+  over time, upstream power, OFDM MER/power/uncorrectable %, codeword errors,
+  modem log events, uptime.
+- Home, Internet line and Cable modem signal mark every **modem restart**
+  (uptime under 15 min) on their graphs - the watchdog's, by hand or by itself;
+  the ntfy messages say which.
 
 Grafana's admin password is applied when Grafana first creates its database;
 afterwards change it in Grafana. Of the admin network, only the admin VMs'

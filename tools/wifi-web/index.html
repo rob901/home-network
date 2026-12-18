@@ -107,6 +107,21 @@
   .nrow .sub { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); }
   .nrow.sel { background: var(--grid); border-radius: 8px; padding-left: 6px; padding-right: 6px; }
   .tag { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 5px; background: var(--ink); color: var(--page); }
+  /* Home: network overview */
+  :root { --down: #5b3a9e; --up: #c2477a; }   /* validated pair: CVD + contrast on --surface */
+  .wanchart { width: 100%; height: auto; display: block; margin-top: 6px; touch-action: pan-y; }
+  .wannow { font-variant-numeric: tabular-nums; font-size: 14px; }
+  .wannow b { font-size: 17px; }
+  .errline { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 6px 12px; min-height: 34px;
+             background: var(--surface); border-radius: 10px; font-size: 13px; white-space: nowrap; overflow-x: auto; }
+  .errline button { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ink); cursor: pointer;
+                    text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+  .errline .ic { font-weight: 700; }
+  .flash { outline: 2px solid var(--critical); outline-offset: 2px; transition: outline-color 1.2s; }
+  .hrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--grid); align-items: center; }
+  .hrow:first-child { border-top: 0; padding-top: 0; }
+  .hrow .sub { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); }
+  .hrow a, #h-more a { color: var(--ink); }
   /* Join Guest */
   .qr { background: #fff; border-radius: 16px; padding: 14px; width: min(78vw, 300px); margin: 6px auto 0; }
   .qr svg { display: block; width: 100%; height: auto; }
@@ -163,6 +178,7 @@
 <nav id="drawer" aria-label="Pages" aria-hidden="true">
   <div class="dtop"><button class="iconbtn" id="menuclose" type="button" aria-label="Close menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>Network Management</div>
   <a href="#home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
+  <a href="#me"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>This Device</a>
   <a href="#speed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-5"/><path d="M4 18a9 9 0 1 1 16 0"/></svg>Speed Check</a>
   <a href="#mesh"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="6" r="2"/><path d="M6.5 15.5l4.3-7.8M17.5 15.5l-4.3-7.8M7 17h10"/></svg>Mesh Link</a>
   <a href="#airtime"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V14M10 20V8M15 20v-9M20 20V4"/></svg>Channel Use</a>
@@ -173,6 +189,30 @@
 </nav>
 
 <div data-view="home">
+<section class="card" id="h-wan">
+  <div class="row" style="justify-content:space-between;align-items:baseline">
+    <b>Internet use <span class="muted" style="font-weight:400">· whole house</span></b>
+    <span class="wannow" id="wannow"></span>
+  </div>
+  <div class="chartwrap">
+    <svg id="wanchart" class="wanchart" viewBox="0 0 360 170" role="img" aria-label="Whole-house internet download and upload over the last 30 minutes"></svg>
+    <div class="tip" id="wantip"></div>
+  </div>
+  <div class="parts" id="wanlegend"></div>
+</section>
+<div id="h-errors" class="errline" role="status"></div>
+<h2>Access points</h2>
+<section class="card" id="h-aps"></section>
+<h2>DNS and ad blocking</h2>
+<section class="card" id="h-dns"></section>
+<h2>Internet</h2>
+<section class="card" id="h-net"></section>
+<h2>Devices online</h2>
+<section class="card" id="h-devs"></section>
+<div class="muted" id="h-more" style="font-size:12px;margin:10px 4px 0"></div>
+</div>
+
+<div data-view="me">
 <section class="card" id="you">
   <div class="muted">Waiting for data…</div>
 </section>
@@ -289,7 +329,7 @@ function renderYou(d) {
   for (const ap of d.aps) for (const c of ap.clients) if (c.you) me = { ...c, ap: ap.name };
   const now = document.getElementById('nowline');
   if (!d.you) {
-    now.innerHTML = '<span class="muted">Can\'t identify this device - see Home.</span>';
+    now.innerHTML = '<span class="muted">Can\'t identify this device - see This Device.</span>';
     el.innerHTML = `<div><b>Can't identify this device.</b></div>
       <div class="muted" style="margin-top:6px">Viewing from ${esc(d.client_ip)}. This phone isn't in the router's DHCP list yet - make sure it got its address automatically.</div>`;
     return;
@@ -389,6 +429,131 @@ function renderLinks(links) {
     </div>`;
   }).join('') : '<div class="muted">No mesh links reported.</div>';
 }
+
+// Internet use graph: download (left scale) and upload (right scale) - their
+// sizes differ ~20x, so each has its own scale, named in the legend.
+const niceMax = (v, floor) => { const m = Math.max(v, floor) * 1.1, p = Math.pow(10, Math.floor(Math.log10(m)));
+  return [1, 2, 2.5, 5, 10].map(f => f * p).find(x => x >= m); };
+const fmtM = v => v == null ? '–' : v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(0) : v.toFixed(1);
+let wanPts = [];
+function renderWan(wan, st) {
+  const svg = document.getElementById('wanchart');
+  const W = 360, H = 170, L = 34, R = 34, T = 18, B = 20;
+  wanPts = wan || [];
+  const last = wanPts[wanPts.length - 1];
+  document.getElementById('wannow').innerHTML = last
+    ? `<span style="color:var(--ink-2)">↓</span> <b>${fmtM(last[1])}</b> &nbsp;<span style="color:var(--ink-2)">↑</span> <b>${fmtM(last[2])}</b> <span class="muted">Mbit/s</span>` : '';
+  const legend = `<span><svg width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" stroke="var(--down)" stroke-width="2.5"/></svg>Download (left scale)</span>
+    <span><svg width="18" height="8" aria-hidden="true"><line x1="0" y1="4" x2="18" y2="4" stroke="var(--up)" stroke-width="2.5" stroke-dasharray="5 3"/></svg>Upload (right scale)</span>`;
+  const sp = st ? ` · last speed test ↓ ${fmtM(st.down)} ↑ ${fmtM(st.up)} Mbit/s${st.time ? ', ' + ago(Date.now() / 1000 - st.time) : ''}` : '';
+  document.getElementById('wanlegend').innerHTML = legend + `<span>${sp.replace(/^ · /, '')}</span>`;
+  if (wanPts.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">Collecting… (a reading every few seconds)</text>`; return; }
+  const t1 = last[0], t0 = t1 - 1800;
+  const dMax = niceMax(Math.max(...wanPts.map(p => p[1])), 1), uMax = niceMax(Math.max(...wanPts.map(p => p[2])), 0.2);
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const yv = (v, m) => T + (1 - v / m) * (H - T - B);
+  let g = '';
+  for (const f of [0, .25, .5, .75, 1]) {
+    const yy = T + (1 - f) * (H - T - B);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/>
+      <text x="${L - 4}" y="${yy + 3}" text-anchor="end">${fmtM(dMax * f)}</text>
+      <text x="${W - R + 4}" y="${yy + 3}">${fmtM(uMax * f)}</text>`;
+  }
+  for (const [m, lbl] of [[30, '30 min ago'], [15, '15 min'], [0, 'now']])
+    g += `<text x="${x(t1 - m * 60)}" y="${H - 5}" text-anchor="${m === 30 ? 'start' : m === 0 ? 'end' : 'middle'}">${lbl}</text>`;
+  const path = (i, m) => wanPts.filter(p => p[0] >= t0).map((p, k) => `${k ? 'L' : 'M'}${x(p[0]).toFixed(1)},${yv(p[i], m).toFixed(1)}`).join('');
+  svg.innerHTML = `${g}<text x="0" y="9">↓ Mbit/s</text><text x="${W}" y="9" text-anchor="end">↑ Mbit/s</text>
+    <path d="${path(2, uMax)}" fill="none" stroke="var(--up)" stroke-width="2" stroke-dasharray="5 3" stroke-linejoin="round"/>
+    <path d="${path(1, dMax)}" fill="none" stroke="var(--down)" stroke-width="2" stroke-linejoin="round"/>
+    <line id="wancross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--axis)" visibility="hidden"/>`;
+  svg.dataset.t0 = t0; svg.dataset.t1 = t1; svg.dataset.l = L; svg.dataset.r = R;
+}
+(function wanHover() {
+  const svg = document.getElementById('wanchart'), tip = document.getElementById('wantip');
+  function show(ev) {
+    if (wanPts.length < 2) return;
+    const box = svg.getBoundingClientRect(), sx = 360 / box.width;
+    const L = +svg.dataset.l, R = +svg.dataset.r, t0 = +svg.dataset.t0, t1 = +svg.dataset.t1;
+    const t = t0 + ((ev.clientX - box.left) * sx - L) / (360 - L - R) * (t1 - t0);
+    const p = wanPts.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a);
+    const cx = L + (p[0] - t0) / (t1 - t0) * (360 - L - R);
+    const c = document.getElementById('wancross'); if (c) { c.setAttribute('x1', cx); c.setAttribute('x2', cx); c.setAttribute('visibility', 'visible'); }
+    tip.innerHTML = `${new Date(p[0] * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}<br>↓ <b>${fmtM(p[1])}</b> · ↑ <b>${fmtM(p[2])}</b> Mbit/s`;
+    tip.style.display = 'block';
+    const px = cx / sx;
+    tip.style.left = Math.min(Math.max(0, px - 60), box.width - 130) + 'px'; tip.style.top = '4px';
+  }
+  function hide() { tip.style.display = 'none'; const c = document.getElementById('wancross'); if (c) c.setAttribute('visibility', 'hidden'); }
+  svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show); svg.addEventListener('pointerleave', hide);
+})();
+
+// ---- Home: the whole network at a glance ----
+const okPill = (ok, yes, no, warn) => ok === null || ok === undefined ? '<span class="pill" data-icon="?" style="background:var(--axis);color:var(--ink)">Unknown</span>'
+  : ok ? `<span class="pill good" data-icon="●" style="background:var(--good)">${yes}</span>`
+  : `<span class="pill ${warn ? 'warning' : 'critical'}" data-icon="${warn ? '▲' : '✕'}" style="background:var(--${warn ? 'warning' : 'critical'})">${no}</span>`;
+function renderHome(d) {
+  const h = d.health || {}, air = d.airtime || [], issues = [];  // {text, to: section id, warn}
+  renderWan(d.wan, h.speedtest);
+  // access points
+  const meshOf = ap => (d.links || []).filter(l => l.from === ap && l.signal != null).sort((a, b) => b.signal - a.signal)[0];
+  document.getElementById('h-aps').innerHTML = d.aps.map(ap => {
+    if (!ap.ok) issues.push({ text: `${AP_LABEL(ap.name)} isn't answering`, to: 'h-aps' });
+    const m = meshOf(ap.name);
+    const up = ap.uplink ? `Wired uplink (${esc(ap.uplink)})` : m ? `Mesh to ${AP_LABEL(m.to)} · ${m.signal} dBm` : 'Mesh';
+    if (!ap.uplink && m && m.signal < -80) issues.push({ text: `${AP_LABEL(ap.name)} mesh link weak (${m.signal} dBm)`, to: 'h-aps', warn: true });
+    const ch = air.filter(r => r.ap === ap.name).sort((a, b) => a.band.localeCompare(b.band)).map(r => {
+      const b = r.now && r.now.busy;
+      if (b != null && b >= 70) issues.push({ text: `${AP_LABEL(ap.name)} ${BAND(r.band)} channel crowded (${Math.round(b)}%)`, to: 'h-aps', warn: true });
+      return `${BAND(r.band)} ch ${r.channel}${b != null ? ` · ${Math.round(b)}% busy` : ''}`; }).join(' · ');
+    return `<div class="hrow"><div class="row"><span class="apdot" style="background:${apColor(ap.name)}"></span><b>${esc(AP_LABEL(ap.name))}</b>
+      <span class="muted">${ap.ok ? `${ap.clients.length} device${ap.clients.length === 1 ? '' : 's'}` : ''}</span></div>
+      ${okPill(ap.ok, 'Online', 'Not answering')}
+      <div class="sub">${ap.ok ? `${up}${ch ? ' · ' + ch : ''}` : esc(ap.error || '')}</div></div>`;
+  }).join('') + '<div class="muted" style="font-size:12px;margin-top:6px"><a href="#mesh" style="color:var(--ink)">Mesh links</a> · <a href="#airtime" style="color:var(--ink)">Channel use</a> · <a href="#nearby" style="color:var(--ink)">Nearby networks</a></div>';
+  // DNS
+  const ms = x => x && x.ms != null ? ` · ${x.ms} ms` : '';
+  let dns = '';
+  if (!h.time) dns = '<div class="muted">Checking…</div>';
+  else {
+    if (h.dns && !h.dns.ok) issues.push({ text: "Devices' DNS not answering", to: 'h-dns' });
+    if (h.blocking && h.blocking.checked && !h.blocking.ok) issues.push({ text: 'Ad blocking off', to: 'h-dns', warn: true });
+    if (h.pihole && !h.pihole.ok) issues.push({ text: "Pi-hole not answering", to: 'h-dns' });
+    dns = `<div class="hrow"><div>Devices' DNS <span class="muted">(the router)</span></div>${okPill(h.dns && h.dns.ok, 'Answering', 'Not answering')}
+        <div class="sub">What every device uses${ms(h.dns)}</div></div>
+      <div class="hrow"><div>Ad and tracker blocking</div>${okPill(h.blocking && h.blocking.ok, 'On', 'Off', true)}
+        <div class="sub">${h.blocking && h.blocking.ok ? 'A blocked test name comes back blocked through the router' : 'A blocked test name came back as a real address: devices are getting unfiltered DNS'}</div></div>
+      ${h.pihole ? `<div class="hrow"><div>Pi-hole</div>${okPill(h.pihole.ok, 'Answering', 'Not answering')}
+        <div class="sub">Asked directly${ms(h.pihole)}</div></div>` : ''}`;
+  }
+  document.getElementById('h-dns').innerHTML = dns;
+  // internet
+  if (h.internet && !h.internet.ok) issues.push({ text: "Internet unreachable", to: 'h-net' });
+  document.getElementById('h-net').innerHTML = !h.time ? '<div class="muted">Checking…</div>' :
+    `<div class="hrow"><div>Internet</div>${okPill(h.internet && h.internet.ok, 'Reachable', 'Unreachable')}
+      <div class="sub">${h.internet && h.internet.ok ? `Connects to Cloudflare in ${h.internet.ms} ms` : 'Could not connect to Cloudflare'} ·
+      speed tests, ping and modem history are in Grafana${d.grafana ? ` (<a href="${esc(d.grafana)}" target="_blank" rel="noopener">open</a>)` : ''}</div></div>`;
+  // devices
+  const nets = (d.networks || []).filter(g => g.name);
+  const blockedN = (d.blocked || []).length;
+  document.getElementById('h-devs').innerHTML = nets.map(g => {
+    const on = g.devices.filter(x => x.status === 'online').length;
+    return `<div class="hrow"><div>${esc(g.label)}${g.ssids.length ? ` <span class="muted">· ${esc(g.ssids.join(', '))}</span>` : ''}</div><div class="val"><b>${on}</b> <span class="muted">of ${g.devices.length}</span></div></div>`;
+  }).join('') + `<div class="muted" style="font-size:12px;margin-top:6px"><a href="#connections" style="color:var(--ink)">All devices</a>${blockedN ? ` · <a href="#blocked" style="color:var(--ink)">${blockedN} blocked</a>` : ''}</div>`;
+  // one-line status: All OK, or each issue as a link down to its section
+  const el = document.getElementById('h-errors');
+  issues.sort((a, b) => (a.warn || 0) - (b.warn || 0));
+  el.innerHTML = !h.time ? '<span class="muted">Checking…</span>' : !issues.length
+    ? `${okPill(true, 'All OK')} <span class="muted">APs, DNS, blocking and internet</span>`
+    : issues.map(i => `<span class="ic" style="color:var(--${i.warn ? 'warning' : 'critical'})">${i.warn ? '▲' : '✕'}</span><button type="button" data-jump="${i.to}">${esc(i.text)}</button>`).join('<span class="muted">·</span>');
+  document.getElementById('h-more').innerHTML = d.grafana ? `Longer history for everything: <a href="${esc(d.grafana)}" target="_blank" rel="noopener">Grafana</a>.` : '';
+}
+document.addEventListener('click', ev => {
+  const j = ev.target.closest('[data-jump]');
+  if (!j) return;
+  const t = document.getElementById(j.dataset.jump);
+  t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1500);
+});
 
 // ---- Channel Use: how busy each AP radio's channel is, and why ----
 function airRate(b) {
@@ -819,8 +984,8 @@ document.addEventListener('click', ev => {
   sendBlock('/api/block', { mac: b.dataset.block, minutes: min });
 });
 
-// ---- pages (#home, #speed, #mesh, #devices) ----
-const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', airtime: 'Channel Use', nearby: 'Nearby Networks', connections: 'Connections', blocked: 'Blocked Devices', guest: 'Join Guest', device: 'Device' };
+// ---- pages (#home, #me, #speed, #mesh, #airtime, #nearby, #connections, ...) ----
+const PAGES = { home: 'Home', me: 'This Device', speed: 'Speed Check', mesh: 'Mesh Link', airtime: 'Channel Use', nearby: 'Nearby Networks', connections: 'Connections', blocked: 'Blocked Devices', guest: 'Join Guest', device: 'Device' };
 let lastData = null, detailMac = null, cameFromList = false;
 function showPage() {
   let page = location.hash.slice(1);
@@ -835,7 +1000,7 @@ function showPage() {
     if (a.getAttribute('href') === '#' + page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.title = PAGES[page];
-  if (page === 'home' && lastData) renderChart(lastData.history);  // was hidden: redraw at real width
+  if (page === 'me' && lastData) renderChart(lastData.history);  // was hidden: redraw at real width
   if (page === 'guest') loadGuest();
   if (page === 'nearby') loadScan();
   if (page === 'device') { document.getElementById('blockmsg').textContent = ''; document.getElementById('detail').innerHTML = ''; document.getElementById('dtitle').textContent = ''; tick(); }
@@ -888,7 +1053,7 @@ async function tick() {
     const mac = detailMac;
     const d = await (await fetch('/api' + (mac ? '?mac=' + encodeURIComponent(mac) : ''), { cache: 'no-store' })).json();
     lastData = d;
-    renderYou(d); renderChart(d.history); renderLinks(d.links); renderSpots(d.spots || []);
+    renderHome(d); renderYou(d); renderChart(d.history); renderLinks(d.links); renderSpots(d.spots || []);
     renderConnections(d.networks); renderBlocked(d.blocked); renderAirtime(d.airtime);
     if (mac && mac === detailMac) {
       const dev = (d.networks || []).flatMap(g => g.devices).find(x => x.mac === mac);

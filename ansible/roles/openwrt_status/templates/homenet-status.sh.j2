@@ -43,4 +43,6 @@ echo "@LEASES"; cat /tmp/dhcp.leases
 echo "@NEIGH"; ip -4 -s neigh show
 echo "@STATIC"; cat "$STATIC" 2>/dev/null
 echo "@BLOCKED"; /usr/bin/homenet-block list
+# Internet traffic (Home page graph): WAN port byte counters, received sent
+echo "@WAN"; echo "$(cat /sys/class/net/{{ wan_device }}/statistics/rx_bytes) $(cat /sys/class/net/{{ wan_device }}/statistics/tx_bytes)"
 {% endif %}
