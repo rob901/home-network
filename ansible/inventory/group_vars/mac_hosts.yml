@@ -31,6 +31,10 @@ mac_health_script: "/Users/{{ ansible_user }}/homenet/health/homenet-health-metr
 mac_health_daemon_label: local.homenet.health-metrics
 mac_health_daemon_plist: /Library/LaunchDaemons/local.homenet.health-metrics.plist
 mac_health_containers: [caddy, ntfy, prometheus, alertmanager, grafana]
+# Wi-Fi kept off (roles/mac_admin): cable only, on server-network
+mac_wifi_off_script: /Library/Scripts/homenet-wifi-off
+mac_wifi_off_daemon_label: local.homenet.wifi-off
+mac_wifi_off_daemon_plist: /Library/LaunchDaemons/local.homenet.wifi-off.plist
 # pmset values applied by `make mac-admin`
 mac_power_settings:
   sleep: 0          # never sleep (display can still sleep)

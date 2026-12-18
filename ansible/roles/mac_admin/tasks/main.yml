@@ -95,6 +95,61 @@
   ansible.builtin.command: launchctl bootstrap system {{ mac_health_daemon_plist }}
   when: _health_loaded.rc != 0
 
+# ---- Wi-Fi off: the Mac mini is on server-network by cable only ----
+# macOS turns Wi-Fi back on after some restarts. Joined to a Wi-Fi network it
+# would bridge server-network to that network, so this turns it off at every
+# start and every 15 minutes. Saved networks are left alone (iCloud syncs
+# them across devices).
+- name: "Wi-Fi off: script"
+  ansible.builtin.copy:
+    dest: "{{ mac_wifi_off_script }}"
+    owner: root
+    group: wheel
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (roles/mac_admin): keep Wi-Fi off.
+      dev=$(/usr/sbin/networksetup -listallhardwareports |
+            /usr/bin/awk '/^Hardware Port: Wi-Fi$/ { getline; print $2 }')
+      [ -n "$dev" ] || exit 0
+      if /usr/sbin/networksetup -getairportpower "$dev" | /usr/bin/grep -q ': On$'; then
+        /usr/sbin/networksetup -setairportpower "$dev" off
+        /usr/bin/logger -t homenet-wifi-off "Wi-Fi ($dev) was on; turned it off"
+      fi
+
+- name: "Wi-Fi off: check the boot service is loaded"
+  ansible.builtin.command: launchctl print system/{{ mac_wifi_off_daemon_label }}
+  register: _wifioff_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "Wi-Fi off: boot service"
+  ansible.builtin.copy:
+    dest: "{{ mac_wifi_off_daemon_plist }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key><string>{{ mac_wifi_off_daemon_label }}</string>
+        <key>ProgramArguments</key>
+        <array><string>{{ mac_wifi_off_script }}</string></array>
+        <key>RunAtLoad</key><true/>
+        <key>StartInterval</key><integer>900</integer>
+      </dict>
+      </plist>
+  register: _wifioff_plist
+
+- name: "Wi-Fi off: (re)load the boot service"
+  ansible.builtin.shell: >-
+    launchctl bootout system/{{ mac_wifi_off_daemon_label }} 2>/dev/null; sleep 2;
+    launchctl bootstrap system {{ mac_wifi_off_daemon_plist }}
+  when: _wifioff_loaded.rc != 0 or _wifioff_plist is changed
+
 # ---- weekly update: restart rule + boot services (roles/mac_updates) ----
 - name: Weekly update boot services
   ansible.builtin.include_role:
