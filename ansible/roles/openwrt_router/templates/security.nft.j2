@@ -1,0 +1,56 @@
+# {{ ansible_managed }}
+# Tripwire: counts (never drops) new connections from the networks in
+# router_tripwire_networks that the firewall is about to refuse:
+#   in4/in6_<net>   to the router itself, other than DHCP, DNS, NTP, ping
+#   fwd4/fwd6_<net> to any other network inside the house (not the internet)
+# Nothing on those networks does either in normal use, so any count is a
+# device poking around (a port scan, a login attempt, a lost device).
+# Only packets that start a connection count: a TCP packet that isn't a
+# bare SYN is the tail of a connection the router already forgot (a phone
+# that slept mid-download), not an attempt. Per source address; entries expire after a day without
+# new attempts.
+# Its own table, so firewall reloads don't touch it; loaded at boot by
+# /etc/init.d/homenet-security. Read by homenet_security.lua.
+table inet homenet_security
+delete table inet homenet_security
+table inet homenet_security {
+{% for t in _trip_networks %}
+{% for s in ['in4', 'in6', 'fwd4', 'fwd6'] %}
+	set {{ s }}_{{ t.name }} {
+		type {{ 'ipv4_addr' if s.endswith('4') else 'ipv6_addr' }}
+		size 1024
+		flags dynamic, timeout
+		timeout 1d
+		counter
+	}
+{% endfor %}
+{% endfor %}
+	chain input_trip {
+		type filter hook input priority filter - 5; policy accept;
+		ct state != new return
+		tcp flags & (syn | ack) != syn return
+		fib daddr type != local return
+		meta l4proto { icmp, ipv6-icmp, igmp } return
+		udp dport { 53, 67, 68, 123, 546, 547 } return
+		tcp dport { 53, 853 } return
+{% for t in _trip_networks %}
+{% if t.name == router_metrics.interface %}
+{% for ip in router_metrics.allow_from %}
+		iifname "{{ t.dev }}" ip saddr {{ ip }} tcp dport {{ router_metrics.port }} return
+{% endfor %}
+{% endif %}
+		iifname "{{ t.dev }}" update @in4_{{ t.name }} { ip saddr }
+		iifname "{{ t.dev }}" update @in6_{{ t.name }} { ip6 saddr }
+{% endfor %}
+	}
+	chain forward_trip {
+		type filter hook forward priority filter - 5; policy accept;
+		ct state != new return
+		tcp flags & (syn | ack) != syn return
+		oifname "{{ wan_device }}" return
+{% for t in _trip_networks %}
+		iifname "{{ t.dev }}" update @fwd4_{{ t.name }} { ip saddr }
+		iifname "{{ t.dev }}" update @fwd6_{{ t.name }} { ip6 saddr }
+{% endfor %}
+	}
+}

@@ -1,7 +1,7 @@
 {
   "uid": "homenet-hosts",
   "title": "Hosts",
-  "description": "CPU, memory and storage for every monitored host (servers network: read directly; management: pushed by the host's own agent, which also reads the APs).",
+  "description": "CPU, memory and storage for every monitored host (server-network: read directly; management: pushed by the host's own agent, which also reads the APs).",
   "tags": [
     "homenet"
   ],

@@ -70,7 +70,7 @@ module "admin_services" {
   startup_order  = 3
 }
 
-# Line monitoring collectors on the servers network (make services): modem,
+# Line monitoring collectors on server-network (make services): modem,
 # internet speed tests, constant pings. They answer only the Mac mini, where
 # Prometheus + Grafana run. Rebuilt fresh from the old all-in-one services VM.
 module "server_services" {

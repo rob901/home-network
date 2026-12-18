@@ -1322,7 +1322,7 @@
       "id": 4,
       "type": "table",
       "title": "Active connections",
-      "description": "Every device connected now, busiest first: Wi-Fi clients (AP = the AP they are on) and wired devices on the servers and admin networks (AP = wired). Download / Upload: speed now (5 min average). Downloaded / Uploaded: for Wi-Fi, total since the device connected to this AP (starts again when it roams or reconnects); for wired, total counted by the router so far (an address unused for a day is dropped). Wired numbers are only traffic through the router (internet and other networks), not between two devices on the same network. Device: its name from the router, or just the MAC if it gave none.",
+      "description": "Every device connected now, busiest first: Wi-Fi clients (AP = the AP they are on) and wired devices on server-network and admin-network (AP = wired). Download / Upload: speed now (5 min average). Downloaded / Uploaded: for Wi-Fi, total since the device connected to this AP (starts again when it roams or reconnects); for wired, total counted by the router so far (an address unused for a day is dropped). Wired numbers are only traffic through the router (internet and other networks), not between two devices on the same network. Device: its name from the router, or just the MAC if it gave none.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

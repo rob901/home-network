@@ -180,8 +180,44 @@
     src: "{{ item }}"
     dest: "/usr/lib/lua/prometheus-collectors/{{ item }}"
     mode: "0644"
-  loop: [homenet_wifi_bytes.lua, homenet_wifi_survey.lua]
+  loop: [homenet_wifi_bytes.lua, homenet_wifi_survey.lua, homenet_wifi_lookalike.lua]
   register: ap_metrics_collector
+  tags: [ap-metrics]
+
+# Fake-network check (security alerts): an hourly scan, one AP at a time
+# (minute = ap_airscan_minute, else :05, :20, :35, :50 by inventory order).
+- name: Hourly Wi-Fi scan script
+  ansible.builtin.copy:
+    src: homenet-airscan
+    dest: /usr/bin/homenet-airscan
+    mode: "0755"
+  tags: [ap-metrics]
+
+- name: Hourly Wi-Fi scan scheduled
+  ansible.builtin.lineinfile:
+    path: /etc/crontabs/root
+    create: true
+    mode: "0600"
+    regexp: 'homenet-airscan'
+    line: "{{ ap_airscan_minute | default((5 + 15 * groups['aps'].index(inventory_hostname)) % 60) }} * * * * /usr/bin/homenet-airscan"
+  register: ap_airscan_cron
+  tags: [ap-metrics]
+
+- name: Cron picks up the schedule
+  ansible.builtin.service:
+    name: cron
+    enabled: true
+    state: restarted
+  when: ap_airscan_cron is changed and not ansible_check_mode
+  tags: [ap-metrics]
+
+# Failed SSH logins (security alerts): the same collector as the router's.
+- name: Failed-login collector
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../openwrt_router/files/homenet_logins.lua"
+    dest: /usr/lib/lua/prometheus-collectors/homenet_logins.lua
+    mode: "0644"
+  register: ap_logins_collector
   tags: [ap-metrics]
 
 # Restarted after a change, and after new collectors were installed
@@ -190,7 +226,7 @@
   ansible.builtin.service:
     name: prometheus-node-exporter-lua
     enabled: true
-    state: "{{ 'restarted' if (ap_metrics_set is changed or ap_metrics_collector is changed or (ap_packages | map(attribute='name') | difference(pkgs_installed.stdout_lines | default([])) | length > 0)) else 'started' }}"
+    state: "{{ 'restarted' if (ap_metrics_set is changed or ap_metrics_collector is changed or ap_logins_collector is changed or (ap_packages | map(attribute='name') | difference(pkgs_installed.stdout_lines | default([])) | length > 0)) else 'started' }}"
   when: not ansible_check_mode
   tags: [ap-metrics]
 

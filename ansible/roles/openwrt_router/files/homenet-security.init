@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Managed by Ansible (roles/openwrt_router) - local changes are overwritten.
+# Loads the tripwire counters (security alerts). Its own
+# nftables table, so firewall reloads don't touch it.
+START=21
+
+start() {
+	nft -f /etc/homenet/security.nft
+}
+
+stop() {
+	nft delete table inet homenet_security 2>/dev/null
+}

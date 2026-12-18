@@ -1,5 +1,5 @@
 # A Debian cloud-image VM on one network, static IP via cloud-init, SSH key
-# login as `admin`. Default is the servers network (vmbr2); set `bridge` and
+# login as `admin`. Default is server-network (vmbr2); set `bridge` and
 # `vlan_id` to put it on a VLAN of the VLAN-aware LAN bridge (e.g. admin). Software inside is managed by Ansible.
 
 terraform {

@@ -46,5 +46,16 @@ router_metrics:
 # on the same network talking to each other. Networks not defined are skipped.
 # private.yml `wired_network_labels: {<name>: <label>}` renames them.
 router_wired_networks:
-  - { name: servers, label: servers }
+  - { name: servers, label: server-network }
   - { name: adminnet, label: admin-network }
+
+# Security alerts (roles/openwrt_router: security.nft + homenet_security.lua;
+# rules in prometheus-alerts.yml on the Mac mini).
+# Tripwire: new connections from these networks that the firewall refuses -
+# to the router's own ports (beyond DHCP/DNS/NTP/ping) or into any other
+# network - are counted per device and alerted on. Nothing there does that
+# in normal use.
+router_tripwire_networks: [guest, servers]
+# New devices: every network except these is watched, and a device the
+# router hasn't heard on that network in 30 days raises an alert.
+router_unwatched_networks: [guest]

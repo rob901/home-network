@@ -1,0 +1,19 @@
+#!/bin/sh
+# Managed by Ansible (roles/openwrt_ap) - local changes are overwritten.
+# Hourly Wi-Fi scan for the fake-network alert (homenet_wifi_lookalike.lua):
+# every network this AP hears, saved to /tmp/homenet-airscan.txt. Read-only.
+# Each radio leaves its channel for a moment (about 1 s on 2.4 GHz, 3 s on
+# 5 GHz), so the APs take turns (cron minute per AP). Shares the dashboard
+# scan's 20 s guard so the two never overlap.
+LAST=/tmp/homenet-scan.last
+OUT=/tmp/homenet-airscan.txt
+if [ "$(( $(date +%s) - $(cat "$LAST" 2>/dev/null || echo 0) ))" -lt 20 ]; then
+	exit 0
+fi
+date +%s > "$LAST"
+tmp="$OUT.tmp"
+: > "$tmp"
+for i in $(ls /sys/class/net | grep -E '^phy[0-9]+-ap0$'); do
+	iw dev "$i" scan ap-force >> "$tmp" 2>/dev/null
+done
+mv "$tmp" "$OUT"

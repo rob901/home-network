@@ -88,7 +88,7 @@ STATUS_CMD = "homenet-status"
 AP_IPS = {ip: name for name, ip in APS}
 
 NOT_LAN = {"wan", "wan6", "loopback"}           # router interfaces that aren't home networks
-NET_LABEL = {"lan": "Management", "adminnet": "admin-network"}  # display names; others are capitalised
+NET_LABEL = {"lan": "Management", "servers": "server-network", "adminnet": "admin-network"}  # display names; others are capitalised
 LIVE = {"REACHABLE", "DELAY", "PROBE", "PERMANENT"}
 FDB_MAX_AGE = 300  # seconds a wired MAC counts as present on an AP port
 OUI_FILE = Path(os.environ.get("OUI_FILE", "/usr/share/ieee-data/oui.csv"))

@@ -30,7 +30,7 @@ through the OpenWrt VM.
 | --- | --- | --- |
 | `vmbr0` | `nic0` | LAN trunk to the anchor AP. Management untagged, user VLANs tagged. Proxmox mgmt IP lives here. VLAN-aware, so a VM can join one VLAN with a tag on its NIC (`bridge`/`vlan_id` in `tofu/modules/debian-vm`). Made VLAN-aware once with `bootstrap/vmbr0-vlan-aware.sh` (auto-rollback), then imported into `tofu/core`. |
 | `vmbr1` | `nic1` | WAN — modem. OpenWrt only, no host IP. |
-| `vmbr2` | none | Servers network for service VMs. The router bridges it with VLAN 10, so VMs and wired hosts on AP ports share one network. |
+| `vmbr2` | none | server-network (`servers` in config) for service VMs. The router bridges it with VLAN 10, so VMs and wired hosts on AP ports share one network. |
 
 ## Networks
 
@@ -39,7 +39,7 @@ Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is
 | Network | VLAN | Subnet | DHCP | Wi-Fi | May reach |
 | --- | --- | --- | --- | --- | --- |
 | Management (`lan`) | untagged | `192.168.109.0/24` | no (static) | none — wired | everything except guest |
-| Servers | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
+| server-network (`servers`) | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
 | Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
 | *Private admin network* | *private* | *private* | yes | yes (WPA3 only) | management — see below |
 | *admin-network* (`adminnet`) | *private* | *private* | no (static) | none — E5 VMs only, not on the APs | admin VMs: Pi-hole, admin-services |
@@ -178,14 +178,14 @@ make ap-images            # ap1, ap2, ap3
 make router-check         # dry run with diffs
 make router               # apply (auto-rolls back within 90s if the router becomes unreachable)
 
-# server-services VM (servers network, 10.10.10.5)
+# server-services VM (server-network, 10.10.10.5)
 make plan STACK=services && make apply STACK=services
 make services-check       # dry run
 make services             # Docker + line monitoring collectors
 make admin-services-check / make admin-services   # admin-services VM (from admin)
 make dns-check / make dns # Pi-hole VM (from admin)
 
-# Mac mini (servers network): Docker via Colima
+# Mac mini (server-network): Docker via Colima
 make mac-check / make mac # packages, Colima VM, Wi-Fi off (no password needed)
 make mac-admin            # one-time: power settings + start Colima at boot (asks for the Mac password)
 make ssh-keys-check / make ssh-keys   # SSH login keys on every device (see "SSH keys")
@@ -454,7 +454,7 @@ stay in their own pages.
   against what the rest of the house was using at that moment. The exporter
   listens only on the router's servers address (`10.10.10.1:9100`) and one
   firewall rule (`router_metrics` in `group_vars/routers.yml`) lets only the
-  Mac mini reach that port. Nothing on the servers network can reach the
+  Mac mini reach that port. Nothing on server-network can reach the
   management network. WAN Mbit/s: `rate(node_network_receive_bytes_total{job="router"}[2m]) * 8 / 1e6`.
 - **Prometheus** (Docker on the Mac mini, pinned): scrapes every 60 s. Useful queries:
   `min(modem_ds_power_dbmv)`, `rate(modem_ds_uncorrectable_total[15m])`,
@@ -535,6 +535,23 @@ node_exporter's textfile collector): failed systemd units, the services in
 `host_agent_services` and the containers in `host_agent_containers` (Docker
 Compose service names), set per group in `group_vars`. On the Mac mini a boot
 service (`make mac-admin`) checks `mac_health_containers`.
+
+**Security alerts** (title "Security", or the host for failed logins). These
+are events: one message each, no "back to normal" (`kind=event`, their own
+receiver in `alertmanager.yml.j2`).
+
+| Alert | Fires when | Priority |
+| --- | --- | --- |
+| New device | the router hears a MAC on a network it hasn't seen there for 30 days. Every network except those in `router_unwatched_networks` (guest) | 5 on management / admin-network, 4 others |
+| Blocked connections (tripwire) | a device on a network in `router_tripwire_networks` (guest, servers) opens a connection the firewall refuses: to the router's own ports beyond DHCP/DNS/NTP/ping, or into another network inside. Nothing there does that in normal use | 4; 5 for 50+ in 5 min (a scan) |
+| Failed logins | a failed SSH login on the router, an AP, the E5 or a VM (keys only, so never in normal use), or a failed E5 web UI login | 4 |
+| Lookalike network | an AP's hourly scan hears one of our Wi-Fi names (or a near copy: case, spaces, punctuation) from a radio that isn't ours (a fake "evil twin" network) | 5 admin, 4 guest |
+
+Where they come from: the router's `homenet_security.lua` (neighbour table,
+the counting-only nft table `inet homenet_security`) and `homenet_logins.lua`
+(dropbear's log; also on the APs); the health script on the hosts (journal);
+on the APs `homenet-airscan` (cron, one AP at a time: :05, :20, :35, :50) and
+`homenet_wifi_lookalike.lua`. Network names are exported, never the SSIDs.
 
 **Silencing** (planned work):
 `docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093 silence add host=e5 --duration=1h --comment=...`
@@ -695,7 +712,7 @@ engine 29.5.2 → 29.10.2) ran by hand on 2026-12-17: back after 1 min.
 
 Not automatic yet: macOS itself, the modem (Comcast pushes its firmware).
 
-## Mac mini (servers network)
+## Mac mini (server-network)
 
 `mac-mini.home.arpa` (DHCP reservation) runs Docker for extra services:
 Colima (a small Linux VM, 2 CPU / 4 GB / 60 GB) plus the Homebrew docker and

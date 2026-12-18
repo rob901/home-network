@@ -277,7 +277,7 @@ temps = ts("E5 temperatures", 12, 22, 12, 8,
 for raw, nice in (("k10temp", "CPU"), ("nvme", "NVMe drive"), ("amdgpu", "GPU"), ("r8169_0_100:00", "Network chip 1"), ("r8169_0_200:00", "Network chip 2")):
     temps["fieldConfig"]["overrides"].append({"matcher": {"id": "byName", "options": raw}, "properties": [{"id": "displayName", "value": nice}]})
 
-hosts = dashboard("homenet-hosts", "Hosts", "CPU, memory and storage for every monitored host (servers network: read directly; management: pushed by the host's own agent, which also reads the APs).", [
+hosts = dashboard("homenet-hosts", "Hosts", "CPU, memory and storage for every monitored host (server-network: read directly; management: pushed by the host's own agent, which also reads the APs).", [
     overview,
     host_ts("CPU used", 0, 6, 12, 8, f'100 * host:cpu_used:ratio{{{H}}}', "percent", "All cores together, 5 min average.", maxv=100),
     host_ts("Memory used", 12, 6, 12, 8, f'100 * host:memory_used:ratio{{{H}}}', "percent",

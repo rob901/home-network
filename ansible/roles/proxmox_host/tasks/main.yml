@@ -120,3 +120,39 @@
 - name: Keep it (cancel the automatic undo)
   ansible.builtin.command: systemctl stop {{ vlan_apply.stdout_lines[-1] }}.timer
   when: vlan_apply is changed
+
+# ---- SSH: keys only ----
+# Root could log in with a password, so anyone who reached port 22 could
+# guess at it. Keys only now (Ansible, the update runner and your Mac all
+# use keys). The web UI (8006) still uses the root password.
+# Recovery if keys are ever lost: the E5's own screen and keyboard.
+- name: SSH accepts keys only
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homenet.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host): SSH keys only, no passwords.
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+  register: sshd_keys_only
+
+- name: SSH config is valid (else the change is taken back out)
+  ansible.builtin.shell: /usr/sbin/sshd -t || { rm -f /etc/ssh/sshd_config.d/10-homenet.conf; exit 1; }
+  changed_when: false
+  when: sshd_keys_only is changed and not ansible_check_mode
+
+- name: SSH picks up the change (open sessions stay)
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  when: sshd_keys_only is changed
+
+- name: A fresh key login to the E5 still works
+  ansible.builtin.command: >-
+    ssh -o ControlPath=none -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10
+    -i {{ lookup('ansible.builtin.env', 'SSH_KEY') | quote }}
+    {{ ansible_user }}@{{ ansible_host }} true
+  delegate_to: localhost
+  changed_when: false
+  when: sshd_keys_only is changed and not ansible_check_mode

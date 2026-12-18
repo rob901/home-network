@@ -6,6 +6,8 @@
 #   homenet_service_active{unit}        expected services: host_agent_services
 #   homenet_container_running{container} expected containers: host_agent_containers
 #                                       (Docker Compose service names)
+#   homenet_login_failures{service}     failed logins in the last 5 minutes:
+#                                       ssh (sshd), proxmox-web (E5 web UI)
 set -u
 out={{ host_agent_textfile_dir }}/health.prom
 tmp=$(mktemp "$out.XXXXXX")
@@ -42,6 +44,19 @@ trap 'rm -f "$tmp"' EXIT
     echo "homenet_container_running{container=\"$c\"} $v"
   done
 {% endif %}
+
+  # Failed logins, from the journal (security alerts). SSH takes keys only,
+  # so a normal login never fails here.
+  echo "# HELP homenet_login_failures Failed logins in the last 5 minutes."
+  echo "# TYPE homenet_login_failures gauge"
+  n=$(journalctl --since "-5min" -q -o cat -t sshd -t sshd-session 2>/dev/null |
+      grep -cE 'Failed (password|publickey)|Invalid user|authenticating user .*\[preauth\]|maximum authentication attempts' || true)
+  echo "homenet_login_failures{service=\"ssh\"} ${n:-0}"
+  if command -v pvedaemon >/dev/null 2>&1; then
+    n=$(journalctl --since "-5min" -q -o cat -t pvedaemon -t pveproxy 2>/dev/null |
+        grep -c 'authentication failure' || true)
+    echo "homenet_login_failures{service=\"proxmox-web\"} ${n:-0}"
+  fi
 
   echo "# HELP homenet_health_last_run_timestamp_seconds When this script last ran."
   echo "# TYPE homenet_health_last_run_timestamp_seconds gauge"

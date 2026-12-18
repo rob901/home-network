@@ -1,4 +1,4 @@
-# Base for the Debian VMs on the servers network (tofu/modules/debian-vm):
+# Base for the Debian VMs on server-network (tofu/modules/debian-vm):
 # first-boot wait, local time, guest agent, security updates, Docker.
 - name: Wait for cloud-init to finish first boot
   ansible.builtin.command: cloud-init status --wait

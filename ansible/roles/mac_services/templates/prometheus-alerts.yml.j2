@@ -105,3 +105,83 @@ groups:
         labels: { host: server-services, priority: "3" }
         annotations:
           summary: "no speed test result for {{ speedtest_hours * 2 + 1 }} h"
+
+  # Security (router: homenet_security.lua, homenet_logins.lua; hosts: health
+  # script). These are events, not states: kind=event sends them without a
+  # "back to normal" message (alertmanager.yml), grouped under "Security".
+  - name: security-seen
+    interval: 1h
+    rules:
+      # Which device was on which network, once an hour (cheap to look back 30 days).
+      - record: security:device:seen_hourly
+        expr: max by (mac, net) (max_over_time(homenet_security_device_info[1h]))
+
+  - name: security
+    rules:
+      # A device the router hasn't heard on that network for 30 days (guest
+      # is not watched). Waits until the watch has an hour of history, so
+      # deploying it doesn't report every device at once.
+      - alert: NewDevice
+        expr: >-
+          (
+            max by (mac, net, network, ip, name) (homenet_security_device_info)
+            unless on (mac, net)
+            (
+              max by (mac, net) (max_over_time(security:device:seen_hourly[30d]))
+              or max by (mac, net) (max_over_time(homenet_security_device_info[1h] offset 10m))
+            )
+          )
+          and on () (count(homenet_security_device_info offset 1h) > 0)
+        labels:
+          host: Security
+          kind: event
+          priority: "{% raw %}{{ if or (eq $labels.net \"lan\") (eq $labels.net \"adminnet\") }}5{{ else }}4{{ end }}{% endraw %}"
+        annotations:
+          summary: "{% raw %}new device on {{ $labels.network }}: {{ with $labels.name }}{{ . }} {{ end }}{{ $labels.ip }} {{ $labels.mac }}{% endraw %}"
+
+      # Tripwire: a device on guest or servers tried the router's own ports or
+      # another network inside. A new address counts from its first packet.
+      # Not right after Prometheus itself was down (everything would look new).
+      - alert: BlockedConnections
+        expr: >-
+          (
+            sum by (network, target, addr, name) (increase(homenet_security_blocked_packets_total[5m]) > 0)
+            or sum by (network, target, addr, name) (homenet_security_blocked_packets_total unless homenet_security_blocked_packets_total offset 5m)
+          )
+          and on () (count(up{job="router"} offset 10m) > 0)
+        labels:
+          host: Security
+          kind: event
+          priority: "{% raw %}{{ if gt $value 50.0 }}5{{ else }}4{{ end }}{% endraw %}"
+        annotations:
+          summary: "{% raw %}{{ $labels.network }}: {{ with $labels.name }}{{ . }} {{ end }}{{ $labels.addr }} tried {{ if eq $labels.target \"router\" }}the router's ports{{ else }}to reach another network{{ end }} ({{ $value | printf \"%.0f\" }} blocked in 5 min{{ if gt $value 50.0 }}, looks like a scan{{ end }}){% endraw %}"
+
+      # Failed logins (keys only on SSH, so none in normal use). Router: no
+      # host label; it is named here.
+      - alert: LoginFailures
+        expr: max by (host, service) (label_replace(homenet_login_failures, "host", "router", "host", "")) > 0
+        labels: { kind: event, priority: "4" }
+        annotations:
+          summary: "{% raw %}{{ $value | printf \"%.0f\" }} failed {{ if eq $labels.service \"proxmox-web\" }}web UI{{ else }}SSH{{ end }} login(s) on {{ $labels.host }} in 5 min{% endraw %}"
+
+      # Fake network: an AP's hourly scan heard one of our network names (or a
+      # near copy) from a radio that isn't ours. Stays up until a scan no
+      # longer hears it. Signal = how close it is (-50 near, -85 far).
+      - alert: LookalikeNetwork
+        expr: >-
+          max by (network, bssid, band, match) (homenet_wifi_lookalike_signal_dbm)
+          unless on (bssid) max by (bssid) (homenet_wifi_own_bssid)
+        labels:
+          host: Security
+          kind: event
+          priority: "{% raw %}{{ if eq $labels.network \"guest\" }}4{{ else }}5{{ end }}{% endraw %}"
+        annotations:
+          summary: "{% raw %}{{ if eq $labels.match \"exact\" }}copy{{ else }}near copy{{ end }} of the {{ $labels.network }} Wi-Fi from a radio that isn't ours: {{ $labels.bssid }}, {{ $labels.band }} GHz, {{ $value | printf \"%.0f\" }} dBm{% endraw %}"
+
+      # The hourly scans stopped (any AP): the fake-network check is blind.
+      - alert: WifiScanStopped
+        expr: time() - homenet_wifi_airscan_timestamp_seconds > 3 * 3600
+        for: 10m
+        labels: { priority: "3" }
+        annotations:
+          summary: "hourly Wi-Fi scan (fake-network check) not run for 3 h"

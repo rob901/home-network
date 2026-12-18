@@ -204,10 +204,95 @@
   register: wired_collector
   tags: [router-metrics]
 
+# Security alerts (router_tripwire_networks / router_unwatched_networks in
+# group_vars/routers.yml): tripwire counters in their own nft table, new-device
+# watch, failed SSH logins. Network names resolve to router devices like the
+# wired list above, so no private VLAN is written in the repo.
+- name: Security networks resolved to router devices
+  ansible.builtin.set_fact:
+    _security_networks: >-
+      {%- set out = [] -%}
+      {%- set _ = out.append({'kind': 'watch', 'name': mgmt.name, 'dev': mgmt.device,
+            'label': (wired_network_labels | default({}))[mgmt.name] | default('management')}) -%}
+      {%- for n in all_networks -%}
+      {%- set dev = ('br-' ~ n.name) if (n.vlan is defined and n.device is defined)
+                    else (n.device if n.device is defined else mgmt.device ~ '.' ~ n.vlan) -%}
+      {%- set wired = (router_wired_networks | default([])) | selectattr('name', 'equalto', n.name) | map(attribute='label') | first | default(n.name) -%}
+      {%- set label = (wired_network_labels | default({}))[n.name] | default(wired) -%}
+      {%- if n.name not in router_unwatched_networks | default([]) -%}
+      {%- set _ = out.append({'kind': 'watch', 'name': n.name, 'dev': dev, 'label': label}) -%}
+      {%- endif -%}
+      {%- if n.name in router_tripwire_networks | default([]) -%}
+      {%- set _ = out.append({'kind': 'trip', 'name': n.name, 'dev': dev, 'label': label}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  tags: [router-metrics]
+
+- name: Tripwire networks
+  ansible.builtin.set_fact:
+    _trip_networks: "{{ _security_networks | selectattr('kind', 'equalto', 'trip') | list }}"
+  tags: [router-metrics]
+
+- name: Security networks list
+  ansible.builtin.copy:
+    dest: /etc/homenet/security-networks
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/openwrt_router): <kind> <network> <device> <label>
+      # read by the homenet_security collector (watch = new devices, trip = tripwire).
+      {% for n in _security_networks %}
+      {{ n.kind }} {{ n.name }} {{ n.dev }} {{ n.label }}
+      {% endfor %}
+  tags: [router-metrics]
+
+- name: Tripwire counters (nft table)
+  ansible.builtin.template:
+    src: security.nft.j2
+    dest: /etc/homenet/security.nft
+    mode: "0644"
+  register: security_nft
+  tags: [router-metrics]
+
+- name: Tripwire counters loaded at boot
+  ansible.builtin.copy:
+    src: homenet-security.init
+    dest: /etc/init.d/homenet-security
+    mode: "0755"
+  tags: [router-metrics]
+
+- name: Tripwire counters service enabled
+  ansible.builtin.service:
+    name: homenet-security
+    enabled: true
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+# The table only counts, so a mistake in it can't block traffic. Checked
+# first (nft -c), then loaded; reloading resets the counters, so only on change.
+- name: Tripwire counters loaded
+  ansible.builtin.shell: |
+    if [ "{{ security_nft is changed }}" = "True" ] || ! nft list table inet homenet_security >/dev/null 2>&1; then
+      nft -c -f /etc/homenet/security.nft && nft -f /etc/homenet/security.nft && echo loaded
+    fi
+  register: _security_load
+  changed_when: "'loaded' in _security_load.stdout"
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+- name: Security collectors (tripwire, new devices, failed logins)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/lib/lua/prometheus-collectors/{{ item }}"
+    mode: "0644"
+  loop: [homenet_security.lua, homenet_logins.lua]
+  register: security_collectors
+  tags: [router-metrics]
+
 - name: Metrics reader restarted on change
   ansible.builtin.service:
     name: prometheus-node-exporter-lua
     enabled: true
     state: restarted
-  when: (metrics_config is changed or metrics_collector is changed or wired_collector is changed) and not ansible_check_mode
+  when: (metrics_config is changed or metrics_collector is changed or wired_collector is changed or security_collectors is changed) and not ansible_check_mode
   tags: [router-metrics]

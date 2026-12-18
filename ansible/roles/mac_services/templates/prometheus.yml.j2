@@ -45,7 +45,7 @@ scrape_configs:
       - targets: ["{{ router_metrics_address }}:{{ router_metrics_port }}"]
     metric_relabel_configs:
       - source_labels: [__name__, device]
-        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}|homenet_device_info;|homenet_wired_[a-z_]+;'
+        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}|homenet_device_info;|homenet_wired_[a-z_]+;|homenet_security_[a-z_]+;|homenet_login_failures;'
         action: keep
 
   # Hosts on this network, read directly (group_vars/all/monitoring.yml).
