@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live Wi-Fi signal dashboard for a coverage walk-test.
 
-Data: mesh links, Wi-Fi clients and wired ports from every AP; DHCP leases,
+Data: mesh links, Wi-Fi clients, wired ports and channel use from every AP; DHCP leases,
 neighbours (every device seen on each network), networks and fixed names from
 the router. Combined into one device list ("Connections").
 
@@ -46,6 +46,8 @@ PORT = int(os.environ.get("WIFI_WEB_PORT", "8080"))
 ROUTER_EVERY = 4  # seconds between router reads (leases, neighbours)
 INTERVAL = 2.0
 HISTORY = 300  # samples per client (~10 min)
+AIRTIME_KEEP = 330  # survey readings kept per radio (~11 min at 2 s)
+AIRTIME_WINDOWS = {"now": 30, "avg10": 600}  # seconds averaged: "now" and 10 min
 SPOT_WINDOW = 10  # seconds of readings averaged into a saved spot
 KEEP_DAYS = int(os.environ.get("WIFI_KEEP_DAYS", "30"))  # daily sample files kept
 DATA = Path(os.environ["WIFI_SURVEY_DIR"]) if os.environ.get("WIFI_SURVEY_DIR") \
@@ -84,6 +86,11 @@ lock = threading.Lock()
 state = {"aps": {}, "leases": {}, "router": None, "blocked": {}, "updated": 0}
 history = {}  # mac -> deque of [t, signal, ap]
 port_seen = {}  # mac -> (ap, port, time): APs forget a quiet wired device after ~5 min
+airtime = {}  # (ap, radio interface) -> deque of (t, survey reading)
+# Nearby networks: latest scan per AP, kept in memory only (neighbours' names
+# are never written to disk). Scans run only when asked, one AP at a time.
+scan_state = {"running": False, "current": None, "aps": {}}  # ap -> {time, nets, own, error}
+SCAN_MIN_GAP = 30  # seconds between scan rounds
 PORT_MEMORY = 86400
 spots = []    # saved spots (also in spots.csv)
 
@@ -137,11 +144,18 @@ STATION_INT = {"rx bytes": "rx_bytes", "tx bytes": "tx_bytes", "tx packets": "tx
 def parse_ap(text):
     mesh_mac, stations, iface = None, [], None
     cur = None
-    ports, fdb, uplink = {}, [], ""
+    ports, fdb, uplink, survey = {}, [], "", []
     for line in text.splitlines():
-        if line.startswith(("UPLINK", "PORT ", "FDB ")):
+        if line.startswith(("UPLINK", "PORT ", "FDB ", "SURVEY ")):
             f = line.split()
-            if f[0] == "UPLINK":
+            if f[0] == "SURVEY" and len(f) > 2:
+                try:
+                    r = json.loads(line.split(" ", 2)[2])
+                    survey.append({"iface": f[1], "mhz": int(r["mhz"]),
+                                   **{k: float(r.get(k + "_time") or 0) for k in ("active", "busy", "rx", "tx")}})
+                except (ValueError, KeyError, TypeError):
+                    pass
+            elif f[0] == "UPLINK":
                 uplink = f[1] if len(f) > 1 else ""
             elif f[0] == "PORT" and len(f) == 3:
                 ports[f[1]] = f[2]
@@ -183,7 +197,127 @@ def parse_ap(text):
         port = ports.get(port_no, "")
         if re.fullmatch(r"lan\d+|wan", port) and port != uplink and age <= FDB_MAX_AGE:
             wired[mac] = {"port": port, "age": age}
-    return mesh_mac, stations, wired, uplink
+    return mesh_mac, stations, wired, uplink, survey
+
+
+def _ch_mhz(ch, band):
+    return 2407 + 5 * ch if band == "2.4GHz" else 5000 + 5 * ch
+
+
+def parse_scan(text):
+    """homenet-scan output -> (own MACs, own SSIDs, networks heard, busy note).
+    One network per BSSID: name, channel, width, centre frequency, signal."""
+    own_macs, own_ssids, nets, busy = set(), set(), [], ""
+    cur = None
+
+    def done():
+        if not cur or "freq" not in cur:
+            return
+        band = "2.4GHz" if cur["freq"] < 3000 else "5GHz"
+        ch = cur.get("primary") or ((cur["freq"] - 2407) // 5 if band == "2.4GHz" else (cur["freq"] - 5000) // 5)
+        width, centre = 20, ch
+        vw, s1, s2 = cur.get("vht_width", 0), cur.get("seg1", 0), cur.get("seg2", 0)
+        if vw == 2 or (vw == 1 and s2 and abs(s2 - s1) == 8):
+            width, centre = 160, (s1 if vw == 2 else s2)
+        elif vw in (1, 3) and s1:
+            width, centre = 80, s1
+        elif cur.get("offset") in ("above", "below") and cur.get("sta_any"):
+            width, centre = 40, ch + (2 if cur["offset"] == "above" else -2)
+        ssid = cur.get("ssid", "")
+        hidden = not ssid.replace("\\x00", "").strip()
+        nets.append({"bssid": cur["bssid"], "ssid": "" if hidden else ssid, "hidden": hidden and not cur.get("mesh"),
+                     "mesh": bool(cur.get("mesh")), "band": band, "channel": ch, "width": width,
+                     "centre_mhz": _ch_mhz(centre, band), "signal": cur.get("signal")})
+
+    for line in text.splitlines():
+        if line.startswith("BUSY"):
+            busy = line[5:].strip()
+        elif line.startswith("OWN "):
+            f = line.split(" ", 3)
+            if len(f) >= 3:
+                own_macs.add(f[2].lower())
+            if len(f) == 4 and f[3].strip():
+                own_ssids.add(f[3].strip())
+        elif line.startswith("BSS "):
+            done()
+            m = re.match(r"BSS ([0-9a-fA-F:]{17})", line)
+            cur = {"bssid": m.group(1).lower()} if m else None
+        elif cur is not None:
+            t = line.strip()
+            if line.startswith("\tfreq:"):
+                cur["freq"] = int(float(t.split()[1]))
+            elif line.startswith("\tsignal:"):
+                cur["signal"] = round(float(t.split()[1]))
+            elif line.startswith("\tSSID:"):
+                cur["ssid"] = line[len("\tSSID:"):].strip()
+            elif line.startswith("\tMESH ID:"):
+                cur["ssid"], cur["mesh"] = line[len("\tMESH ID:"):].strip(), True
+            elif t.startswith("* primary channel:"):
+                cur["primary"] = int(t.split(":")[1])
+            elif t.startswith("* secondary channel offset:"):
+                cur["offset"] = t.split(":")[1].strip()
+            elif t.startswith("* STA channel width:"):
+                cur["sta_any"] = "any" in t
+            elif t.startswith("* channel width:"):
+                m = re.match(r"\* channel width: (\d)", t)
+                cur["vht_width"] = int(m.group(1)) if m else 0
+            elif t.startswith("* center freq segment 1:"):
+                cur["seg1"] = int(t.split(":")[1])
+            elif t.startswith("* center freq segment 2:"):
+                cur["seg2"] = int(t.split(":")[1])
+    done()
+    return own_macs, own_ssids, nets, busy
+
+
+def scan_round():
+    """Scan from every AP, one after the other (each AP's devices see a lag
+    spike of a second or three while it scans)."""
+    for name, host in APS:
+        with lock:
+            scan_state["current"] = name
+        try:
+            own_macs, own_ssids, nets, busy = parse_scan(run(host, "homenet-scan", timeout=40))
+            res = {"time": time.time(), "nets": nets, "own_macs": own_macs, "own_ssids": own_ssids,
+                   "error": busy or None}
+        except Exception as e:  # noqa: BLE001 - report any failure on the page
+            res = {"time": time.time(), "nets": [], "own_macs": set(), "own_ssids": set(), "error": str(e)[:200]}
+        with lock:
+            if res["nets"] or name not in scan_state["aps"]:
+                scan_state["aps"][name] = res
+            else:
+                scan_state["aps"][name]["error"] = res["error"]
+    with lock:
+        scan_state["running"], scan_state["current"] = False, None
+        scan_state["last_round"] = time.time()
+
+
+def start_scan():
+    with lock:
+        if scan_state["running"]:
+            return True, None
+        wait = SCAN_MIN_GAP - (time.time() - scan_state.get("last_round", 0))
+        if wait > 0:
+            return False, f"Scanned a moment ago - try again in {int(wait) + 1} s."
+        scan_state["running"] = True
+    threading.Thread(target=scan_round, daemon=True).start()
+    return True, None
+
+
+def scan_view():
+    """Latest scan per AP, our own networks marked."""
+    with lock:
+        own_macs = set().union(*(r["own_macs"] for r in scan_state["aps"].values())) if scan_state["aps"] else set()
+        own_ssids = set().union(*(r["own_ssids"] for r in scan_state["aps"].values())) if scan_state["aps"] else set()
+        aps = {}
+        for name, _ in APS:
+            r = scan_state["aps"].get(name)
+            if not r:
+                continue
+            aps[name] = {"time": r["time"], "error": r["error"],
+                         "nets": [{**n, "own": n["bssid"] in own_macs or (n["ssid"] in own_ssids and not n["hidden"])}
+                                  for n in r["nets"]]}
+        return {"running": scan_state["running"], "current": scan_state["current"], "aps": aps,
+                "min_gap_s": SCAN_MIN_GAP}
 
 
 def parse_leases(text):
@@ -283,9 +417,9 @@ def drop_stale(aps):
 
 def poll_ap(name, host, out):
     try:
-        mesh_mac, stations, wired, uplink = parse_ap(run(host, STATUS_CMD))
+        mesh_mac, stations, wired, uplink, survey = parse_ap(run(host, STATUS_CMD))
         out[name] = {"ok": True, "mesh_mac": mesh_mac, "stations": stations,
-                     "wired": wired, "uplink": uplink}
+                     "wired": wired, "uplink": uplink, "survey": survey}
     except Exception as e:  # noqa: BLE001 - report any failure on the page
         out[name] = {"ok": False, "error": str(e)[:200], "stations": [], "wired": {}}
 
@@ -314,6 +448,9 @@ def poller():
         rows = []
         with lock:
             state["aps"] = aps
+            for name, ap in aps.items():
+                for r in ap.get("survey", []):
+                    airtime.setdefault((name, r["iface"]), deque(maxlen=AIRTIME_KEEP)).append((t0, r))
             if router is not None:
                 state["router"] = router
                 state["leases"] = router["leases"]
@@ -446,6 +583,37 @@ def build_devices(aps, router, mesh_macs):
     return groups
 
 
+def airtime_view():
+    """Channel use per AP radio: busy / sending / receiving / other, as % of
+    the time the radio listened, over the last 30 s ("now") and 10 min.
+    From the survey counters' change between readings (same channel only).
+    Must be called with `lock` held."""
+    out, now = [], time.time()
+    for name, _ in APS:
+        for (ap, iface), readings in sorted(airtime.items()):
+            if ap != name or not readings:
+                continue
+            t1, last = readings[-1]
+            if now - t1 > 60:
+                continue  # AP not answering: show nothing rather than old numbers
+            mhz = last["mhz"]
+            row = {"ap": ap, "band": "2.4GHz" if mhz < 3000 else "5GHz",
+                   "channel": (mhz - 2407) // 5 if mhz < 3000 else (mhz - 5000) // 5}
+            for key, secs in AIRTIME_WINDOWS.items():
+                first = next(((t, r) for t, r in readings
+                              if t >= t1 - secs - 1 and r["mhz"] == mhz and r["active"] <= last["active"]), None)
+                d = {k: last[k] - first[1][k] for k in ("active", "busy", "rx", "tx")} if first else None
+                if not d or d["active"] <= 0 or t1 - first[0] < min(secs / 2, 10):
+                    row[key] = None
+                    continue
+                p = {k: max(0.0, min(100.0, 100 * d[k] / d["active"])) for k in ("busy", "rx", "tx")}
+                row[key] = {"busy": round(p["busy"], 1), "sending": round(p["tx"], 1), "receiving": round(p["rx"], 1),
+                            "other": round(max(0.0, p["busy"] - p["rx"] - p["tx"]), 1),
+                            "span_s": round(t1 - first[0])}
+            out.append(row)
+    return out
+
+
 def snapshot(client_ip, detail=None):
     with lock:
         aps, leases = state["aps"], state["leases"]
@@ -487,7 +655,7 @@ def snapshot(client_ip, detail=None):
         detail = (detail or "").lower()
         return {"updated": state["updated"], "you": you, "client_ip": client_ip,
                 "aps": out_aps, "links": links, "spots": spots[-50:], "networks": networks,
-                "blocked": blocked_list,
+                "blocked": blocked_list, "airtime": airtime_view(),
                 "history": list(history.get(you, [])) if you else [],
                 "detail_history": list(history.get(detail, [])) if detail else []}
 
@@ -613,6 +781,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/guest"):
             body, ctype = json.dumps(guest_join()).encode(), "application/json"
+        elif self.path.startswith("/api/scan"):
+            body, ctype = json.dumps(scan_view()).encode(), "application/json"
         elif self.path.startswith("/api"):
             q = parse_qs(urlparse(self.path).query)
             body = json.dumps(snapshot(self.client_address[0], (q.get("mac") or [""])[0])).encode()
@@ -632,6 +802,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/api/speed/up"):
             self.speed_up()
+            return
+        if self.path == "/api/scan":
+            ok, err = start_scan()
+            self.send_json({"ok": ok, "error": err}, 200 if ok else 429)
             return
         if self.path in ("/api/block", "/api/unblock"):
             req = self.json_body()

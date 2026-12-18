@@ -128,10 +128,21 @@
     dest: /etc/config/prometheus-node-exporter-lua
     mode: "0644"
   register: metrics_config
+  tags: [router-metrics]
+
+# Device names (MAC -> name, IP) for the Access points dashboard.
+- name: Device names collector
+  ansible.builtin.copy:
+    src: homenet_devices.lua
+    dest: /usr/lib/lua/prometheus-collectors/homenet_devices.lua
+    mode: "0644"
+  register: metrics_collector
+  tags: [router-metrics]
 
 - name: Metrics reader restarted on change
   ansible.builtin.service:
     name: prometheus-node-exporter-lua
     enabled: true
     state: restarted
-  when: metrics_config is changed and not ansible_check_mode
+  when: (metrics_config is changed or metrics_collector is changed) and not ansible_check_mode
+  tags: [router-metrics]

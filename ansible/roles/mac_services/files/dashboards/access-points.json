@@ -29,7 +29,7 @@
       "id": 1,
       "type": "table",
       "title": "All access points",
-      "description": "One row per AP. Status: when it last reported. Temperature: the AP's CPU. Channels: what each radio uses now (5 GHz is fixed: the mesh backhaul shares it).",
+      "description": "One row per AP. Status: when it last reported. Temperature: the AP's CPU. Channels: what each radio uses now (5 GHz is fixed: the mesh backhaul shares it). Busy: share of the time that channel was in use (5 min average; yellow from 50%, red from 70%).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -140,6 +140,26 @@
           "expr": "max by (host, ch_5g) (label_replace(wifi_network_quality{role=\"ap\", mode=\"Master\", frequency=~\"5.*\"}, \"ch_5g\", \"$1\", \"channel\", \"(.*)\"))",
           "instant": true,
           "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "K",
+          "expr": "100 * max by (host) (ap:channel_busy:ratio{band=\"2.4 GHz\"})",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "L",
+          "expr": "100 * max by (host) (ap:channel_busy:ratio{band=\"5 GHz\"})",
+          "instant": true,
+          "format": "table"
         }
       ],
       "fieldConfig": {
@@ -230,6 +250,102 @@
                     {
                       "color": "#dc3c3d",
                       "value": 90
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2.4 GHz busy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#fbb315",
+                      "value": 50
+                    },
+                    {
+                      "color": "#dc3c3d",
+                      "value": 70
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5 GHz busy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#fbb315",
+                      "value": 50
+                    },
+                    {
+                      "color": "#dc3c3d",
+                      "value": 70
                     }
                   ]
                 }
@@ -386,7 +502,9 @@
               "Value #G": 7,
               "release": 8,
               "ch_2g": 9,
-              "ch_5g": 10
+              "Value #K": 10,
+              "ch_5g": 11,
+              "Value #L": 12
             },
             "renameByName": {
               "host": "AP",
@@ -399,7 +517,9 @@
               "Value #G": "Uptime",
               "release": "OpenWrt",
               "ch_2g": "2.4 GHz channel",
-              "ch_5g": "5 GHz channel"
+              "ch_5g": "5 GHz channel",
+              "Value #K": "2.4 GHz busy",
+              "Value #L": "5 GHz busy"
             }
           }
         }
@@ -1020,7 +1140,7 @@
       "id": 2,
       "type": "table",
       "title": "Wi-Fi clients now",
-      "description": "Every device on Wi-Fi now, weakest signal first. Device names: the Wi-Fi dashboard (admin-services). Usable speed: what the AP expects it can send to the device. Below -70 dBm the AP starts steering a device to a closer AP.",
+      "description": "Every device on Wi-Fi now, weakest signal first. Device: its name from the router (fixed name, or the name it gave when it got its address); just the MAC if it gave none. Usable speed: what the AP expects it can send to the device. Below -70 dBm the AP starts steering a device to a closer AP.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1038,7 +1158,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (host, mac, ssid, channel) (wifi_station_signal_dbm{role=\"ap\", ifname!~\".*mesh.*\"} * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((wifi_station_signal_dbm{role=\"ap\", ifname!~\".*mesh.*\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(wifi_station_signal_dbm{role=\"ap\", ifname!~\".*mesh.*\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         },
@@ -1048,7 +1168,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "max by (host, mac, ssid, channel) (wifi_station_expected_throughput_kilobits_per_second{role=\"ap\", ifname!~\".*mesh.*\"} * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) / 1000",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((wifi_station_expected_throughput_kilobits_per_second{role=\"ap\", ifname!~\".*mesh.*\"} / 1000) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(wifi_station_expected_throughput_kilobits_per_second{role=\"ap\", ifname!~\".*mesh.*\"} / 1000, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         },
@@ -1058,7 +1178,7 @@
             "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "max by (host, mac, ssid, channel) (wifi_station_inactive_milliseconds{role=\"ap\", ifname!~\".*mesh.*\"} * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) / 1000",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((wifi_station_inactive_milliseconds{role=\"ap\", ifname!~\".*mesh.*\"} / 1000) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(wifi_station_inactive_milliseconds{role=\"ap\", ifname!~\".*mesh.*\"} / 1000, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         }
@@ -1173,19 +1293,23 @@
               "Time": true
             },
             "indexByName": {
-              "host": 0,
-              "ssid": 1,
-              "channel": 2,
-              "mac": 3,
+              "name": 0,
+              "host": 1,
+              "ssid": 2,
+              "channel": 3,
               "Value #A": 4,
               "Value #B": 5,
-              "Value #C": 6
+              "Value #C": 6,
+              "ip": 7,
+              "mac": 8
             },
             "renameByName": {
+              "name": "Device",
               "host": "AP",
               "ssid": "Network",
               "channel": "Channel",
-              "mac": "Device (MAC)",
+              "ip": "IP",
+              "mac": "MAC",
               "Value #A": "Signal",
               "Value #B": "Usable speed",
               "Value #C": "Idle"
@@ -1198,7 +1322,7 @@
       "id": 4,
       "type": "table",
       "title": "Active connections",
-      "description": "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). Device names: the Wi-Fi dashboard (admin-services).",
+      "description": "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). Device: its name from the router, or just the MAC if it gave none.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1216,7 +1340,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (host, mac, ssid, channel) (8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m]) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         },
@@ -1226,7 +1350,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "max by (host, mac, ssid, channel) (8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m]) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         },
@@ -1236,7 +1360,7 @@
             "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "max by (host, mac, ssid, channel) (hostapd_station_transmit_bytes_total{role=\"ap\"} * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_transmit_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_transmit_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         },
@@ -1246,7 +1370,7 @@
             "uid": "prometheus"
           },
           "refId": "D",
-          "expr": "max by (host, mac, ssid, channel) (hostapd_station_receive_bytes_total{role=\"ap\"} * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_receive_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_receive_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
           "instant": true,
           "format": "table"
         }
@@ -1387,20 +1511,24 @@
               "Time": true
             },
             "indexByName": {
-              "host": 0,
-              "ssid": 1,
-              "channel": 2,
-              "mac": 3,
+              "name": 0,
+              "host": 1,
+              "ssid": 2,
+              "channel": 3,
               "Value #A": 4,
               "Value #B": 5,
               "Value #C": 6,
-              "Value #D": 7
+              "Value #D": 7,
+              "ip": 8,
+              "mac": 9
             },
             "renameByName": {
+              "name": "Device",
               "host": "AP",
               "ssid": "Network",
               "channel": "Channel",
-              "mac": "Device (MAC)",
+              "ip": "IP",
+              "mac": "MAC",
               "Value #A": "Download",
               "Value #B": "Upload",
               "Value #C": "Downloaded",
@@ -2602,6 +2730,392 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Channel busy",
+      "description": "Share of the time each AP's channel was in use (by anything: your Wi-Fi, the neighbours', noise), 5 min average. Same AP = same colour; 2.4 GHz dashed. Dashed lines: 50% (devices start waiting for airtime) and 70% (crowded).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "100 * ap:channel_busy:ratio",
+          "legendFormat": "{{host}} {{band}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0,
+            "axisSoftMax": 100,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#9c9c9c",
+                "value": 50
+              },
+              {
+                "color": "#9c9c9c",
+                "value": 70
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^mac-mini( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^e5( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^windows-pc( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^server-services( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap1( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap2( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap3( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^admin-services( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7b2cbf"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^pihole( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* 2\\.4 GHz$"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Channel use now",
+      "description": "Why each channel is busy (5 min average). Sending: this AP sending to its devices and over the mesh. Receiving: Wi-Fi it hears - its own devices, the mesh and the neighbours' networks. Other: radio noise or Wi-Fi too weak to decode (often distant neighbours). High busy with little sending = the air is crowded by others: a channel change can help (2.4 GHz).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 55,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "100 * ap:channel_busy:ratio",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "100 * ap:channel_transmit:ratio",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "100 * ap:channel_receive:ratio",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "100 * clamp_min(ap:channel_busy:ratio - ap:channel_transmit:ratio - ap:channel_receive:ratio, 0)",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "unit": "percent",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#fbb315",
+                      "value": 50
+                    },
+                    {
+                      "color": "#dc3c3d",
+                      "value": 70
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "AP",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "zone": true,
+              "os": true,
+              "role": true
+            },
+            "indexByName": {
+              "host": 0,
+              "band": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5
+            },
+            "renameByName": {
+              "host": "AP",
+              "band": "Band",
+              "Value #A": "Busy",
+              "Value #B": "Sending",
+              "Value #C": "Receiving",
+              "Value #D": "Other"
+            }
+          }
+        }
+      ]
     }
   ]
 }

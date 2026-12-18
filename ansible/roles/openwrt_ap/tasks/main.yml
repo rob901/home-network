@@ -173,12 +173,14 @@
   register: ap_metrics_set
   tags: [ap-metrics]
 
-# Upload/download per Wi-Fi device (the Access points dashboard's Active connections).
-- name: Per-device traffic collector
+# Access points dashboard: upload/download per Wi-Fi device (Active
+# connections) and channel use per radio (Channel busy).
+- name: Wi-Fi collectors (per-device traffic, channel use)
   ansible.builtin.copy:
-    src: homenet_wifi_bytes.lua
-    dest: /usr/lib/lua/prometheus-collectors/homenet_wifi_bytes.lua
+    src: "{{ item }}"
+    dest: "/usr/lib/lua/prometheus-collectors/{{ item }}"
     mode: "0644"
+  loop: [homenet_wifi_bytes.lua, homenet_wifi_survey.lua]
   register: ap_metrics_collector
   tags: [ap-metrics]
 

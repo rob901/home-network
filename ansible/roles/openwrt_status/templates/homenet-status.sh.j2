@@ -12,6 +12,12 @@ for i in $(iw dev | awk '/Interface phy/{print $2}'); do
 	echo "IFACE $i $ch $ssid"
 	iw dev "$i" station dump
 done
+# Channel use per radio (Channel Use page): its survey counters (ms) for the
+# frequency in use, one JSON object per radio
+for i in $(ls /sys/class/net | grep -E '^phy[0-9]+-ap0$'); do
+	f=$(ubus call iwinfo info "{\"device\":\"$i\"}" | jsonfilter -e '@.frequency')
+	[ -n "$f" ] && echo "SURVEY $i $(ubus call iwinfo survey "{\"device\":\"$i\"}" | jsonfilter -e "@.results[@.mhz=$f]")"
+done
 # Wired devices: which bridge port each MAC was last seen on
 echo "UPLINK {{ ap_uplink_port | default('') }}"
 for p in /sys/class/net/br-lan/brif/*; do echo "PORT $(printf %d "$(cat "$p/port_no")") ${p##*/}"; done

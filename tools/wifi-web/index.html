@@ -78,6 +78,35 @@
   #drawer a svg { flex: none; color: var(--ink-2); }
   #drawer a[aria-current="page"] { background: var(--grid); font-weight: 700; }
   #drawer a[aria-current="page"] svg { color: var(--ink); }
+  /* Channel Use: one stacked bar per radio (sending / receiving / other), validated one-hue ramp */
+  :root { --air-tx: #4b2a7a; --air-rx: #7a4fa3; --air-other: #b49ad6; }
+  .air { padding: 12px 0; border-top: 1px solid var(--grid); }
+  .row + .air { border-top: 0; padding-top: 4px; }
+  .air .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .air .pct { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stack { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--grid); margin: 8px 0 6px; }
+  .stack > i { display: block; height: 100%; }
+  .stack > i:first-child { border-radius: 7px 0 0 7px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .parts span { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  /* Nearby Networks: channel graph per band */
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 10px; }
+  .seg button { background: none; border: 1px solid var(--axis); color: var(--ink); border-radius: 999px; padding: 6px 12px;
+                font: inherit; font-size: 13px; min-height: 36px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  .scanchart { width: 100%; height: auto; display: block; margin-top: 8px; }
+  .scanchart .net { fill: var(--axis); fill-opacity: .18; stroke: var(--ink-2); stroke-width: 1; }
+  .scanchart .net.own { fill: var(--ink); fill-opacity: .16; stroke: var(--ink); stroke-width: 2.5; }
+  .scanchart .net.sel { stroke: var(--critical); stroke-width: 2.5; fill-opacity: .3; }
+  .scanchart .lbl { font-size: 10px; fill: var(--ink); }
+  .scanchart .lbl.own { font-weight: 700; }
+  .scanchart .gl { stroke: var(--grid); }
+  .nrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--grid); cursor: pointer; }
+  .nrow:first-child { border-top: 0; }
+  .nrow .sub { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); }
+  .nrow.sel { background: var(--grid); border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+  .tag { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 5px; background: var(--ink); color: var(--page); }
   /* Join Guest */
   .qr { background: #fff; border-radius: 16px; padding: 14px; width: min(78vw, 300px); margin: 6px auto 0; }
   .qr svg { display: block; width: 100%; height: auto; }
@@ -136,6 +165,8 @@
   <a href="#home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</a>
   <a href="#speed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-5"/><path d="M4 18a9 9 0 1 1 16 0"/></svg>Speed Check</a>
   <a href="#mesh"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="6" r="2"/><path d="M6.5 15.5l4.3-7.8M17.5 15.5l-4.3-7.8M7 17h10"/></svg>Mesh Link</a>
+  <a href="#airtime"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V14M10 20V8M15 20v-9M20 20V4"/></svg>Channel Use</a>
+  <a href="#nearby"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>Nearby Networks</a>
   <a href="#connections"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Connections</a>
   <a href="#blocked"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Blocked Devices</a>
   <a href="#guest"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h3v-3"/></svg>Join Guest</a>
@@ -182,6 +213,28 @@
 <div data-view="mesh">
 <h2>Mesh links between APs</h2>
 <section class="card" id="links"></section>
+</div>
+
+<div data-view="airtime">
+<h2>How busy each channel is</h2>
+<div id="airtime"><section class="card muted">Waiting for data…</section></div>
+<div class="muted" style="font-size:12px;margin:8px 4px 0">Wi-Fi is shared airtime: on one channel only one radio can send at a time, the neighbours' included.
+Busy = share of the time the channel was in use. <b>Sending</b>: this AP sending (to devices and over the mesh).
+<b>Receiving</b>: Wi-Fi it hears – your devices, the mesh and the neighbours. <b>Other</b>: noise, or Wi-Fi too weak to decode.
+Under 50% is fine; from 50% devices wait for their turn; from 70% the channel is crowded. Busy with little sending = others fill the air: a different 2.4 GHz channel can help.</div>
+</div>
+
+<div data-view="nearby">
+<section class="card">
+  <div class="row" style="justify-content:space-between">
+    <div><b>Wi-Fi networks around you</b><div class="muted" id="scanstatus" style="font-size:12px">Not scanned yet.</div></div>
+    <button class="btn" id="scanbtn" type="button">Scan now</button>
+  </div>
+  <div class="seg" id="scanap" role="group" aria-label="Heard by"></div>
+  <div class="muted" style="font-size:12px;margin-top:8px">Each AP listens on every channel in turn (about 4 s, one AP after the other).
+  Devices on that AP may see a short lag spike while it scans.</div>
+</section>
+<div id="nearbybands"></div>
 </div>
 
 <div data-view="connections">
@@ -336,6 +389,159 @@ function renderLinks(links) {
     </div>`;
   }).join('') : '<div class="muted">No mesh links reported.</div>';
 }
+
+// ---- Channel Use: how busy each AP radio's channel is, and why ----
+function airRate(b) {
+  if (b == null) return null;
+  if (b < 50) return { label: 'OK', cls: 'good', icon: '●' };
+  if (b < 70) return { label: 'Busy', cls: 'warning', icon: '▲' };
+  return { label: 'Crowded', cls: 'critical', icon: '✕' };
+}
+const p0 = v => v == null ? '–' : `${Math.round(v)}%`;
+function renderAirtime(rows) {
+  const el = document.getElementById('airtime');
+  if (!rows || !rows.length) { el.innerHTML = '<section class="card muted">Waiting for data… (needs about 30 s after the page server starts)</section>'; return; }
+  const byAp = {};
+  for (const r of rows) (byAp[r.ap] = byAp[r.ap] || []).push(r);
+  el.innerHTML = Object.keys(byAp).sort().map(ap => `<section class="card" style="margin-bottom:10px">
+    <div class="row" style="font-weight:700"><span class="apdot" style="background:${apColor(ap)}"></span>${esc(AP_LABEL(ap))}</div>
+    ${byAp[ap].sort((a, b) => a.band.localeCompare(b.band)).map(r => {
+      const n = r.now, a = r.avg10, rt = airRate(n && n.busy);
+      const seg = n ? [['sending', 'var(--air-tx)'], ['receiving', 'var(--air-rx)'], ['other', 'var(--air-other)']]
+        .filter(([k]) => n[k] >= 0.5).map(([k, c]) => `<i style="width:${n[k]}%;background:${c}" title="${k} ${p0(n[k])}"></i>`).join('') : '';
+      const avg = a ? `${p0(a.busy)} over the last ${a.span_s >= 570 ? '10 min' : Math.round(a.span_s / 60) >= 1 ? Math.round(a.span_s / 60) + ' min' : a.span_s + ' s'}` : '';
+      return `<div class="air">
+        <div class="head"><span><b>${esc(BAND(r.band))}</b> <span class="muted">· channel ${esc(r.channel)}</span></span>
+          <span><span class="pct">${p0(n && n.busy)}</span> <span class="muted">busy</span>
+          ${rt ? `<span class="pill ${rt.cls}" data-icon="${rt.icon}" style="background:var(--${rt.cls})">${rt.label}</span>` : ''}</span></div>
+        <div class="stack" role="img" aria-label="${esc(BAND(r.band))}: busy ${p0(n && n.busy)}: sending ${p0(n && n.sending)}, receiving ${p0(n && n.receiving)}, other ${p0(n && n.other)}">${seg}</div>
+        <div class="parts">
+          <span><i class="sw" style="background:var(--air-tx)"></i>Sending ${p0(n && n.sending)}</span>
+          <span><i class="sw" style="background:var(--air-rx)"></i>Receiving ${p0(n && n.receiving)}</span>
+          <span><i class="sw" style="background:var(--air-other)"></i>Other ${p0(n && n.other)}</span>
+          ${avg ? `<span>· ${avg}</span>` : ''}
+        </div></div>`;
+    }).join('')}
+  </section>`).join('');
+}
+
+// ---- Nearby Networks: what each AP hears, per band ----
+let scanData = null, scanAp = 'all', scanSel = null, scanPoll = null;
+const BANDS = {
+  '2.4GHz': { lo: 2400, hi: 2484, ticks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], mhz: c => 2407 + 5 * c },
+  '5GHz': { lo: 5160, hi: 5890, ticks: [36, 52, 68, 100, 116, 132, 149, 165], mhz: c => 5000 + 5 * c },
+};
+const BLOCKS_5 = [[36, 48], [52, 64], [100, 112], [116, 128], [132, 144], [149, 161]];
+const netName = n => n.mesh ? (n.own ? 'Our mesh link' : `Mesh: ${n.ssid}`) : n.hidden ? 'Hidden network' : n.ssid;
+function scanNets() {
+  if (!scanData) return [];
+  const best = {};
+  for (const [ap, r] of Object.entries(scanData.aps)) {
+    if (scanAp !== 'all' && ap !== scanAp) continue;
+    for (const n of r.nets) {
+      const k = n.bssid;
+      if (!best[k] || n.signal > best[k].signal) best[k] = { ...n, ap };
+    }
+  }
+  // one row per network name + channel (an AP often has several BSSIDs)
+  const groups = {};
+  for (const n of Object.values(best)) {
+    const k = [netName(n), n.band, n.channel, n.width].join('|');
+    if (!groups[k] || n.signal > groups[k].signal) groups[k] = { ...n, count: (groups[k]?.count || 0) + 1 };
+    else groups[k].count++;
+  }
+  return Object.values(groups).sort((a, b) => b.signal - a.signal);
+}
+function overlaps24(n, c) { return Math.abs((n.centre_mhz - 2407) / 5 - c) < n.width / 10 + 2; }
+function bandSummary(band, nets) {
+  const others = nets.filter(n => !n.own);
+  if (band === '2.4GHz') {
+    const score = c => others.filter(n => overlaps24(n, c)).reduce((s, n) => s + Math.pow(10, n.signal / 10), 0);
+    const rows = [1, 6, 11].map(c => ({ c, n: others.filter(n => overlaps24(n, c)).length, s: score(c),
+      max: Math.max(-100, ...others.filter(n => overlaps24(n, c)).map(n => n.signal)) }));
+    const best = rows.reduce((a, b) => b.s < a.s ? b : a);
+    return `Channels 1 / 6 / 11 overlap with ${rows.map(r => r.n).join(' / ')} other networks
+      (strongest ${rows.map(r => r.max > -100 ? r.max : '–').join(' / ')} dBm). Quietest: <b>channel ${best.c}</b>.`;
+  }
+  const inBlock = (n, [a, b]) => n.centre_mhz > 5000 + 5 * a - 10 && n.centre_mhz < 5000 + 5 * b + 10;
+  return '80 MHz blocks: ' + BLOCKS_5.map(bl => `${bl[0]}–${bl[1]}: <b>${others.filter(n => inBlock(n, bl)).length}</b>`).join(' · ') +
+    '. (52–144 are radar (DFS) channels: usable, but an AP must check for radar before using them.)';
+}
+function bandChart(band, nets) {
+  const B = BANDS[band], W = 360, H = 190, L = 28, R = 6, T = 14, Bt = 22;
+  const x = mhz => L + (mhz - B.lo) / (B.hi - B.lo) * (W - L - R);
+  const y = dbm => T + (-30 - Math.max(-95, Math.min(-30, dbm))) / 65 * (H - T - Bt);
+  let g = '';
+  for (const d of [-90, -70, -50]) g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(d)}" y2="${y(d)}"/><text x="${L - 4}" y="${y(d) + 3}" text-anchor="end">${d}</text>`;
+  for (const c of B.ticks) g += `<text x="${x(B.mhz(c))}" y="${H - 6}" text-anchor="middle">${c}</text>`;
+  const order = [...nets].sort((a, b) => (a.own - b.own) || (a.signal - b.signal));  // ours on top, strongest above weaker
+  // labels: ours first, then the strongest others; skipped where they'd overlap a placed one
+  const placed = [], labelAt = new Map();
+  for (const n of [...nets.filter(n => n.own), ...nets.filter(n => !n.own).slice(0, 8)]) {
+    const t = netName(n).slice(0, 16), w = t.length * 5.4, cx = x(n.centre_mhz);
+    const x0 = Math.max(L, cx - w / 2), x1 = x0 + w;
+    for (let dy = 0; dy < 3; dy++) {
+      const yy = y(n.signal) - 4 - dy * 11;
+      if (yy < 18) break;
+      if (!placed.some(p => x0 < p[1] + 3 && x1 > p[0] - 3 && Math.abs(yy - p[2]) < 11)) {
+        placed.push([x0, x1, yy]); labelAt.set(n, [(x0 + x1) / 2, yy, t]); break;
+      }
+    }
+  }
+  let shapes = '', labels = '';
+  for (const n of order) {
+    const x0 = x(n.centre_mhz - n.width / 2), x1 = x(n.centre_mhz + n.width / 2), yb = y(-95), ys = y(n.signal), k = (x1 - x0) * .18;
+    const key = esc([netName(n), n.band, n.channel, n.width].join('|'));
+    shapes += `<path class="net${n.own ? ' own' : ''}${scanSel === key ? ' sel' : ''}" data-key="${key}" d="M${x0},${yb} C${x0 + k},${ys} ${x1 - k},${ys} ${x1},${yb}"><title>${esc(netName(n))} · ch ${n.channel} · ${n.width} MHz · ${n.signal} dBm</title></path>`;
+    const la = labelAt.get(n);
+    if (la) labels += `<text class="lbl${n.own ? ' own' : ''}" x="${la[0]}" y="${la[1]}" text-anchor="middle">${esc(la[2])}</text>`;
+  }
+  return `<svg class="scanchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(BAND(band))} networks by channel and signal">${g}${shapes}${labels}
+    <text x="${L}" y="9">dBm</text><text x="${W - R}" y="9" text-anchor="end">channel</text></svg>`;
+}
+function renderNearby() {
+  const st = document.getElementById('scanstatus'), btn = document.getElementById('scanbtn');
+  if (!scanData) return;
+  const aps = Object.keys(scanData.aps);
+  btn.disabled = scanData.running;
+  btn.textContent = scanData.running ? `Scanning ${AP_LABEL(scanData.current || '')}…` : 'Scan now';
+  if (aps.length) {
+    const t = Math.max(...aps.map(a => scanData.aps[a].time));
+    const errs = aps.filter(a => scanData.aps[a].error).map(a => `${AP_LABEL(a)}: ${scanData.aps[a].error}`);
+    st.textContent = `Last scan ${ago(Date.now() / 1000 - t)}` + (errs.length ? ` · ${errs.join(' · ')}` : '');
+  }
+  document.getElementById('scanap').innerHTML = aps.length ? ['all', ...aps].map(a =>
+    `<button type="button" data-scanap="${a}" aria-pressed="${scanAp === a}">${a === 'all' ? 'All APs' : 'Heard by ' + AP_LABEL(a)}</button>`).join('') : '';
+  const nets = scanNets();
+  document.getElementById('nearbybands').innerHTML = !aps.length ? '' : ['2.4GHz', '5GHz'].map(band => {
+    const bn = nets.filter(n => n.band === band);
+    return `<h2>${BAND(band)} · ${bn.length} networks</h2><section class="card">
+      <div style="font-size:13px">${bandSummary(band, bn)}</div>
+      ${bandChart(band, bn)}
+      <div class="parts" style="margin:2px 0 10px"><span><i class="sw" style="background:var(--ink)"></i>Yours</span><span><i class="sw" style="background:var(--axis)"></i>Others · tap a network to find it</span></div>
+      <div>${bn.map(n => { const key = esc([netName(n), n.band, n.channel, n.width].join('|'));
+        return `<div class="nrow${scanSel === key ? ' sel' : ''}" data-key="${key}">
+        <div>${esc(netName(n))} ${n.own ? '<span class="tag">yours</span>' : ''}</div><div class="val">${n.signal} dBm</div>
+        <div class="sub">channel ${n.channel} · ${n.width} MHz${n.count > 1 ? ` · ${n.count} radios` : ''} · loudest at ${AP_LABEL(n.ap)}</div></div>`; }).join('')}</div>
+    </section>`;
+  }).join('');
+}
+async function loadScan() {
+  try { scanData = await (await fetch('/api/scan', { cache: 'no-store' })).json(); renderNearby(); } catch (e) { /* status line shows connection */ }
+  clearTimeout(scanPoll);
+  if (scanData && scanData.running && location.hash === '#nearby') scanPoll = setTimeout(loadScan, 1500);
+}
+document.getElementById('scanbtn').addEventListener('click', async () => {
+  const r = await (await fetch('/api/scan', { method: 'POST' })).json().catch(() => ({ ok: false, error: 'Lost connection.' }));
+  if (!r.ok) document.getElementById('scanstatus').textContent = r.error || 'Could not start a scan.';
+  loadScan();
+});
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('[data-scanap]');
+  if (a) { scanAp = a.dataset.scanap; renderNearby(); return; }
+  const k = ev.target.closest('#nearbybands [data-key]');
+  if (k) { scanSel = scanSel === k.dataset.key ? null : k.dataset.key; renderNearby(); }
+});
 
 // ---- Connections: every device on every network ----
 const AP_LABEL = a => String(a || '').toUpperCase();
@@ -614,7 +820,7 @@ document.addEventListener('click', ev => {
 });
 
 // ---- pages (#home, #speed, #mesh, #devices) ----
-const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', connections: 'Connections', blocked: 'Blocked Devices', guest: 'Join Guest', device: 'Device' };
+const PAGES = { home: 'Wi-Fi signal', speed: 'Speed Check', mesh: 'Mesh Link', airtime: 'Channel Use', nearby: 'Nearby Networks', connections: 'Connections', blocked: 'Blocked Devices', guest: 'Join Guest', device: 'Device' };
 let lastData = null, detailMac = null, cameFromList = false;
 function showPage() {
   let page = location.hash.slice(1);
@@ -631,6 +837,7 @@ function showPage() {
   document.title = PAGES[page];
   if (page === 'home' && lastData) renderChart(lastData.history);  // was hidden: redraw at real width
   if (page === 'guest') loadGuest();
+  if (page === 'nearby') loadScan();
   if (page === 'device') { document.getElementById('blockmsg').textContent = ''; document.getElementById('detail').innerHTML = ''; document.getElementById('dtitle').textContent = ''; tick(); }
 }
 // ---- Join Guest: QR code another phone scans to join the guest Wi-Fi ----
@@ -682,7 +889,7 @@ async function tick() {
     const d = await (await fetch('/api' + (mac ? '?mac=' + encodeURIComponent(mac) : ''), { cache: 'no-store' })).json();
     lastData = d;
     renderYou(d); renderChart(d.history); renderLinks(d.links); renderSpots(d.spots || []);
-    renderConnections(d.networks); renderBlocked(d.blocked);
+    renderConnections(d.networks); renderBlocked(d.blocked); renderAirtime(d.airtime);
     if (mac && mac === detailMac) {
       const dev = (d.networks || []).flatMap(g => g.devices).find(x => x.mac === mac);
       renderDetail(dev, d.detail_history, d.networks || []);

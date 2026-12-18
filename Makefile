@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -51,6 +51,7 @@ help:
 	@echo "Configuration (Ansible)"
 	@echo "  router-check     dry run: show what would change on the router"
 	@echo "  router           apply router configuration"
+	@echo "  router-metrics   only the router's stats parts (device names for Grafana)"
 	@echo "  aps-check        dry run for the access points (LIMIT=ap1 for one)"
 	@echo "  aps              apply access point configuration (LIMIT=ap1 for one; REPAIR=1 restarts Wi-Fi)"
 	@echo "  ap-metrics       apply only the APs' stats for Prometheus (packages + listen address; Wi-Fi untouched)"
@@ -156,6 +157,9 @@ router-check:
 
 router:
 	$(ANSIBLE) playbooks/router.yml --diff
+
+router-metrics:  ## only the router's stats parts (device names collector) - no network changes
+	$(ANSIBLE) playbooks/router.yml --diff --tags router-metrics
 
 LIMIT ?=
 aps-check:

@@ -187,6 +187,33 @@
   delay: 3
   when: not ansible_check_mode
 
+# Grafana opens on the Home dashboard (homenet-home, made by
+# tools/grafana-dashboards/build.py). Set as the organisation's home page
+# through the API: the home-file setting would make a copy that never updates.
+- name: Grafana home page setting (current)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/org/preferences"
+    url_username: admin
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+  register: _grafana_prefs
+  no_log: true
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Grafana opens on the Home dashboard
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/org/preferences"
+    method: PATCH
+    url_username: admin
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    body_format: json
+    body: { homeDashboardUID: homenet-home }
+  changed_when: true
+  no_log: true
+  when: not ansible_check_mode and _grafana_prefs.json.homeDashboardUID | default('') != 'homenet-home'
+
 - name: ntfy answering
   ansible.builtin.uri:
     url: http://127.0.0.1/v1/health

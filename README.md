@@ -259,7 +259,12 @@ index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 `http://admin-services.home.arpa:8080`, **admin network only**. Pages
 (☰ menu): **Home** (your phone's AP, signal and history), **Speed Check**
 (save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh,
-not the internet), **Mesh Link**, **Connections** (every device on
+not the internet), **Mesh Link**, **Channel Use** (how busy each AP's
+channels are - sending, receiving, other - now and over 10 min), **Nearby
+Networks** ("Scan now": every network each AP hears - name, channel, width,
+signal - drawn per band with the quietest 2.4 GHz channel; each AP leaves its
+channel for ~1-3 s while it scans, so it only runs when asked, at most every
+30 s; neighbours' names stay in memory, never on disk), **Connections** (every device on
 every network: Wi-Fi via AP, wired via AP port, E5 VMs; tap one for details -
 signal history, link rates, address type, manufacturer from Debian's
 `ieee-data`; pause or block it), **Blocked Devices** and **Join Guest** (QR code + password for the guest Wi-Fi; the
@@ -373,6 +378,13 @@ Prometheus + Grafana and ntfy run on the Mac mini (`make mac`,
 | Grafana | `http://grafana.home.arpa` - from servers or admin. User `admin`, password `grafana_admin_password` in secrets |
 | ntfy (push notifications) | `http://ntfy.home.arpa` - see below |
 | Prometheus | Mac mini only (`127.0.0.1:9090`); UI via `ssh -L 9090:127.0.0.1:9090 <user>@mac-mini.home.arpa` |
+
+Grafana opens on **Home**: one screen of tiles (alerts firing, internet,
+modem signal, hosts, access points, Wi-Fi devices, mesh link, security fixes)
+plus the firing alerts, ping and speed tests. Click a tile for its detail
+dashboard (Internet line, Cable modem signal, Hosts, Access points, Updates);
+the "Home network" links at the top lead back. Set as the organisation's home
+page by `make mac` (through Grafana's API).
 
 **Notifications (ntfy).** Alerts (e.g. from the modem watchdog) appear on the
 phone through the ntfy Android app, on the home network (admin).
@@ -524,8 +536,10 @@ The three APs on one Grafana dashboard (**Access points**): an overview table
 channels), clients per AP and band, the weakest client signal per AP, every
 Wi-Fi device now (signal, usable speed), active connections (download/upload
 speed and totals per device), the mesh links between APs (signal and
-speed, both directions), client and mesh traffic, radio noise and temperature.
-The APs also appear on the Hosts dashboard.
+speed, both directions), client and mesh traffic, radio noise, temperature
+and channel use (how busy each channel is, and why). The device tables show
+each device's name and IP from the router. The APs also appear on the Hosts
+dashboard.
 
 - **On the APs:** OpenWrt's own exporter (`prometheus-node-exporter-lua` with
   the `wifi`, `wifi_stations`, `openwrt` and `thermal` collectors, in the image
@@ -533,16 +547,24 @@ The APs also appear on the Hosts dashboard.
   `make ap-metrics` applies only this part of the AP role (packages + listen
   address; no network or Wi-Fi changes). Plus one small collector of our own,
   `roles/openwrt_ap/files/homenet_wifi_bytes.lua`: bytes per Wi-Fi device,
-  read from hostapd (the standard collectors don't report them).
+  read from hostapd (the standard collectors don't report them), and
+  `homenet_wifi_survey.lua`: channel use per radio (time busy, receiving,
+  sending on the channel in use).
+- **Device names:** a collector on the router
+  (`roles/openwrt_router/files/homenet_devices.lua`, `make router-metrics`)
+  reports MAC, name and IP for every device it knows (fixed names, then DHCP
+  leases). Prometheus keeps the newest name per MAC for 2 days
+  (`device:name:info`), so names survive a router restart (its lease list is
+  in RAM); devices that send no name show their MAC.
 - **Getting out:** the E5's agent reads the APs (`via: e5`) and pushes. It keeps
   only the useful network counters and lower-cases MAC addresses so a mesh
   peer's MAC matches that AP's own radio.
 - **Rules** (`ap:*` in `prometheus-rules.yml.j2`): clients per AP/network/band,
   which AP is at the other end of each mesh link (from each AP's own mesh BSSID,
-  so no MAC addresses are in the repo), temperature.
-- **Device MAC addresses** are kept in Prometheus (30 days) - never in the repo.
-  Device names are on the Wi-Fi dashboard (admin-services).
-- Not shown yet: how busy each channel is (needs a small script on the APs).
+  so no MAC addresses are in the repo), temperature, channel busy / sending /
+  receiving (`ap:channel_*:ratio`, 5 min average).
+- **Device MAC addresses and names** are kept in Prometheus (30 days) - never
+  in the repo.
 
 ## Update status (Updates dashboard)
 

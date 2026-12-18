@@ -70,5 +70,25 @@ groups:
             wifi_network_quality{mode="Mesh Point"},
             "peer", "$1", "host", "(.*)"), "mac", "$1", "bssid", "(.*)")) * 0 + 1
 
+      # Channel use per AP radio (homenet_wifi_survey collector), 5 min
+      # average: share of the time the channel was busy, and the part of it
+      # this AP spent sending / receiving Wi-Fi. The rest of busy (busy -
+      # transmit - receive) is noise or Wi-Fi too weak to decode.
+{% for kind in ['busy', 'transmit', 'receive'] %}
+      - record: ap:channel_{{ kind }}:ratio
+        expr: >-
+          sum by (host, zone, os, role, band) (rate(homenet_wifi_channel_{{ kind }}_seconds_total[5m]))
+            / sum by (host, zone, os, role, band) (rate(homenet_wifi_channel_active_seconds_total[5m]))
+{% endfor %}
+
+      # Device name and IP per MAC: {mac, name, ip} = 1, from the router's
+      # fixed names and DHCP leases (homenet_devices collector). The newest
+      # entry per MAC (highest lease expiry) wins, and it is kept for 2 days
+      # after the router forgets it (its lease list empties when it restarts).
+      # Multiply a per-device AP reading by this (on mac) to name the device.
+      - record: device:name:info
+        expr: >-
+          max by (mac, name, ip) (topk by (mac) (1, max_over_time(homenet_device_info[2d]))) * 0 + 1
+
       - record: ap:temperature:celsius
         expr: max by (host, zone, os, role) (node_thermal_zone_temp{type="cpu-thermal"})

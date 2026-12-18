@@ -363,6 +363,14 @@ CLIENT = 'ifname!~".*mesh.*"'
 by_peer = "* on (mac) group_left (peer) ap:mesh_peer:info"
 # adds ssid + channel to a per-interface reading (value 1, so it only adds labels)
 ap_info = f'(max by (host, ifname, ssid, channel) (wifi_network_quality{{{AP}, mode="Master"}}) * 0 + 1)'
+# adds the device's name and IP (router's fixed names + DHCP leases, rule
+# device:name:info); a device the router has no name for gets its MAC as name
+def named(expr):
+    return (f'(({expr}) * on (mac) group_left (name, ip) device:name:info'
+            f' or on (mac) label_replace({expr}, "name", "$1", "mac", "(.*)"))')
+# one per-device reading for the client tables, with network, channel, name and IP
+def dev_q(expr):
+    return tq(f"max by (host, mac, name, ip, ssid, channel) ({named(expr)} * on (host, ifname) group_left (ssid, channel) {ap_info})")
 
 def ap_ts(title, x, y, w, h, targets, unit, desc, dashed_band=False, **kw):
     p = ts(title, x, y, w, h, targets, unit, desc, **kw)
@@ -379,6 +387,9 @@ band_of = lambda expr: f'label_replace(label_replace({expr}, "band", "2.4 GHz", 
 # the channel per band, as its own label (ch_2g / ch_5g) so the table shows it
 chan = lambda f, lbl: f'max by (host, {lbl}) (label_replace(wifi_network_quality{{{AP}, mode="Master", frequency=~"{f}"}}, "{lbl}", "$1", "channel", "(.*)"))'
 
+# Channel busy: under ~50% is fine; from 50% devices wait for airtime, from 70% it's crowded.
+busy_steps = {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 50}, {"color": CRIT, "value": 70}]}
+
 ap_overview = panel("table", "All access points", 0, 0, 24, 5, [
     tq(f"time() - max by (host) (max_over_time(host:last_report:timestamp{{{AP}}}[1d]))"),
     tq('sum by (host) (ap:clients:count{band="2.4 GHz"})'),
@@ -390,12 +401,18 @@ ap_overview = panel("table", "All access points", 0, 0, 24, 5, [
     tq(f"max by (host, release) (node_openwrt_info{{{AP}}})"),
     tq(chan("2.*", "ch_2g")),
     tq(chan("5.*", "ch_5g")),
+    tq('100 * max by (host) (ap:channel_busy:ratio{band="2.4 GHz"})'),
+    tq('100 * max by (host) (ap:channel_busy:ratio{band="5 GHz"})'),
 ], "One row per AP. Status: when it last reported. Temperature: the AP's CPU. Channels: what each radio uses now "
-   "(5 GHz is fixed: the mesh backhaul shares it).",
+   "(5 GHz is fixed: the mesh backhaul shares it). Busy: share of the time that channel was in use (5 min average; "
+   "yellow from 50%, red from 70%).",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
     [by_name(n, {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}, {"id": "thresholds", "value": pct_steps},
              {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}})
      for n in ("CPU", "Memory")] +
+    [by_name(n, {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}, {"id": "thresholds", "value": busy_steps},
+             {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}})
+     for n in ("2.4 GHz busy", "5 GHz busy")] +
     [by_name("Temperature", {"id": "unit", "value": "celsius"}, {"id": "decimals", "value": 0},
              {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 85}, {"color": CRIT, "value": 95}]}},
              {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}}),
@@ -410,16 +427,18 @@ ap_overview = panel("table", "All access points", 0, 0, 24, 5, [
         {"id": "organize", "options": {
             "excludeByName": {"Time": True, "Value #H": True, "Value #I": True, "Value #J": True},
             "indexByName": {"host": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3, "Value #D": 4, "Value #E": 5,
-                            "Value #F": 6, "Value #G": 7, "release": 8, "ch_2g": 9, "ch_5g": 10},
+                            "Value #F": 6, "Value #G": 7, "release": 8, "ch_2g": 9, "Value #K": 10, "ch_5g": 11, "Value #L": 12},
             "renameByName": {"host": "AP", "Value #A": "Status", "Value #B": "Clients 2.4 GHz", "Value #C": "Clients 5 GHz",
                              "Value #D": "CPU", "Value #E": "Memory", "Value #F": "Temperature", "Value #G": "Uptime",
-                             "release": "OpenWrt", "ch_2g": "2.4 GHz channel", "ch_5g": "5 GHz channel"}}}])
+                             "release": "OpenWrt", "ch_2g": "2.4 GHz channel", "ch_5g": "5 GHz channel",
+                             "Value #K": "2.4 GHz busy", "Value #L": "5 GHz busy"}}}])
 
 clients_now = panel("table", "Wi-Fi clients now", 12, 13, 12, 9,
-    [tq(f'max by (host, mac, ssid, channel) (wifi_station_signal_dbm{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info})'),
-     tq(f'max by (host, mac, ssid, channel) (wifi_station_expected_throughput_kilobits_per_second{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info}) / 1000'),
-     tq(f'max by (host, mac, ssid, channel) (wifi_station_inactive_milliseconds{{{AP}, {CLIENT}}} * on (host, ifname) group_left (ssid, channel) {ap_info}) / 1000')],
-    "Every device on Wi-Fi now, weakest signal first. Device names: the Wi-Fi dashboard (admin-services). "
+    [dev_q(f'wifi_station_signal_dbm{{{AP}, {CLIENT}}}'),
+     dev_q(f'wifi_station_expected_throughput_kilobits_per_second{{{AP}, {CLIENT}}} / 1000'),
+     dev_q(f'wifi_station_inactive_milliseconds{{{AP}, {CLIENT}}} / 1000')],
+    "Every device on Wi-Fi now, weakest signal first. Device: its name from the router (fixed name, or the name it "
+    "gave when it got its address); just the MAC if it gave none. "
     "Usable speed: what the AP expects it can send to the device. Below -70 dBm the AP starts steering a device to a closer AP.",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
     [by_name("Signal", {"id": "unit", "value": "dBm"},
@@ -432,8 +451,9 @@ clients_now = panel("table", "Wi-Fi clients now", 12, 13, 12, 9,
         {"id": "merge", "options": {}},
         {"id": "organize", "options": {
             "excludeByName": {"Time": True},
-            "indexByName": {"host": 0, "ssid": 1, "channel": 2, "mac": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6},
-            "renameByName": {"host": "AP", "ssid": "Network", "channel": "Channel", "mac": "Device (MAC)",
+            "indexByName": {"name": 0, "host": 1, "ssid": 2, "channel": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6,
+                            "ip": 7, "mac": 8},
+            "renameByName": {"name": "Device", "host": "AP", "ssid": "Network", "channel": "Channel", "ip": "IP", "mac": "MAC",
                              "Value #A": "Signal", "Value #B": "Usable speed", "Value #C": "Idle"}}}])
 
 mesh_now = panel("table", "Mesh links now", 12, 22, 12, 8,
@@ -460,15 +480,14 @@ mesh_now = panel("table", "Mesh links now", 12, 22, 12, 8,
 # Active connections: upload/download per Wi-Fi device (homenet_wifi_bytes
 # collector on the APs: hostapd's per-device byte counters). From the AP's
 # side transmit = the device's download, receive = its upload.
-def per_dev(expr):
-    return tq(f"max by (host, mac, ssid, channel) ({expr} * on (host, ifname) group_left (ssid, channel) {ap_info})")
+per_dev = dev_q
 DL, UL = f"hostapd_station_transmit_bytes_total{{{AP}}}", f"hostapd_station_receive_bytes_total{{{AP}}}"
 rate_cell = {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}
 connections = panel("table", "Active connections", 0, 22, 24, 9,
     [per_dev(f"8 * rate({DL}[5m])"), per_dev(f"8 * rate({UL}[5m])"), per_dev(DL), per_dev(UL)],
     "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). "
     "Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). "
-    "Device names: the Wi-Fi dashboard (admin-services).",
+    "Device: its name from the router, or just the MAC if it gave none.",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
     [by_name(n, {"id": "unit", "value": "bps"}, {"id": "decimals", "value": 1},
              {"id": "custom.cellOptions", "value": rate_cell}, {"id": "min", "value": 0},
@@ -480,8 +499,9 @@ connections = panel("table", "Active connections", 0, 22, 24, 9,
         {"id": "merge", "options": {}},
         {"id": "organize", "options": {
             "excludeByName": {"Time": True},
-            "indexByName": {"host": 0, "ssid": 1, "channel": 2, "mac": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6, "Value #D": 7},
-            "renameByName": {"host": "AP", "ssid": "Network", "channel": "Channel", "mac": "Device (MAC)",
+            "indexByName": {"name": 0, "host": 1, "ssid": 2, "channel": 3, "Value #A": 4, "Value #B": 5, "Value #C": 6,
+                            "Value #D": 7, "ip": 8, "mac": 9},
+            "renameByName": {"name": "Device", "host": "AP", "ssid": "Network", "channel": "Channel", "ip": "IP", "mac": "MAC",
                              "Value #A": "Download", "Value #B": "Upload", "Value #C": "Downloaded", "Value #D": "Uploaded"}}}])
 
 traffic = lambda dev: f'8 * sum by (host) (rate(node_network_receive_bytes_total{{{AP}, device=~"{dev}"}}[5m]) + rate(node_network_transmit_bytes_total{{{AP}, device=~"{dev}"}}[5m]))'
@@ -516,13 +536,130 @@ aps_dash = dashboard("homenet-aps", "Access points", "The three OpenWrt APs: cli
           "Each AP's CPU temperature."),
 ])
 
+# Channel use: how busy each AP's channels are, and why.
+use_q = lambda kind: tq(f"100 * ap:channel_{kind}:ratio")
+aps_dash["panels"] += [
+    ap_ts("Channel busy", 0, 46, 12, 8,
+          [{"expr": "100 * ap:channel_busy:ratio", "legendFormat": "{{host}} {{band}}"}], "percent",
+          "Share of the time each AP's channel was in use (by anything: your Wi-Fi, the neighbours', noise), 5 min average. "
+          "Same AP = same colour; 2.4 GHz dashed. Dashed lines: 50% (devices start waiting for airtime) and 70% (crowded).",
+          dashed_band=True, lines=[50, 70], minv=0, maxv=100),
+    panel("table", "Channel use now", 12, 46, 12, 8,
+          [use_q("busy"), use_q("transmit"), use_q("receive"),
+           tq("100 * clamp_min(ap:channel_busy:ratio - ap:channel_transmit:ratio - ap:channel_receive:ratio, 0)")],
+          "Why each channel is busy (5 min average). Sending: this AP sending to its devices and over the mesh. "
+          "Receiving: Wi-Fi it hears - its own devices, the mesh and the neighbours' networks. "
+          "Other: radio noise or Wi-Fi too weak to decode (often distant neighbours). "
+          "High busy with little sending = the air is crowded by others: a channel change can help (2.4 GHz).",
+          {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "unit": "percent", "decimals": 0},
+          [by_name("Busy", {"id": "thresholds", "value": busy_steps}, {"id": "custom.cellOptions", "value": pct_cell},
+                   {"id": "color", "value": {"mode": "thresholds"}})],
+          {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "AP", "desc": False}]},
+          transformations=[
+              {"id": "merge", "options": {}},
+              {"id": "organize", "options": {
+                  "excludeByName": {"Time": True, "zone": True, "os": True, "role": True},
+                  "indexByName": {"host": 0, "band": 1, "Value #A": 2, "Value #B": 3, "Value #C": 4, "Value #D": 5},
+                  "renameByName": {"host": "AP", "band": "Band", "Value #A": "Busy", "Value #B": "Sending",
+                                   "Value #C": "Receiving", "Value #D": "Other"}}}]),
+]
+
 # Active connections goes full width under the client panels; the rest moves down.
 for p_ in aps_dash["panels"]:
     if p_["gridPos"]["y"] >= 22:
         p_["gridPos"]["y"] += 9
 aps_dash["panels"].insert(5, connections)
 
+# ------------------------------------------------------------ Home
+# One screen: is everything OK? Every tile opens its detail dashboard (click it).
+pid[0] = 0
+DETAIL = {"line": ("homenet-line", "Internet line"), "modem": ("homenet-modem", "Cable modem signal"),
+          "hosts": ("homenet-hosts", "Hosts"), "aps": ("homenet-aps", "Access points"), "updates": ("homenet-updates", "Updates")}
+
+def to(p, key):
+    """Clicking the tile (or the link in its corner) opens that dashboard, same time range."""
+    uid, name = DETAIL[key]
+    url = f"/d/{uid}?${{__url_time_range}}"
+    p["links"] = [{"title": f"Open {name}", "url": url}]
+    p["fieldConfig"]["defaults"]["links"] = [{"title": f"Open {name}", "url": url}]
+    return p
+
+def ok_stat(title, x, y, expr, key, desc, ok_text, bad_text, warn_at=1, crit_at=None):
+    """A count of problems: 0 = green with ok_text, otherwise the number in amber/red with bad_text."""
+    steps = [(None, GOOD)] + ([(warn_at, WARN)] if warn_at != crit_at else []) + ([(crit_at, CRIT)] if crit_at else [])
+    p = stat(title, x, y, 4, 4, expr, desc, f"suffix: {bad_text}", steps=steps,
+             mappings=[{"type": "value", "options": {"0": {"text": ok_text}}}], decimals=0)
+    return to(p, key) if key else p
+
+NOT_AP = 'role!="ap"'
+since = lambda sel: f"(time() - max by (host) (max_over_time(host:last_report:timestamp{{{sel}}}[1d])))"
+signal_bad = ("(min(modem_ds_power_dbmv) < bool -7) + (max(modem_ds_power_dbmv) > bool 7)"
+              " + (min(modem_ds_snr_db) < bool 33) + (max(modem_us_power_dbmv) > bool 51)"
+              " + ((count(modem_ofdm_mer_db) or vector(0)) == bool 0)")
+
+problems = ok_stat("Problems now", 0, 0, 'count(ALERTS{alertstate="firing"}) or vector(0)', None,
+    "Alerts firing now (the same ones that go to your phone). The list is below.",
+    "✓ All clear", "firing", warn_at=1, crit_at=1)
+alerts_tbl = panel("table", "Alerts firing now", 0, 8, 8, 9,
+    [tq('max by (alertname, host, priority) (ALERTS_FOR_STATE) * 1000 and on (alertname, host) '
+        'max by (alertname, host) (ALERTS{alertstate="firing"})')],
+    "Every alert firing now, newest first. Empty = nothing wrong. They also go to your phone (ntfy).",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": "✓ Nothing wrong right now"},
+    [by_name("Since", {"id": "unit", "value": "dateTimeFromNow"})],
+    {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": "Since", "desc": True}]},
+    transformations=[{"id": "organize", "options": {
+        "excludeByName": {"Time": True},
+        "indexByName": {"host": 0, "alertname": 1, "priority": 2, "Value": 3},
+        "renameByName": {"host": "Host", "alertname": "Alert", "priority": "Priority", "Value": "Since"}}}])
+
+home = dashboard("homenet-home", "Home", "Is everything OK? One tile per area; click a tile for its detail dashboard.", [
+    # row 1: internet
+    problems,
+    to(stat("Internet (modem)", 4, 0, 4, 4, "modem_operational", "Modem registered with Comcast.",
+            steps=[(None, CRIT), (1, GOOD)],
+            mappings=[{"type": "value", "options": {"1": {"text": "✓ Online"}, "0": {"text": "✗ Down"}}},
+                      {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]), "line"),
+    to(stat("Last download", 8, 0, 4, 4, "speedtest_download_mbps",
+            "Latest speed test (every 4 h). Below 400 counts as slow for the watchdog.",
+            unit="Mbits", steps=[(None, CRIT), (400, WARN), (600, GOOD)], decimals=0), "line"),
+    to(stat("Ping loss to ISP (1 h)", 12, 0, 4, 4, loss('{name="comcast-hop"}', "1h"),
+            "Lost pings to Comcast's first router over the last hour.",
+            unit="percent", steps=[(None, GOOD), (1, WARN), (5, CRIT)], decimals=1), "line"),
+    to(stat("Latency to internet", 16, 0, 4, 4,
+            '1000 * sum(rate(smokeping_response_duration_seconds_sum{name="cloudflare"}[5m])) / sum(rate(smokeping_response_duration_seconds_count{name="cloudflare"}[5m]))',
+            "Average ping to Cloudflare over the last 5 min.", unit="ms",
+            steps=[(None, GOOD), (40, WARN), (100, CRIT)], decimals=0), "line"),
+    ok_stat("Modem signal", 20, 0, signal_bad, "modem",
+            "Readings outside the usual DOCSIS ranges: downstream power -7..+7 dBmV, SNR 33 dB or more, "
+            "upstream power up to 51 dBmV, DOCSIS 3.1 channel locked.", "✓ In range", "out of range"),
+    # row 2: the house
+    ok_stat("Hosts", 0, 4, f"count({since(NOT_AP)} > 300) or vector(0)", "hosts",
+            "Servers and VMs that stopped reporting (5 min or more).", "✓ All reporting", "not reporting", crit_at=1),
+    to(stat("Fullest disk", 4, 4, 4, 4, "100 * max(host:filesystem_used:ratio)",
+            "The fullest disk on any host. Yellow at 80%, red at 90%.",
+            unit="percent", steps=[(None, GOOD), (80, WARN), (90, CRIT)], decimals=0), "hosts"),
+    ok_stat("Access points", 8, 4, f'count({since(AP)} > 300) or vector(0)', "aps",
+            "APs that stopped reporting (5 min or more).", "✓ All reporting", "not reporting", crit_at=1),
+    to(stat("Wi-Fi devices", 12, 4, 4, 4, "sum(ap:clients:count)", "Devices on Wi-Fi now, all APs and networks."), "aps"),
+    to(stat("Weakest mesh link", 16, 4, 4, 4, f"min(wifi_station_signal_dbm{{{AP}, {MESH}}})",
+            "The weakest signal between two APs. Below -80 dBm the link gets slow and drops packets.",
+            unit="dBm", steps=[(None, CRIT), (-80, WARN), (-72, GOOD)], decimals=0), "aps"),
+    ok_stat("Security fixes waiting", 20, 4, 'count(apt_upgrade_pending_info{security="yes"}) or vector(0)', "updates",
+            "Security updates not installed yet on any host (the nightly updates normally clear them).",
+            "✓ None", "waiting"),
+    # row 3: details at a glance
+    alerts_tbl,
+    to(ts("Ping latency (average)", 8, 8, 8, 9,
+          [{"expr": "1000 * sum by (name) (rate(smokeping_response_duration_seconds_sum[5m])) / sum by (name) (rate(smokeping_response_duration_seconds_count[5m]))", "legendFormat": "{{name}}"}],
+          "ms", "Pings from server-services every second.", colors=TARGET.items(), minv=0), "line"),
+    to(ts("Speed tests", 16, 8, 8, 9,
+          [{"expr": "speedtest_download_mbps", "legendFormat": "Download"}, {"expr": "speedtest_upload_mbps", "legendFormat": "Upload"}],
+          "Mbits", "Ookla speed test every 4 h. Dashed: 400 Mbit/s, the watchdog's 'slow' limit.",
+          colors=[("Download", DOWN), ("Upload", UP)], lines=[400], step=True, minv=0), "line"),
+])
+home["tags"] = ["homenet"]
+
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash)):
+for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

@@ -38,13 +38,14 @@ scrape_configs:
       - action: labeldrop
         regex: host
 
-  # Router WAN port counters only (everything else the router reports is dropped).
+  # Router WAN port counters and device names (MAC -> name, IP; for the
+  # Access points dashboard) only; everything else the router reports is dropped.
   - job_name: router
     static_configs:
       - targets: ["{{ router_metrics_address }}:{{ router_metrics_port }}"]
     metric_relabel_configs:
       - source_labels: [__name__, device]
-        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}'
+        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;{{ wan_device }}|homenet_device_info;'
         action: keep
 
   # Hosts on this network, read directly (group_vars/all/monitoring.yml).
