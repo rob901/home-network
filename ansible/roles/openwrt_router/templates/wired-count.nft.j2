@@ -1,0 +1,30 @@
+# {{ ansible_managed }}
+# Per-address traffic counters for wired devices (Access points dashboard).
+# Its own table, so firewall reloads don't touch it; loaded at boot by
+# /etc/init.d/homenet-wired. Accept-only: it never drops anything.
+# rx = sent by the device (into the router), tx = sent to the device.
+# Entries expire after a day without traffic.
+table inet homenet_wired
+delete table inet homenet_wired
+table inet homenet_wired {
+{% for w in _wired_networks %}
+{% for s in ['rx4', 'rx6', 'tx4', 'tx6'] %}
+	set {{ s }}_{{ w.name }} {
+		type {{ 'ipv4_addr' if s.endswith('4') else 'ipv6_addr' }}
+		size 1024
+		flags dynamic, timeout
+		timeout 1d
+		counter
+	}
+{% endfor %}
+{% endfor %}
+	chain tally {
+		type filter hook forward priority filter - 5; policy accept;
+{% for w in _wired_networks %}
+		iifname "{{ w.dev }}" update @rx4_{{ w.name }} { ip saddr }
+		iifname "{{ w.dev }}" update @rx6_{{ w.name }} { ip6 saddr }
+		oifname "{{ w.dev }}" update @tx4_{{ w.name }} { ip daddr }
+		oifname "{{ w.dev }}" update @tx6_{{ w.name }} { ip6 daddr }
+{% endfor %}
+	}
+}

@@ -1322,7 +1322,7 @@
       "id": 4,
       "type": "table",
       "title": "Active connections",
-      "description": "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). Device: its name from the router, or just the MAC if it gave none.",
+      "description": "Every device connected now, busiest first: Wi-Fi clients (AP = the AP they are on) and wired devices on the servers and admin networks (AP = wired). Download / Upload: speed now (5 min average). Downloaded / Uploaded: for Wi-Fi, total since the device connected to this AP (starts again when it roams or reconnects); for wired, total counted by the router so far (an address unused for a day is dropped). Wired numbers are only traffic through the router (internet and other networks), not between two devices on the same network. Device: its name from the router, or just the MAC if it gave none.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1340,7 +1340,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_transmit_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) or max by (host, mac, name, ip, ssid, channel) (label_replace(label_replace(((wired:device_transmit_bits:rate5m * on (mac, network) group_left (ip, dns) wired:device:info) * on (mac) group_left (name) group by (mac, name) (device:name:info) or label_replace(label_replace((wired:device_transmit_bits:rate5m * on (mac, network) group_left (ip, dns) wired:device:info) unless on (mac) device:name:info, \"name\", \"$1\", \"mac\", \"(.*)\"), \"name\", \"$1\", \"dns\", \"(.+)\")), \"host\", \"wired\", \"mac\", \".*\"), \"ssid\", \"$1\", \"network\", \"(.*)\"))",
           "instant": true,
           "format": "table"
         },
@@ -1350,7 +1350,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m])) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(8 * rate(hostapd_station_receive_bytes_total{role=\"ap\"}[5m]), \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) or max by (host, mac, name, ip, ssid, channel) (label_replace(label_replace(((wired:device_receive_bits:rate5m * on (mac, network) group_left (ip, dns) wired:device:info) * on (mac) group_left (name) group by (mac, name) (device:name:info) or label_replace(label_replace((wired:device_receive_bits:rate5m * on (mac, network) group_left (ip, dns) wired:device:info) unless on (mac) device:name:info, \"name\", \"$1\", \"mac\", \"(.*)\"), \"name\", \"$1\", \"dns\", \"(.+)\")), \"host\", \"wired\", \"mac\", \".*\"), \"ssid\", \"$1\", \"network\", \"(.*)\"))",
           "instant": true,
           "format": "table"
         },
@@ -1360,7 +1360,7 @@
             "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_transmit_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_transmit_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_transmit_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_transmit_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) or max by (host, mac, name, ip, ssid, channel) (label_replace(label_replace(((wired:device_transmit_bytes:total * on (mac, network) group_left (ip, dns) wired:device:info) * on (mac) group_left (name) group by (mac, name) (device:name:info) or label_replace(label_replace((wired:device_transmit_bytes:total * on (mac, network) group_left (ip, dns) wired:device:info) unless on (mac) device:name:info, \"name\", \"$1\", \"mac\", \"(.*)\"), \"name\", \"$1\", \"dns\", \"(.+)\")), \"host\", \"wired\", \"mac\", \".*\"), \"ssid\", \"$1\", \"network\", \"(.*)\"))",
           "instant": true,
           "format": "table"
         },
@@ -1370,7 +1370,7 @@
             "uid": "prometheus"
           },
           "refId": "D",
-          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_receive_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_receive_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1))",
+          "expr": "max by (host, mac, name, ip, ssid, channel) (((hostapd_station_receive_bytes_total{role=\"ap\"}) * on (mac) group_left (name, ip) device:name:info or on (mac) label_replace(hostapd_station_receive_bytes_total{role=\"ap\"}, \"name\", \"$1\", \"mac\", \"(.*)\")) * on (host, ifname) group_left (ssid, channel) (max by (host, ifname, ssid, channel) (wifi_network_quality{role=\"ap\", mode=\"Master\"}) * 0 + 1)) or max by (host, mac, name, ip, ssid, channel) (label_replace(label_replace(((wired:device_receive_bytes:total * on (mac, network) group_left (ip, dns) wired:device:info) * on (mac) group_left (name) group by (mac, name) (device:name:info) or label_replace(label_replace((wired:device_receive_bytes:total * on (mac, network) group_left (ip, dns) wired:device:info) unless on (mac) device:name:info, \"name\", \"$1\", \"mac\", \"(.*)\"), \"name\", \"$1\", \"dns\", \"(.+)\")), \"host\", \"wired\", \"mac\", \".*\"), \"ssid\", \"$1\", \"network\", \"(.*)\"))",
           "instant": true,
           "format": "table"
         }

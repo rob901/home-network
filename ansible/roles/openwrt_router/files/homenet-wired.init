@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Managed by Ansible (roles/openwrt_router) - local changes are overwritten.
+# Loads the wired-device traffic counters (Access points dashboard). Its own
+# nftables table, so firewall reloads don't touch it.
+START=21
+
+start() {
+	nft -f /etc/homenet/wired-count.nft
+}
+
+stop() {
+	nft delete table inet homenet_wired 2>/dev/null
+}

@@ -553,8 +553,12 @@ Wi-Fi device now (signal, usable speed), active connections (download/upload
 speed and totals per device), the mesh links between APs (signal and
 speed, both directions), client and mesh traffic, radio noise, temperature
 and channel use (how busy each channel is, and why). The device tables show
-each device's name and IP from the router. The APs also appear on the Hosts
-dashboard.
+each device's name and IP from the router. Active connections also lists the
+wired devices on the servers and admin networks (AP = `wired`), with traffic
+the router counts per address (`homenet_wired` nft table and collector,
+`router_wired_networks` in group_vars/routers.yml; `make router-metrics`).
+Only traffic through the router is counted, not traffic between two devices
+on the same network. The APs also appear on the Hosts dashboard.
 
 - **On the APs:** OpenWrt's own exporter (`prometheus-node-exporter-lua` with
   the `wifi`, `wifi_stations`, `openwrt` and `thermal` collectors, in the image

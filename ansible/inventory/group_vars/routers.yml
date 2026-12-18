@@ -38,3 +38,13 @@ router_metrics:
   interface: servers          # listens on router_metrics_address only
   port: "{{ router_metrics_port }}"
   allow_from: ["{{ monitoring_host_ip }}"]   # Mac mini (Prometheus)
+
+# Wired devices on the Access points dashboard ("Active connections"): the
+# router lists the devices it hears on these networks and counts their traffic
+# per address (its own nftables table, homenet_wired). Only traffic that passes
+# through the router is counted: internet and other networks, not two devices
+# on the same network talking to each other. Networks not defined are skipped.
+# private.yml `wired_network_labels: {<name>: <label>}` renames them.
+router_wired_networks:
+  - { name: servers, label: servers }
+  - { name: adminnet, label: admin-network }

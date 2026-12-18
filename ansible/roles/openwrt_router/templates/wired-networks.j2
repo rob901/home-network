@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+# Wired networks for the Access points dashboard: <network> <device> <label>
+# (read by the homenet_wired collector; the nft table is wired-count.nft).
+{% for w in _wired_networks %}
+{{ w.name }} {{ w.dev }} {{ w.label }}
+{% endfor %}

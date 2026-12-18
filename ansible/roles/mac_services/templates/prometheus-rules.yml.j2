@@ -90,5 +90,31 @@ groups:
         expr: >-
           max by (mac, name, ip) (topk by (mac) (1, max_over_time(homenet_device_info[2d]))) * 0 + 1
 
+      # Wired devices (router, homenet_wired.lua): per device and network, the
+      # traffic through the router in bits/s and in bytes counted so far (rate
+      # per address first, so an address expiring doesn't look like a reset).
+      # Devices online with no traffic get 0. "transmit" = to the device, as
+      # for the APs' hostapd numbers.
+      - record: wired:device_transmit_bits:rate5m
+        expr: >-
+          sum by (mac, network) (8 * rate(homenet_wired_transmit_bytes_total[5m]))
+          or on (mac, network) 0 * max by (mac, network) (homenet_wired_device_info)
+      - record: wired:device_receive_bits:rate5m
+        expr: >-
+          sum by (mac, network) (8 * rate(homenet_wired_receive_bytes_total[5m]))
+          or on (mac, network) 0 * max by (mac, network) (homenet_wired_device_info)
+      - record: wired:device_transmit_bytes:total
+        expr: >-
+          sum by (mac, network) (homenet_wired_transmit_bytes_total)
+          or on (mac, network) 0 * max by (mac, network) (homenet_wired_device_info)
+      - record: wired:device_receive_bytes:total
+        expr: >-
+          sum by (mac, network) (homenet_wired_receive_bytes_total)
+          or on (mac, network) 0 * max by (mac, network) (homenet_wired_device_info)
+      # One per wired device online now: mac, network, ip (IPv4), dns (the
+      # router's DNS name for it; names devices with a fixed address).
+      - record: wired:device:info
+        expr: max by (mac, network, ip, dns) (homenet_wired_device_info)
+
       - record: ap:temperature:celsius
         expr: max by (host, zone, os, role) (node_thermal_zone_temp{type="cpu-thermal"})

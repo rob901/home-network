@@ -139,10 +139,75 @@
   register: metrics_collector
   tags: [router-metrics]
 
+# Wired devices (router_wired_networks in group_vars/routers.yml): who is on
+# those networks, and per-address traffic counters in their own nft table.
+- name: Wired networks resolved to router devices
+  ansible.builtin.set_fact:
+    _wired_networks: >-
+      {%- set out = [] -%}
+      {%- for w in router_wired_networks | default([]) -%}
+      {%- for n in all_networks if n.name == w.name -%}
+      {%- set dev = ('br-' ~ n.name) if (n.vlan is defined and n.device is defined)
+                    else (n.device if n.device is defined else mgmt.device ~ '.' ~ n.vlan) -%}
+      {%- set _ = out.append({'name': n.name, 'dev': dev,
+            'label': (wired_network_labels | default({}))[n.name] | default(w.label)}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+  tags: [router-metrics]
+
+- name: Wired networks list
+  ansible.builtin.template:
+    src: wired-networks.j2
+    dest: /etc/homenet/wired-networks
+    mode: "0644"
+  tags: [router-metrics]
+
+- name: Wired-device traffic counters (nft table)
+  ansible.builtin.template:
+    src: wired-count.nft.j2
+    dest: /etc/homenet/wired-count.nft
+    mode: "0644"
+  register: wired_nft
+  tags: [router-metrics]
+
+- name: Wired-device counters loaded at boot
+  ansible.builtin.copy:
+    src: homenet-wired.init
+    dest: /etc/init.d/homenet-wired
+    mode: "0755"
+  tags: [router-metrics]
+
+- name: Wired-device counters service enabled
+  ansible.builtin.service:
+    name: homenet-wired
+    enabled: true
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+# Reloading resets the counters, so only when the table changed or is missing.
+- name: Wired-device counters loaded
+  ansible.builtin.shell: |
+    if [ "{{ wired_nft is changed }}" = "True" ] || ! nft list table inet homenet_wired >/dev/null 2>&1; then
+      nft -f /etc/homenet/wired-count.nft && echo loaded
+    fi
+  register: _wired_load
+  changed_when: "'loaded' in _wired_load.stdout"
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+- name: Wired devices collector
+  ansible.builtin.copy:
+    src: homenet_wired.lua
+    dest: /usr/lib/lua/prometheus-collectors/homenet_wired.lua
+    mode: "0644"
+  register: wired_collector
+  tags: [router-metrics]
+
 - name: Metrics reader restarted on change
   ansible.builtin.service:
     name: prometheus-node-exporter-lua
     enabled: true
     state: restarted
-  when: (metrics_config is changed or metrics_collector is changed) and not ansible_check_mode
+  when: (metrics_config is changed or metrics_collector is changed or wired_collector is changed) and not ansible_check_mode
   tags: [router-metrics]
