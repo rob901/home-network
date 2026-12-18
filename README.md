@@ -246,6 +246,7 @@ so guests can't reach each other across APs.
 make aps-check            # dry run, all APs
 make aps LIMIT=ap2        # apply to one AP
 make wifi-status          # mesh links + every client's AP, band, signal, speed
+make wifi-channels        # how busy 2.4 GHz ch 1/6/11 are at each AP; best channel plan (~3 min, read-only)
 make wifi-web             # laptop copy of the dashboard (polls over SSH, admin Wi-Fi only)
 ```
 

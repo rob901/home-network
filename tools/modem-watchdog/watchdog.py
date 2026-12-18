@@ -19,6 +19,16 @@ A problem counts only when users would feel it:
           result it asks for a confirmation test right away)
 Losing an OFDM channel alone (e.g. 957 MHz) is only written to the journal.
 
+Line-loss evidence (for the ISP, separate from the reboot rules above): when
+every internet target averages >= EVIDENCE_LOSS_PCT loss over the last
+EVIDENCE_WINDOW_MIN (an average, so short clean gaps don't reset it), it opens
+an evidence bundle in STATE_DIR/evidence/<start>/: the readings + pings during
+the event, the modem's event log, an mtr to each internet target at the start
+and every EVIDENCE_MTR_MIN, and a speed test at the start; at the end a
+summary.json + summary.md. One notification when it starts (priority 4, no
+action needed) and one when it ends (FYI). `watchdog.py --backfill START END`
+builds a bundle afterwards from the readings files (no mtr then).
+
 When a problem lasts: snapshot (reading + modem log), a fresh speed test, then
   MODE=observe  a "would reboot now" notification, with a Reboot now button
   MODE=act      "rebooting in GRACE_SEC" with Cancel / Reboot now buttons
@@ -39,6 +49,9 @@ Config (environment, defaults in brackets):
   MODE [observe] POLL [120] MIN_DS [32] MIN_US [4] SUSTAIN_MIN [10]
   LOSS_PCT [20] SLOW_MBPS [400] SLOW_RUNS [2] COOLDOWN_H [6] GRACE_SEC [180]
   KEEP_DAYS [30] STATE_DIR [$STATE_DIRECTORY]
+  EVIDENCE_LOSS_PCT [10] EVIDENCE_WINDOW_MIN [10] EVIDENCE_MTR_MIN [5]
+  EVIDENCE_KEEP_DAYS [120] EVIDENCE_HOP [first internet target] - the ISP's
+  first hop (by target name), named in the summaries
 
 Stdlib only; uses the modem exporter's page parsing (exporter.py alongside).
 """
@@ -49,6 +62,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -75,6 +89,11 @@ ALERTS, CONTROL = env("ALERT_TOPIC", "homenet-alerts"), env("CONTROL_TOPIC", "ho
 INFO = env("INFO_TOPIC", "") or ALERTS   # FYI messages (priority 2 or lower, no buttons)
 SPEEDTEST = env("SPEEDTEST_URL", "").rstrip("/")
 TARGETS = [t.split("=", 1) for t in env("PING_TARGETS", "modem=192.168.100.1 cloudflare=1.1.1.1").split()]
+EV_PCT = float(env("EVIDENCE_LOSS_PCT", "10"))
+EV_WINDOW = int(env("EVIDENCE_WINDOW_MIN", "10")) * 60
+EV_MTR = int(env("EVIDENCE_MTR_MIN", "5")) * 60
+EV_KEEP_DAYS = int(env("EVIDENCE_KEEP_DAYS", "120"))
+EVIDENCE = STATE / "evidence"
 
 # The modem's RouterStatus form: buttonSelect 2 = reboot. 3 is FACTORY RESET -
 # never sent; the value is fixed here and not configurable on purpose.
@@ -130,6 +149,12 @@ def prune():
         for f in (STATE / d).glob("*.json*"):
             if datetime.fromtimestamp(f.stat().st_mtime) < cutoff:
                 f.unlink()
+    ev_cutoff = (datetime.now() - timedelta(days=EV_KEEP_DAYS)).timestamp()
+    for d in EVIDENCE.glob("*"):
+        if d.is_dir() and d.stat().st_mtime < ev_cutoff:
+            for f in d.iterdir():
+                f.unlink()
+            d.rmdir()
     for name, key in (("journal.jsonl", "time"), ("events.jsonl", "recorded")):
         p = STATE / name
         if not p.exists():
@@ -360,6 +385,253 @@ def notes(r):
         journal("note", f"channels locked: {len(prev['ds'])}/{len(prev['us'])} -> {len(r['ds'])}/{len(r['us'])} (down/up)")
 
 
+# ---------- line-loss evidence (for the ISP) ----------
+recent = []        # this run's last readings: {**compact reading, "ping": ...}
+captures = []      # running capture threads (mtr, speed test)
+
+
+def internet():
+    return [n for n, _ in TARGETS[1:]]
+
+
+def hop_name():
+    return env("EVIDENCE_HOP", "") or (internet() or [""])[0]
+
+
+def window_avg(samples, name):
+    vals = [x["ping"][name]["loss"] for x in samples if name in x.get("ping", {})]
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def lossy(x):
+    return any(x["ping"].get(n, {}).get("loss", 0) > 0 for n in internet())
+
+
+def mtr(d, tag):
+    """One mtr report per internet target (60 probes a second apart, in parallel)."""
+    procs = {n: subprocess.Popen(["mtr", "-n", "-r", "-w", "-b", "-c", "60", "-i", "1", ip],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+             for n, ip in TARGETS[1:]}
+    out = []
+    for n, p in procs.items():
+        try:
+            text = p.communicate(timeout=120)[0]
+        except subprocess.TimeoutExpired:
+            p.kill()
+            text = "(mtr timed out)"
+        out.append(f"=== {n} ({dict(TARGETS)[n]})  {now()}\n{text}")
+    (d / f"mtr-{tag}.txt").write_text("\n".join(out))
+
+
+def background(fn, *args):
+    def run():
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001 - evidence is best effort
+            print("evidence capture failed:", repr(e), flush=True)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    captures.append(t)
+
+
+def speed_evidence(d):
+    s = speed_fresh()
+    (d / "speedtest.json").write_text(json.dumps(
+        {"time": now(), "down_mbps": s[0], "up_mbps": s[1]} if s else {"time": now(), "result": None}))
+
+
+def evidence_cycle(rec, r):
+    recent.append(rec)
+    t = datetime.fromisoformat(rec["time"])
+    del recent[:-max(3, EV_WINDOW // POLL + 1)]
+    win = [x for x in recent if (t - datetime.fromisoformat(x["time"])).total_seconds() <= EV_WINDOW + 30]
+    names = internet()
+    if not names or len(win) < 3:
+        return
+    avgs = {n: window_avg(win, n) for n in names}
+    ev = st.get("evidence")
+    if not ev:
+        if all(a >= EV_PCT for a in avgs.values()):
+            first = next((x for x in win if lossy(x)), win[0])
+            start = datetime.fromisoformat(first["time"])
+            ev = st["evidence"] = {"dir": start.strftime("%Y-%m-%d_%H%M"), "start": first["time"],
+                                   "last_loss": rec["time"], "last_mtr": time.time()}
+            d = EVIDENCE / ev["dir"]
+            d.mkdir(parents=True, exist_ok=True)
+            with open(d / "readings.jsonl", "w") as f:
+                f.writelines(json.dumps(x) + "\n" for x in win if x["time"] >= first["time"])
+            (d / "modem-eventlog-start.json").write_text(json.dumps(r.get("events", []), indent=1))
+            save_state()
+            background(mtr, d, "start")
+            background(speed_evidence, d)
+            text = ", ".join(f"{n} {a:.0f}%" for n, a in avgs.items())
+            m = window_avg(win, TARGETS[0][0])
+            journal("evidence", f"line loss started {first['time'][11:16]}: {text}; modem {m:.0f}%",
+                    bundle=f"evidence/{ev['dir']}")
+            notify("Internet loss - recording evidence",
+                   f"Since {first['time'][11:16]}, average loss over {EV_WINDOW // 60} min: {text}. "
+                   f"To the modem: {m:.0f}%.\nRecording readings, modem log, traceroutes and a speed test "
+                   f"for the ISP. Nothing to do.", priority=4, tags=["satellite"])
+        return
+    d = EVIDENCE / ev["dir"]
+    with open(d / "readings.jsonl", "a") as f:
+        f.write(json.dumps(rec) + "\n")
+    if lossy(rec):
+        ev["last_loss"] = rec["time"]
+    if all(a < EV_PCT / 2 for a in avgs.values()):
+        (d / "modem-eventlog-end.json").write_text(json.dumps(r.get("events", []), indent=1))
+        summ = summarize(d, ev["start"], ev["last_loss"], note="")
+        st.pop("evidence")
+        save_state()
+        journal("evidence", f"line loss ended after {summ['duration_min']:.0f} min", bundle=f"evidence/{ev['dir']}")
+        notify("Internet loss ended",
+               f"{summ['headline']}\nEvidence saved ({ev['dir']}); `make line-evidence` copies it to the Mac.",
+               priority=2)
+    elif time.time() - ev["last_mtr"] >= EV_MTR and not any(c.is_alive() for c in captures):
+        ev["last_mtr"] = time.time()
+        background(mtr, d, datetime.now().strftime("%H%M"))
+    captures[:] = [c for c in captures if c.is_alive()]
+
+
+# CM-STATUS event type codes (DOCSIS 3.1 MULPI spec, CM-STATUS message).
+CM_STATUS = {1: "secondary channel MDD timeout", 2: "QAM/FEC lock failure", 3: "sequence out of range",
+             4: "secondary channel MDD recovery", 5: "QAM/FEC lock recovery", 6: "T4 timeout",
+             7: "T3 retries exceeded", 8: "ranging OK after T3 retries exceeded",
+             16: "downstream OFDM profile failure", 17: "primary downstream change",
+             18: "DPD mismatch", 20: "NCP profile failure", 21: "PLC failure",
+             22: "NCP profile recovery", 23: "PLC recovery", 24: "OFDM profile recovery",
+             25: "OFDMA profile failure"}
+
+
+def event_kind(text):
+    m = re.search(r"Event Type Code: (\d+)", text)
+    if m:
+        c = int(m.group(1))
+        return f"CM-STATUS {c}: {CM_STATUS.get(c, 'see DOCSIS 3.1 MULPI')}"
+    return re.split(r"[.;]", text)[0].strip()
+
+
+def modem_time(text):
+    try:
+        return datetime.strptime(text, "%a %b %d %H:%M:%S %Y")
+    except ValueError:
+        return None
+
+
+def summarize(d, start, end, note):
+    """summary.json + summary.md for the bundle in d, over start..end (ISO)."""
+    recs = [json.loads(l) for l in (d / "readings.jsonl").read_text().splitlines() if l.strip()]
+    during = [x for x in recs if start <= x["time"] <= end] or recs
+    t0, t1 = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    names = [n for n, _ in TARGETS]
+    loss = {}
+    for n in names:
+        vals = [x["ping"][n] for x in during if n in x.get("ping", {})]
+        if vals:
+            rtt = [v["avg_ms"] for v in vals if v.get("avg_ms") is not None]
+            loss[n] = {"avg_pct": round(sum(v["loss"] for v in vals) / len(vals), 1),
+                       "max_pct": max(v["loss"] for v in vals),
+                       "lossy_samples": sum(1 for v in vals if v["loss"] > 0), "samples": len(vals),
+                       "avg_rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None}
+    ok = [x for x in during if x.get("ok")]
+    modem_info = {}
+    if ok:
+        modem_info = {
+            "page_reachable": f"{len(ok)}/{len(during)} readings",
+            "operational": all(x.get("operational") for x in ok),
+            "restarted": any((b.get("uptime") or 0) < (a.get("uptime") or 0) for a, b in zip(ok, ok[1:])),
+            "uptime_days_at_start": round((ok[0].get("uptime") or 0) / 86400, 1),
+            "ds_channels": sorted({len(x["ds"]) for x in ok}), "us_channels": sorted({len(x["us"]) for x in ok}),
+            "us_power_dbmv": [min(u["power"] for x in ok for u in x["us"]), max(u["power"] for x in ok for u in x["us"])]
+            if any(x["us"] for x in ok) else None,
+            "ds_power_dbmv": [min(c["power"] for x in ok for c in x["ds"]), max(c["power"] for x in ok for c in x["ds"])]
+            if any(x["ds"] for x in ok) else None,
+            "ds_snr_db_min": min((c["snr"] for x in ok for c in x["ds"]), default=None),
+            "ds_codeword_errors_during": {
+                "corrected": sum(c["corr"] for c in ok[-1]["ds"]) - sum(c["corr"] for c in ok[0]["ds"]),
+                "uncorrectable": sum(c["unc"] for c in ok[-1]["ds"]) - sum(c["unc"] for c in ok[0]["ds"])},
+            "ofdm_locked": sorted({c["freq"] for x in ok for c in x.get("ofdm", [])}),
+        }
+    events = []
+    p = STATE / "events.jsonl"
+    if p.exists():
+        for line in p.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            et = modem_time(e.get("time", ""))
+            if et and t0 - timedelta(minutes=15) <= et <= t1 + timedelta(minutes=15):
+                events.append({k: e[k] for k in ("time", "level", "text")})
+    speed = None
+    if (d / "speedtest.json").exists():
+        speed = json.loads((d / "speedtest.json").read_text())
+    dur = (t1 - t0).total_seconds() / 60 + POLL / 60
+    hop, first = hop_name(), names[0]
+    m = loss.get(first, {}).get("avg_pct", 0)
+    beyond = m < 2 and all(loss.get(n, {}).get("avg_pct", 0) >= EV_PCT for n in names[1:])
+    headline = (f"{t0:%Y-%m-%d %H:%M}-{t1:%H:%M} ({dur:.0f} min): "
+                + ", ".join(f"{n} {loss[n]['avg_pct']:.0f}% avg / {loss[n]['max_pct']:.0f}% max"
+                            for n in names if n in loss)
+                + (". Loss starts beyond the modem (modem itself clean)." if beyond else "."))
+    summ = {"start": start, "end": end, "duration_min": round(dur), "sample_every_s": POLL,
+            "pings_per_sample": 10, "isp_first_hop": hop, "loss_beyond_modem": beyond, "loss": loss,
+            "modem": modem_info, "modem_events": events, "speed_test": speed,
+            "mtr_files": sorted(f.name for f in d.glob("mtr-*.txt")), "note": note, "headline": headline}
+    groups = {}
+    for e in events:
+        g = groups.setdefault(event_kind(e["text"]), {"count": 0, "level": e["level"], "first": e["time"]})
+        g["count"] += 1
+        g["last"] = e["time"]
+    summ["modem_event_counts"] = groups
+    (d / "modem-events.json").write_text(json.dumps(events, indent=1))
+    summ.pop("modem_events")
+    (d / "summary.json").write_text(json.dumps(summ, indent=1))
+    rows = "\n".join(f"| {n}{' (ISP first hop)' if n == hop else ''} | {v['avg_pct']:.0f}% | {v['max_pct']:.0f}% | "
+                     f"{v['lossy_samples']}/{v['samples']} | {v['avg_rtt_ms'] if v['avg_rtt_ms'] is not None else '-'} |"
+                     for n, v in loss.items())
+    md = [f"# Line loss {t0:%Y-%m-%d %H:%M} - {t1:%H:%M} ({dur:.0f} min)", "", headline, ""]
+    if note:
+        md += [f"_{note}_", ""]
+    md += ["## Packet loss", "", f"{POLL // 60}-minute samples, 10 pings each, from inside the home network.", "",
+           "| Target | Avg loss | Max loss | Samples with loss | Avg RTT ms |", "|---|---|---|---|---|", rows, ""]
+    if modem_info:
+        md += ["## Modem during the event", ""] + [f"- {k.replace('_', ' ')}: {v}" for k, v in modem_info.items()] + [""]
+    md += ["## Modem event log (event window +/- 15 min)", "",
+           f"{len(events)} entries (all of them in modem-events.json), by type:", "",
+           "| Count | Event | Level | First | Last |", "|---|---|---|---|---|"]
+    md += [f"| {g['count']} | {k} | {g['level']} | {g['first']} | {g['last']} |"
+           for k, g in sorted(groups.items(), key=lambda kv: -kv[1]["count"])] or ["| 0 | - | - | - | - |"]
+    md += ["", "## Speed test", "",
+           (f"{speed.get('down_mbps') or 0:.0f} Mbit/s down / {speed.get('up_mbps') or 0:.0f} Mbit/s up at {speed['time']}"
+            if speed and speed.get("down_mbps") is not None else "None run.") ,
+           "", "## Traceroutes (mtr)", ""]
+    md += [f"- {f}" for f in summ["mtr_files"]] or ["- None (bundle built afterwards from the readings)."]
+    (d / "summary.md").write_text("\n".join(md) + "\n")
+    return summ
+
+
+def backfill(start, end):
+    t0, t1 = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    d = EVIDENCE / t0.strftime("%Y-%m-%d_%H%M")
+    d.mkdir(parents=True, exist_ok=True)
+    recs, day = [], t0.date()
+    while day <= t1.date():
+        f = STATE / "readings" / f"{day}.jsonl"
+        if f.exists():
+            for line in f.read_text().splitlines():
+                x = json.loads(line)
+                if t0 - timedelta(minutes=10) <= datetime.fromisoformat(x["time"]) <= t1 + timedelta(minutes=10):
+                    recs.append(x)
+        day += timedelta(days=1)
+    (d / "readings.jsonl").write_text("".join(json.dumps(x) + "\n" for x in recs))
+    lossy_recs = [x for x in recs if start <= x["time"] <= end and lossy(x)]
+    s = summarize(d, lossy_recs[0]["time"] if lossy_recs else start, lossy_recs[-1]["time"] if lossy_recs else end,
+                  note="Built afterwards from the watchdog's readings; no traceroute or speed test was taken live.")
+    print(s["headline"])
+    print(d)
+
+
 # ---------- actions ----------
 def reboot_modem():
     op = modem.opener()
@@ -443,7 +715,12 @@ def cycle():
     r, pings = read_modem(), ping_all()
     if r.get("events"):
         record_events(r["events"])
-    append(STATE / "readings" / f"{datetime.now():%Y-%m-%d}.jsonl", {**compact(r), "ping": pings})
+    rec = {**compact(r), "ping": pings}
+    append(STATE / "readings" / f"{datetime.now():%Y-%m-%d}.jsonl", rec)
+    try:
+        evidence_cycle(rec, r)
+    except Exception as e:  # noqa: BLE001 - never let evidence stop the watchdog
+        print("evidence failed:", repr(e), flush=True)
     notes(r)
     check_speed()
     probs = problems(r, pings)
@@ -473,6 +750,9 @@ def cycle():
 def main():
     STATE.mkdir(parents=True, exist_ok=True)
     load_state()
+    if sys.argv[1:2] == ["--backfill"] and len(sys.argv) == 4:
+        backfill(sys.argv[2], sys.argv[3])
+        return
     journal("start", f"watchdog started, mode={MODE}")
     # Only when the mode changed (e.g. observe -> act), not on every restart.
     if st.get("mode") != MODE:

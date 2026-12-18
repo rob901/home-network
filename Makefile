@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now wifi-status wifi-web ntfy-phone backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels wifi-web ntfy-phone backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -58,6 +58,7 @@ help:
 	@echo "  services-check   dry run for server-services (line monitoring collectors)"
 	@echo "  services         apply server-services configuration"
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
+	@echo "  line-evidence    copy the watchdog's line-loss evidence to ~/Downloads/comcast-evidence"
 	@echo "  admin-services-check  dry run: admin-services VM + dashboard access on router/APs"
 	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, iperf3 (admin network)"
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
@@ -77,6 +78,7 @@ help:
 	@echo "  ssh-keys-check   dry run: SSH login keys on every device"
 	@echo "  ssh-keys         add/retire SSH login keys (group_vars/all/ssh.yml)"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
+	@echo "  wifi-channels    how busy 2.4 GHz channels 1/6/11 are at each AP; best channel per AP (~3 min)"
 	@echo "  wifi-web         live signal dashboard for a phone on the admin Wi-Fi (:8080)"
 	@echo "Safety"
 	@echo "  scan             secret scan of git history + staged changes"
@@ -195,6 +197,18 @@ ssh-keys:
 speedtest-now:
 	$(SSH) admin@10.10.10.5 'curl -s -X POST http://127.0.0.1:9106/run'
 
+# Line-loss evidence bundles (modem watchdog on admin-services) -> this Mac.
+# They hold ISP addresses and line details: never put them in the repo.
+EVIDENCE_DIR ?= $(HOME)/Downloads/comcast-evidence
+line-evidence:
+	@mkdir -p "$(EVIDENCE_DIR)"
+	@cd ansible && ansible admin_service_vms -b -m shell -a \
+	  'tar -C /var/lib/private/modem-watchdog -czf /root/line-evidence.tgz evidence' >/dev/null
+	@cd ansible && ansible admin_service_vms -b -m fetch -a \
+	  'src=/root/line-evidence.tgz dest=$(EVIDENCE_DIR)/line-evidence.tgz flat=yes' >/dev/null
+	@tar -xzf "$(EVIDENCE_DIR)/line-evidence.tgz" -C "$(EVIDENCE_DIR)" && rm "$(EVIDENCE_DIR)/line-evidence.tgz"
+	@ls -1 "$(EVIDENCE_DIR)/evidence"
+
 admin-services-check:
 	$(ANSIBLE) playbooks/admin-services.yml --check --diff
 
@@ -246,6 +260,9 @@ mac-update-now:
 
 wifi-status:
 	@tools/wifi-status.sh
+
+wifi-channels:  ## read-only; ROUNDS=10 GAP=20 (seconds) to change the sampling
+	@python3 tools/wifi-channels.py
 
 wifi-web:
 	@python3 tools/wifi-web/server.py

@@ -20,6 +20,13 @@ watchdog_sustain_minutes: 10
 watchdog_loss_pct: 20
 watchdog_slow_mbps: 400      # two speed tests in a row below this
 watchdog_cooldown_hours: 6   # at most one reboot (or "would reboot") per this
+# Line-loss evidence for the ISP (no reboot, only a record): every internet
+# target averaging this much loss over the window opens an evidence bundle
+# (readings, modem log, mtr, speed test, summary) - `make line-evidence`.
+watchdog_evidence_loss_pct: 10
+watchdog_evidence_window_minutes: 10
+watchdog_evidence_mtr_minutes: 5
+watchdog_evidence_keep_days: 120
 
 # The update runner lives here; it never logs in to itself.
 ssh_keys_runner: false

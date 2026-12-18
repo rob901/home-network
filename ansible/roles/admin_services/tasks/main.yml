@@ -5,6 +5,7 @@
       - ieee-data               # MAC manufacturer list for the Connections page
       - python3-qrcode          # "Join Guest" QR code
       - libnss-systemd          # lets ssh look up the dashboard's DynamicUser
+      - mtr-tiny                # watchdog line-loss evidence: traceroutes for the ISP
 
 - name: iperf3 server service
   ansible.builtin.copy:
@@ -190,10 +191,17 @@
       Environment=SLOW_MBPS={{ watchdog_slow_mbps }}
       Environment=COOLDOWN_H={{ watchdog_cooldown_hours }}
       Environment=KEEP_DAYS={{ monitoring_keep_days }}
+      Environment=EVIDENCE_LOSS_PCT={{ watchdog_evidence_loss_pct }}
+      Environment=EVIDENCE_WINDOW_MIN={{ watchdog_evidence_window_minutes }}
+      Environment=EVIDENCE_MTR_MIN={{ watchdog_evidence_mtr_minutes }}
+      Environment=EVIDENCE_KEEP_DAYS={{ watchdog_evidence_keep_days }}
+      Environment=EVIDENCE_HOP={{ ((line_ping_targets_private | default([])) + line_ping_targets[1:])[0].name }}
       LoadCredential=modem-password:/etc/modem-watchdog/modem-password
       LoadCredential=ntfy-password:/etc/modem-watchdog/ntfy-password
       LoadCredential=buttons-auth:/etc/modem-watchdog/buttons-auth
       ExecStart=/usr/bin/python3 /opt/modem-watchdog/watchdog.py
+      # mtr (line-loss evidence) sends its probes on a raw socket.
+      AmbientCapabilities=CAP_NET_RAW
       DynamicUser=yes
       StateDirectory=modem-watchdog
       Restart=always
