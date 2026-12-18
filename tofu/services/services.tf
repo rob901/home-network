@@ -65,7 +65,7 @@ module "admin_services" {
   gateway        = local.admin_services_vm.gateway
   ssh_public_key = local.ssh_public_key
   cores          = 2
-  memory_mb      = 2048
+  memory_mb      = 4096 # router image build pads a 2 GB rootfs in RAM
   disk_gb        = 16
   startup_order  = 3
 }

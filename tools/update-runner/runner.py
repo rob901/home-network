@@ -97,6 +97,8 @@ class JobFailed(Exception):
 
 
 def tail(text, n=12):
+    if isinstance(text, bytes):  # a timed-out command's partial output is bytes
+        text = text.decode(errors="replace")
     return "\n".join([line for line in (text or "").splitlines() if line.strip()][-n:])
 
 
@@ -211,9 +213,20 @@ def do_deploy(job, ctx):
 
 def do_images(job, ctx):
     """Build the router + AP images so the firmware slots find them ready."""
-    run(["image/build.sh", "router"], timeout=3600)
+    build_image(["router"])
     for ap in CFG["aps"]:
-        run(["image/build.sh", "ap", ap["name"]], timeout=3600)
+        build_image(["ap", ap["name"]])
+
+
+def build_image(args, tries=3):
+    """A build fetches ~250 packages; one dropped download fails it, so retry."""
+    for n in range(1, tries + 1):
+        try:
+            return run(["image/build.sh", *args], timeout=1800)
+        except JobFailed:
+            if n == tries:
+                raise
+            log(f"image build {' '.join(args)} failed (try {n}/{tries}); retrying")
 
 
 def wait_for_version(host, version, minutes=12):

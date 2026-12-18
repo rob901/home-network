@@ -47,8 +47,14 @@ rm -rf "$STAGE" && mkdir -p "$STAGE" "$OUT"
 cp -R "$DIR/files/." "$STAGE/"
 mkdir -p "$STAGE/etc/dropbear"
 cp "$SSH_PUBKEY" "$STAGE/etc/dropbear/authorized_keys"
-chmod 700 "$STAGE/etc/dropbear"
-chmod 600 "$STAGE/etc/dropbear/authorized_keys"
+# Staged readable: on Linux docker the container's build user is not the
+# file owner and could not read a 700 folder (on the Mac, file sharing hid
+# this). The device locks it down itself at first boot.
+chmod 755 "$STAGE/etc/dropbear"
+chmod 644 "$STAGE/etc/dropbear/authorized_keys"
+mkdir -p "$STAGE/etc/uci-defaults"
+printf '%s\n' 'chmod 700 /etc/dropbear' 'chmod 600 /etc/dropbear/authorized_keys' 'exit 0' \
+  > "$STAGE/etc/uci-defaults/05-dropbear-perms"
 if [ -n "$HOST" ]; then
   sed -i.bak -e "s/@HOSTNAME@/$HOST/g" -e "s/@MGMT_IP@/$MGMT_IP/g" "$STAGE"/etc/uci-defaults/*
   rm -f "$STAGE"/etc/uci-defaults/*.bak
@@ -66,9 +72,12 @@ echo "Full log: $LOG   (follow with: tail -f ${LOG#"$ROOT"/})"
 # The container runs as 'buildbot'; let it write to the output dir.
 chmod 777 "$OUT"
 
-# --init reaps child processes so the container exits promptly when make finishes
+# --init reaps child processes so the container exits promptly when make finishes.
+# --ulimit: Debian's docker gives containers an open-file limit of ~1 billion;
+# the Image Builder's fakeroot then spins for hours closing every possible
+# file handle ("Building package index..." never ends; seen 2026-12-18).
 set +e
-docker run --rm --init --platform linux/amd64 \
+docker run --rm --init --ulimit nofile=65536:65536 --platform linux/amd64 \
   -v "$STAGE:/files:ro" \
   -v "$OUT:/out" \
   "$IB_IMAGE" \
