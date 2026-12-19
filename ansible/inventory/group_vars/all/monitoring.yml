@@ -65,6 +65,7 @@ monitored_hosts:
   - { host: ap1, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap1'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap2, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap2'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap3, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap3'].ansible_host }}:{{ node_exporter_port }}" }
+  - { host: ap4, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap4'].ansible_host }}:{{ node_exporter_port }}" }
 
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100

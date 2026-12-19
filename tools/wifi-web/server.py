@@ -43,7 +43,7 @@ from urllib.parse import parse_qs, urlparse
 import urllib.request
 
 APS = [a.split("=") for a in os.environ.get(
-    "APS", "ap1=192.168.109.11 ap2=192.168.109.12 ap3=192.168.109.13").split()]
+    "APS", "ap1=192.168.109.11 ap2=192.168.109.12 ap3=192.168.109.13 ap4=192.168.109.14").split()]
 ROUTER = os.environ.get("ROUTER", "192.168.109.1")
 PIHOLE = os.environ.get("PIHOLE", "")            # Pi-hole's address (private.yml), for the Home checks
 GRAFANA_URL = os.environ.get("GRAFANA_URL", "")  # linked from Home

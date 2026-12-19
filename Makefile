@@ -149,7 +149,7 @@ ap-image:
 	image/build.sh ap $(AP)
 
 ap-images:
-	for ap in ap1 ap2 ap3; do image/build.sh ap $$ap || exit 1; done
+	for ap in ap1 ap2 ap3 ap4; do image/build.sh ap $$ap || exit 1; done
 
 ap-flash:
 	@test -n "$(AP)" || { echo "usage: make ap-flash AP=ap2"; exit 1; }

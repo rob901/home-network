@@ -3,7 +3,7 @@
 # client (which AP, network, band, signal, link speed). Re-run while walking
 # around with a phone for a coverage walk-test.   Usage: make wifi-status
 set -uo pipefail
-APS="${APS:-ap1=192.168.109.11 ap2=192.168.109.12 ap3=192.168.109.13}"
+APS="${APS:-ap1=192.168.109.11 ap2=192.168.109.12 ap3=192.168.109.13 ap4=192.168.109.14}"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5 ${SSH_KEY:+-i "$SSH_KEY"})
 
 # Map each AP's mesh MAC to its name (bash 3 on macOS: no associative arrays)

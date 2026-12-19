@@ -11,7 +11,7 @@ tracked_software:
     current: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../image/router/image.conf') | regex_search('OPENWRT_VERSION=(\\S+)', '\\1') | first }}"
     source: openwrt
   - component: OpenWrt (access points)
-    runs_on: ap1, ap2, ap3
+    runs_on: ap1, ap2, ap3, ap4
     kind: firmware
     current: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../image/ap/image.conf') | regex_search('OPENWRT_VERSION=(\\S+)', '\\1') | first }}"
     source: openwrt
@@ -88,7 +88,7 @@ runner_firmware_armed: false
 
 # Access points, upgraded one at a time: mesh leaves first, the wired AP last,
 # so a failure stops the rollout before the AP the others depend on.
-runner_ap_order: [ap3, ap2, ap1]
+runner_ap_order: [ap4, ap3, ap2, ap1]
 runner_router_vmid: 100           # tofu/core var.router_vm_id
 
 runner_jobs:
