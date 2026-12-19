@@ -45,6 +45,8 @@
       BREW_FORMULAE="{{ mac_update_formulae | join(' ') }}"
       MIN_FREE_GB={{ mac_update_min_free_gb }}
       RUN_AT_TEXT={{ mac_update_run_text }}
+      RUN_DAYS={{ mac_update_days }}
+      RUN_TIME={{ '%02d:%02d' | format(mac_update_run.Hour, mac_update_run.Minute) }}
       CONTAINERS="prometheus grafana caddy ntfy"
       CHECK_URLS="Grafana={{ grafana_url }}/api/health ntfy={{ ntfy_url }}/v1/health host-stats=http://127.0.0.1:{{ node_exporter_port }}/metrics"
 

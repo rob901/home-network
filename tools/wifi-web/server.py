@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Live Wi-Fi signal dashboard for a coverage walk-test.
+"""The Homenet app's API (android/): live Wi-Fi, devices, blocking and speed
+checks. No web page of its own (removed 2026-12-19: the app replaced it).
 
 Data: mesh links, Wi-Fi clients, wired ports and channel use from every AP; DHCP leases,
 neighbours (every device seen on each network), networks and fixed names from
@@ -10,7 +11,6 @@ Every AP and the router is read over SSH by running `homenet-status` there
   - admin-services VM (always on, make admin-services): its own key, which the
     devices accept ONLY for that command (forced command, no shell/forwarding),
     handed over as systemd credentials with the devices' known host keys.
-  - admin laptop (make wifi-web): your own SSH key.
 
 Blocking: on the router, `homenet-block` drops everything a device (MAC)
 sends through it - internet and other networks - for a while or until
@@ -100,10 +100,6 @@ port_seen = {}  # mac -> (ap, port, time): APs forget a quiet wired device after
 airtime = {}  # (ap, radio interface) -> deque of (t, survey reading)
 wan_hist = deque(maxlen=WAN_KEEP)  # (t, download Mbit/s, upload Mbit/s), whole house
 wan_last = None  # (t, rx bytes, tx bytes)
-# Nearby networks: latest scan per AP, kept in memory only (neighbours' names
-# are never written to disk). Scans run only when asked, one AP at a time.
-scan_state = {"running": False, "current": None, "aps": {}}  # ap -> {time, nets, own, error}
-SCAN_MIN_GAP = 30  # seconds between scan rounds
 PORT_MEMORY = 86400
 spots = []    # saved spots (also in spots.csv)
 
@@ -211,126 +207,6 @@ def parse_ap(text):
         if re.fullmatch(r"lan\d+|wan", port) and port != uplink and age <= FDB_MAX_AGE:
             wired[mac] = {"port": port, "age": age}
     return mesh_mac, stations, wired, uplink, survey
-
-
-def _ch_mhz(ch, band):
-    return 2407 + 5 * ch if band == "2.4GHz" else 5000 + 5 * ch
-
-
-def parse_scan(text):
-    """homenet-scan output -> (own MACs, own SSIDs, networks heard, busy note).
-    One network per BSSID: name, channel, width, centre frequency, signal."""
-    own_macs, own_ssids, nets, busy = set(), set(), [], ""
-    cur = None
-
-    def done():
-        if not cur or "freq" not in cur:
-            return
-        band = "2.4GHz" if cur["freq"] < 3000 else "5GHz"
-        ch = cur.get("primary") or ((cur["freq"] - 2407) // 5 if band == "2.4GHz" else (cur["freq"] - 5000) // 5)
-        width, centre = 20, ch
-        vw, s1, s2 = cur.get("vht_width", 0), cur.get("seg1", 0), cur.get("seg2", 0)
-        if vw == 2 or (vw == 1 and s2 and abs(s2 - s1) == 8):
-            width, centre = 160, (s1 if vw == 2 else s2)
-        elif vw in (1, 3) and s1:
-            width, centre = 80, s1
-        elif cur.get("offset") in ("above", "below") and cur.get("sta_any"):
-            width, centre = 40, ch + (2 if cur["offset"] == "above" else -2)
-        ssid = cur.get("ssid", "")
-        hidden = not ssid.replace("\\x00", "").strip()
-        nets.append({"bssid": cur["bssid"], "ssid": "" if hidden else ssid, "hidden": hidden and not cur.get("mesh"),
-                     "mesh": bool(cur.get("mesh")), "band": band, "channel": ch, "width": width,
-                     "centre_mhz": _ch_mhz(centre, band), "signal": cur.get("signal")})
-
-    for line in text.splitlines():
-        if line.startswith("BUSY"):
-            busy = line[5:].strip()
-        elif line.startswith("OWN "):
-            f = line.split(" ", 3)
-            if len(f) >= 3:
-                own_macs.add(f[2].lower())
-            if len(f) == 4 and f[3].strip():
-                own_ssids.add(f[3].strip())
-        elif line.startswith("BSS "):
-            done()
-            m = re.match(r"BSS ([0-9a-fA-F:]{17})", line)
-            cur = {"bssid": m.group(1).lower()} if m else None
-        elif cur is not None:
-            t = line.strip()
-            if line.startswith("\tfreq:"):
-                cur["freq"] = int(float(t.split()[1]))
-            elif line.startswith("\tsignal:"):
-                cur["signal"] = round(float(t.split()[1]))
-            elif line.startswith("\tSSID:"):
-                cur["ssid"] = line[len("\tSSID:"):].strip()
-            elif line.startswith("\tMESH ID:"):
-                cur["ssid"], cur["mesh"] = line[len("\tMESH ID:"):].strip(), True
-            elif t.startswith("* primary channel:"):
-                cur["primary"] = int(t.split(":")[1])
-            elif t.startswith("* secondary channel offset:"):
-                cur["offset"] = t.split(":")[1].strip()
-            elif t.startswith("* STA channel width:"):
-                cur["sta_any"] = "any" in t
-            elif t.startswith("* channel width:"):
-                m = re.match(r"\* channel width: (\d)", t)
-                cur["vht_width"] = int(m.group(1)) if m else 0
-            elif t.startswith("* center freq segment 1:"):
-                cur["seg1"] = int(t.split(":")[1])
-            elif t.startswith("* center freq segment 2:"):
-                cur["seg2"] = int(t.split(":")[1])
-    done()
-    return own_macs, own_ssids, nets, busy
-
-
-def scan_round():
-    """Scan from every AP, one after the other (each AP's devices see a lag
-    spike of a second or three while it scans)."""
-    for name, host in APS:
-        with lock:
-            scan_state["current"] = name
-        try:
-            own_macs, own_ssids, nets, busy = parse_scan(run(host, "homenet-scan", timeout=40))
-            res = {"time": time.time(), "nets": nets, "own_macs": own_macs, "own_ssids": own_ssids,
-                   "error": busy or None}
-        except Exception as e:  # noqa: BLE001 - report any failure on the page
-            res = {"time": time.time(), "nets": [], "own_macs": set(), "own_ssids": set(), "error": str(e)[:200]}
-        with lock:
-            if res["nets"] or name not in scan_state["aps"]:
-                scan_state["aps"][name] = res
-            else:
-                scan_state["aps"][name]["error"] = res["error"]
-    with lock:
-        scan_state["running"], scan_state["current"] = False, None
-        scan_state["last_round"] = time.time()
-
-
-def start_scan():
-    with lock:
-        if scan_state["running"]:
-            return True, None
-        wait = SCAN_MIN_GAP - (time.time() - scan_state.get("last_round", 0))
-        if wait > 0:
-            return False, f"Scanned a moment ago - try again in {int(wait) + 1} s."
-        scan_state["running"] = True
-    threading.Thread(target=scan_round, daemon=True).start()
-    return True, None
-
-
-def scan_view():
-    """Latest scan per AP, our own networks marked."""
-    with lock:
-        own_macs = set().union(*(r["own_macs"] for r in scan_state["aps"].values())) if scan_state["aps"] else set()
-        own_ssids = set().union(*(r["own_ssids"] for r in scan_state["aps"].values())) if scan_state["aps"] else set()
-        aps = {}
-        for name, _ in APS:
-            r = scan_state["aps"].get(name)
-            if not r:
-                continue
-            aps[name] = {"time": r["time"], "error": r["error"],
-                         "nets": [{**n, "own": n["bssid"] in own_macs or (n["ssid"] in own_ssids and not n["hidden"])}
-                                  for n in r["nets"]]}
-        return {"running": scan_state["running"], "current": scan_state["current"], "aps": aps,
-                "min_gap_s": SCAN_MIN_GAP}
 
 
 def dns_query(server, name, timeout=2.0):
@@ -877,29 +753,24 @@ def set_block(client_ip, mac, minutes):
     return True, ""
 
 
-PAGE = (Path(__file__).parent / "index.html").read_bytes()
-
-
 class Handler(BaseHTTPRequestHandler):
+    # Exact paths only (a query string is allowed); anything else is 404.
     def do_GET(self):
-        if self.path.startswith("/api/speed/down"):
+        url = urlparse(self.path)
+        if url.path == "/api/speed/down":
             self.speed_down()
             return
-        if self.path.startswith("/api/speed/ping"):
+        if url.path == "/api/speed/ping":
             self.send_response(204)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
-        if self.path.startswith("/api/guest"):
+        if url.path == "/api/guest":
             body, ctype = json.dumps(guest_join()).encode(), "application/json"
-        elif self.path.startswith("/api/scan"):
-            body, ctype = json.dumps(scan_view()).encode(), "application/json"
-        elif self.path.startswith("/api"):
-            q = parse_qs(urlparse(self.path).query)
+        elif url.path == "/api":
+            q = parse_qs(url.query)
             body = json.dumps(snapshot(self.client_address[0], (q.get("mac") or [""])[0])).encode()
             ctype = "application/json"
-        elif self.path in ("/", "/index.html"):
-            body, ctype = PAGE, "text/html; charset=utf-8"
         else:
             self.send_error(404)
             return
@@ -911,20 +782,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path.startswith("/api/speed/up"):
+        path = urlparse(self.path).path
+        if path == "/api/speed/up":
             self.speed_up()
             return
-        if self.path == "/api/scan":
-            ok, err = start_scan()
-            self.send_json({"ok": ok, "error": err}, 200 if ok else 429)
-            return
-        if self.path in ("/api/block", "/api/unblock"):
+        if path in ("/api/block", "/api/unblock"):
             req = self.json_body()
             ok, err = set_block(self.client_address[0], req.get("mac"),
-                                req.get("minutes", 0) if self.path == "/api/block" else None)
+                                req.get("minutes", 0) if path == "/api/block" else None)
             self.send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
-        if self.path != "/api/spot":
+        if path != "/api/spot":
             self.send_error(404)
             return
         n = min(int(self.headers.get("Content-Length") or 0), 2048)
@@ -996,5 +864,5 @@ if __name__ == "__main__":
     threading.Thread(target=poller, daemon=True).start()
     threading.Thread(target=health_loop, daemon=True).start()
     print(f"Recording to {DATA}")
-    print(f"Wi-Fi dashboard: http://{BIND}:{PORT}  (Ctrl-C to stop)", flush=True)
+    print(f"Homenet app API: http://{BIND}:{PORT}/api  (Ctrl-C to stop)", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

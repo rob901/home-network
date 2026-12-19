@@ -38,7 +38,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homenet_ntfy import Ntfy  # noqa: E402
+from homenet_ntfy import ACCEPT_POSTPONE, Deferral, Ntfy, next_at  # noqa: E402
 
 CFG = json.loads(Path(os.environ.get("RUNNER_CONFIG", "/etc/homenet-runner/runner.json")).read_text())
 REPO = Path(CFG["repo_dir"])
@@ -326,11 +326,28 @@ KINDS = {"deploy": do_deploy, "images": do_images, "aps": do_aps, "router": do_r
 
 
 # ---------- slots ----------
+def slot_deferral(slot):
+    """Slots with a weekday and an evening notice can be postponed a day at a
+    time; their timer fires daily (roles/update_runner)."""
+    days = CFG.get("slot_days", {}).get(slot)
+    return Deferral(STATE_FILE.parent, days, name=f"deferred-{slot}.json") if days else None
+
+
+def slot_hhmm(slot):
+    return CFG["slot_times"].get(slot, "").split(" ")[-1]
+
+
 def postponed(st, slot):
     a = st.get("announce", {}).get(slot)
     if not a:
         return False
     return "postpone" in ntfy.commands(a["code"], a["at"] - 5)
+
+
+def moved(days, slot):
+    """Postpone: the slot runs again tomorrow (a daily slot does anyway)."""
+    day = days.postpone() if days else "tomorrow"
+    return f"Moved to {day} at {slot_hhmm(slot)}, as you asked."
 
 
 def pending_jobs(st, slot, head):
@@ -344,6 +361,11 @@ def pending_jobs(st, slot, head):
 
 def run_slot(slot):
     global log_file
+    days = slot_deferral(slot)
+    if days and not days.due():
+        return   # the daily timer on a day without this slot
+    if days:
+        days.clear()
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_file = LOG_DIR / f"{datetime.now():%Y-%m-%d}-{slot}.log"
     st = load_state()
@@ -360,8 +382,8 @@ def run_slot(slot):
     jobs = pending_jobs(st, slot, head)
     if jobs and any(j.get("announce") for j in jobs):
         if postponed(st, slot):
-            ntfy.publish(f"Postponed: {', '.join(j['title'] for j in jobs)}",
-                         "Skipped as you asked; it will be offered again next week.", priority=2, tags=["calendar"])
+            ntfy.publish(f"Postponed: {', '.join(j['title'] for j in jobs)}", moved(days, slot),
+                         priority=2, tags=["calendar"])
             jobs = []
         else:
             warn = [j for j in jobs if j.get("announce") and j.get("armed", True)]
@@ -369,9 +391,9 @@ def run_slot(slot):
                 since = time.time()
                 code = ntfy.publish(f"In 15 min: {', '.join(j['title'] for j in warn)}",
                                     " ".join(j["impact"] for j in warn), priority=4, tags=["warning"],
-                                    buttons=[("Postpone a week", "postpone")])
+                                    buttons=ACCEPT_POSTPONE, until=since + 15 * 60)
                 if ntfy.wait_for(code, since, "postpone", minutes=15):
-                    ntfy.publish("Postponed", "Nothing was changed; offered again next week.", priority=2,
+                    ntfy.publish("Postponed", "Nothing was changed. " + moved(days, slot), priority=2,
                                  tags=["calendar"])
                     jobs = []
     st.get("announce", {}).pop(slot, None)
@@ -442,9 +464,9 @@ def announce(slot):
     if not jobs:
         return
     since = time.time()
-    code = ntfy.publish(f"Tonight {CFG['slot_times'].get(slot, '')}: {', '.join(j['title'] for j in jobs)}",
-                        " ".join(j["impact"] for j in jobs) + " Tap Postpone to skip it this week.",
-                        priority=3, tags=["calendar"], buttons=[("Postpone a week", "postpone")])
+    code = ntfy.publish(f"Tonight {slot_hhmm(slot)}: {', '.join(j['title'] for j in jobs)}",
+                        " ".join(j["impact"] for j in jobs) + " Postpone moves it to the same time tomorrow.",
+                        priority=3, tags=["calendar"], buttons=ACCEPT_POSTPONE, until=next_at(slot_hhmm(slot)))
     st.setdefault("announce", {})[slot] = {"code": code, "at": since}
     save_state(st)
 

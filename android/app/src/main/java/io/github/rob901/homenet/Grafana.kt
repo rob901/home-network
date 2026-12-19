@@ -34,6 +34,15 @@ data class Tile(
 
 class GrafanaException(msg: String) : IOException(msg)
 
+/** One firing Prometheus alert (what the "Problems now" tile counts). */
+data class Problem(
+    val name: String,
+    val summary: String,
+    val host: String?,
+    val priority: Int,
+    val since: Long?,      // unix s, when it started (pending + firing)
+)
+
 /**
  * Reads the Home dashboard and evaluates its stat panels, so the app shows the
  * same tiles (values, colours, links) as Grafana without its own copy of the
@@ -92,6 +101,28 @@ object Grafana {
             )
         }.sortedWith(compareBy({ it.y }, { it.x }))
     }
+
+    /** The alerts behind "Problems now": Prometheus' firing alerts, read through Grafana. */
+    suspend fun problems(cfg: Config): List<Problem> = withContext(Dispatchers.IO) {
+        val base = cfg.grafanaUrl.trimEnd('/')
+        val res = callGet(cfg, "$base/api/datasources/proxy/uid/$PROM_UID/api/v1/alerts")
+        val alerts = (res.obj("data")?.get("alerts") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        alerts.filter { it.str("state") == "firing" }.map { a ->
+            val labels = a.obj("labels") ?: JsonObject(emptyMap())
+            val ann = a.obj("annotations") ?: JsonObject(emptyMap())
+            Problem(
+                name = labels.str("alertname") ?: "Alert",
+                summary = ann.str("summary") ?: ann.str("description") ?: labels.str("alertname") ?: "",
+                host = labels.str("host"),
+                priority = labels.str("priority")?.toIntOrNull() ?: 4,
+                since = a.str("activeAt")?.let { runCatching { java.time.Instant.parse(it).epochSecond }.getOrNull() },
+            )
+        }.sortedWith(compareByDescending<Problem> { it.priority }.thenBy { it.since ?: Long.MAX_VALUE })
+    }
+
+    private const val PROM_UID = "prometheus"
+
+    private fun callGet(cfg: Config, url: String): JsonObject = call(cfg, url, null)
 
     private fun call(cfg: Config, url: String, body: String?): JsonObject {
         val req = Request.Builder().url(url)

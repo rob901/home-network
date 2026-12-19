@@ -25,7 +25,16 @@ data class NtfyMessage(
     val tags: List<String> = emptyList(),
     val click: String? = null,
     val actions: List<NtfyAction> = emptyList(),
-)
+) {
+    /** When the buttons stop mattering (unix s): the senders' "until-<time>" tag. */
+    val until: Long? get() = tags.firstNotNullOfOrNull { it.removePrefix("until-").takeIf { t -> t != it }?.toLongOrNull() }
+
+    /** Tags worth showing (not the app's own "until-" marker). */
+    val shownTags: List<String> get() = tags.filterNot { it.startsWith("until-") }
+
+    /** The question is over: its deadline passed, or (no deadline) it is a day old. */
+    fun expired(nowS: Long = System.currentTimeMillis() / 1000): Boolean = nowS >= (until ?: (time + 86400))
+}
 
 @Serializable
 data class NtfyAction(
@@ -104,7 +113,11 @@ object Notifier {
                 PendingIntent.getActivity(ctx, nid, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             )
 
-        m.actions.take(3).forEachIndexed { i, a ->
+        // Buttons with a deadline: the notification goes away when it passes.
+        val left = m.until?.let { it * 1000 - System.currentTimeMillis() }
+        if (left != null && left > 0) b.setTimeoutAfter(left)
+        val actions = if (left != null && left <= 0) emptyList() else m.actions
+        actions.take(3).forEachIndexed { i, a ->
             val pi = when (a.action) {
                 "view" -> PendingIntent.getActivity(
                     ctx, nid * 4 + i, Intent(Intent.ACTION_VIEW, Uri.parse(a.url)), PendingIntent.FLAG_IMMUTABLE

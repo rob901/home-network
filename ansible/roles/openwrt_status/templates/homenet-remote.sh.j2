@@ -6,9 +6,6 @@ set -f
 set -- $SSH_ORIGINAL_COMMAND
 case "$1" in
 	'' | homenet-status) exec /usr/bin/homenet-status ;;
-{% if status_kind == 'ap' %}
-	homenet-scan) exec /usr/bin/homenet-scan ;;
-{% endif %}
 {% if status_kind == 'router' %}
 	homenet-block)
 		case "$2" in

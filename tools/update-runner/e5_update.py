@@ -3,9 +3,11 @@
 in a VM would be switched off by the E5's own restart.
 
   homenet-e5-update check        what would be installed (installs nothing)
-  homenet-e5-update announce     evening before: ntfy notice + Postpone button
-  homenet-e5-update run          the weekly run: pre-checks, 15-min warning
-                                 (Postpone), install, restart only if needed
+  homenet-e5-update announce     evening before: ntfy notice (Accept / Postpone 24 hours)
+  homenet-e5-update run          the weekly run (its timer fires daily; it runs on
+                                 RUN_DAYS or the day it was postponed to):
+                                 pre-checks, 15-min warning (Accept / Postpone
+                                 24 hours), install, restart only if needed
   homenet-e5-update run --now    same, by hand: no waiting, asks y/N first
   homenet-e5-update postboot     after a restart it caused: self-check, then
                                  "back after N min" on ntfy
@@ -24,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homenet_ntfy import Ntfy  # noqa: E402
+from homenet_ntfy import ACCEPT_POSTPONE, Deferral, Ntfy, next_at  # noqa: E402
 
 E = os.environ.get
 STATE_DIR = Path(E("STATE_DIR", "/var/lib/homenet-e5-update"))
@@ -33,6 +35,8 @@ MARKER = STATE_DIR / "restart.json"
 LOG = STATE_DIR / "updates.log"
 MIN_FREE_GB = float(E("MIN_FREE_GB", "3"))
 WARN_MIN = int(E("WARN_MINUTES", "15"))
+RUN_TIME = E("RUN_TIME", "03:45")   # the warning; the install starts WARN_MIN later
+RUN_DAYS = E("RUN_DAYS", "Sat")
 ROUTER_IP = E("ROUTER_IP", "192.168.109.1")
 INTERNET_IP = E("INTERNET_IP", "1.1.1.1")
 AGENT_UNIT = E("AGENT_UNIT", "prometheus-agent")
@@ -130,19 +134,29 @@ def cmd_check():
     print("Pre-checks: " + ("OK" if not problems else "; ".join(problems)))
 
 
+def install_at():
+    """hh:mm the install starts (RUN_TIME + the warning)."""
+    return datetime.fromtimestamp(next_at(RUN_TIME) + WARN_MIN * 60).strftime("%H:%M")
+
+
 def cmd_announce():
     pkgs = pending()
     if not pkgs:
         ANNOUNCE.unlink(missing_ok=True)
         return
     since = time.time()
-    code = ntfy().publish("E5 updates tonight at 04:00", summary(pkgs) + " Tap Postpone to skip this week.",
-                          priority=3, tags=["calendar"], buttons=[("Postpone a week", "postpone")])
+    code = ntfy().publish(f"E5 updates tonight at {install_at()}",
+                          summary(pkgs) + " Postpone moves them to the same time tomorrow.",
+                          priority=3, tags=["calendar"], buttons=ACCEPT_POSTPONE, until=next_at(RUN_TIME))
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     ANNOUNCE.write_text(json.dumps({"code": code, "at": since}))
 
 
 def cmd_run(now=False):
+    days = Deferral(STATE_DIR, RUN_DAYS)
+    if not now and not days.due():
+        return   # the daily timer on a day without a run
+    days.clear()
     n = ntfy()
     pkgs = pending()
     if not pkgs:
@@ -171,18 +185,21 @@ def cmd_run(now=False):
         except (OSError, ValueError):
             a = None
         if a and "postpone" in n.commands(a["code"], a["at"] - 5):
-            log("postponed from the evening notice")
+            day = days.postpone()
+            log(f"postponed from the evening notice to {day}")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("E5 updates postponed", "Skipped this week as you asked.", priority=2, tags=["calendar"])
+            n.publish("E5 updates postponed", f"Moved to {day} at {install_at()}, as you asked.", priority=2,
+                      tags=["calendar"])
             return
         since = time.time()
         code = n.publish(f"E5 updates in {WARN_MIN} min", summary(pkgs), priority=4, tags=["warning"],
-                         buttons=[("Postpone a week", "postpone")])
+                         buttons=ACCEPT_POSTPONE, until=since + WARN_MIN * 60)
         if n.wait_for(code, since, "postpone", minutes=WARN_MIN):
-            log("postponed from the 15-minute warning")
+            day = days.postpone()
+            log(f"postponed from the 15-minute warning to {day}")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("E5 updates postponed", "Nothing was installed; offered again next week.", priority=2,
-                      tags=["calendar"])
+            n.publish("E5 updates postponed", f"Nothing was installed; moved to {day} at {install_at()}.",
+                      priority=2, tags=["calendar"])
             return
     ANNOUNCE.unlink(missing_ok=True)
 

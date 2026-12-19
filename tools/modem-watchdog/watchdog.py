@@ -278,14 +278,18 @@ def basic(user_pw):
     return "Basic " + base64.b64encode(user_pw.encode()).decode()
 
 
-def notify(title, message, priority=3, tags=(), buttons=()):
+def notify(title, message, priority=3, tags=(), buttons=(), until=None):
     """buttons: (label, command) pairs -> ntfy http actions posting
-    '<command> <code>' to the control topic as the buttons account."""
+    '<command> <code>' to the control topic as the buttons account. The
+    buttons work until `until` (default 1 h); the Homenet app reads it from the
+    "until-<time>" tag and drops the alert from "Needs you" after it."""
     topic = INFO if priority <= 2 and not buttons else ALERTS
     body = {"topic": topic, "title": title, "message": message, "priority": priority, "tags": list(tags)}
     if buttons:
         code = secrets.token_hex(6)
-        codes[code] = (time.time() + 3600, {c for _, c in buttons})
+        until = until or time.time() + 3600
+        codes[code] = (until, {c for _, c in buttons})
+        body["tags"].append(f"until-{int(until)}")
         auth = basic(secret("BUTTONS_AUTH_FILE"))
         body["actions"] = [{"action": "http", "label": label, "url": f"{NTFY}/{CONTROL}", "method": "POST",
                             "headers": {"Authorization": auth}, "body": f"{cmd} {code}", "clear": True}
@@ -695,9 +699,9 @@ def incident(probs, r, pings):
         notify("Watchdog would reboot the modem now", body + "\n(observe mode: not rebooting)",
                priority=4, tags=["eyes"], buttons=[("Reboot now", "reboot-now")])
         return
-    notify(f"Rebooting the modem in {GRACE // 60} min", body, priority=5, tags=["warning"],
-           buttons=[("Cancel", "cancel"), ("Reboot now", "reboot-now")])
     end = time.time() + GRACE
+    notify(f"Rebooting the modem in {GRACE // 60} min", body, priority=5, tags=["warning"],
+           buttons=[("Cancel", "cancel"), ("Reboot now", "reboot-now")], until=end)
     while time.time() < end:
         cmds = commands()
         if "cancel" in cmds:

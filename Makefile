@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels wifi-web ntfy-phone android-key android android-install android-setup backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -60,7 +60,7 @@ help:
 	@echo "  speedtest-now    run an internet speed test now (recorded with the scheduled ones)"
 	@echo "  line-evidence    copy the watchdog's line-loss evidence to ~/Downloads/comcast-evidence"
 	@echo "  admin-services-check  dry run: admin-services VM + dashboard access on router/APs"
-	@echo "  admin-services   apply: Wi-Fi dashboard, Join Guest, iperf3 (admin network)"
+	@echo "  admin-services   apply: the app's API (tools/wifi-web), modem watchdog, iperf3 (admin network)"
 	@echo "  dns-check        dry run for the Pi-hole VM (admin network)"
 	@echo "  dns              apply Pi-hole VM configuration"
 	@echo "  pve-check        dry run for the Proxmox host (E5): package sources + stats agent"
@@ -79,7 +79,6 @@ help:
 	@echo "  ssh-keys         add/retire SSH login keys (group_vars/all/ssh.yml)"
 	@echo "  wifi-status      mesh links + connected clients with signal, per AP"
 	@echo "  wifi-channels    how busy 2.4 GHz channels 1/6/11 are at each AP; best channel per AP (~3 min)"
-	@echo "  wifi-web         live signal dashboard for a phone on the admin Wi-Fi (:8080)"
 	@echo "Android app (android/)"
 	@echo "  android-key      make the app's signing key, once (outside the repo; in make backup)"
 	@echo "  android          build the signed app: android/app/build/outputs/apk/release/"
@@ -268,9 +267,6 @@ wifi-status:
 
 wifi-channels:  ## read-only; ROUNDS=10 GAP=20 (seconds) to change the sampling
 	@python3 tools/wifi-channels.py
-
-wifi-web:
-	@python3 tools/wifi-web/server.py
 
 # ---- Android app (android/) ----
 # Built with Android Studio's Java; the SDK is the one Android Studio installed.

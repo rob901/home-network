@@ -6,8 +6,11 @@
 # run `make mac-admin` to stop the weekly runs.
 mac_auto_update_enabled: true
 # launchd times (Weekday 0 = Sunday). Day after the E5's slot (Sat 03:45).
-mac_update_announce: { Weekday: 6, Hour: 20, Minute: 0 }   # Sat 20:00 notice, with Postpone
-mac_update_run: { Weekday: 0, Hour: 3, Minute: 30 }        # Sun 03:30 warning, upgrade ~03:45
+mac_update_announce: { Weekday: 6, Hour: 20, Minute: 0 }   # Sat 20:00 notice (Accept / Postpone 24 hours)
+# The run starts daily at mac_update_run; the updater goes ahead only on
+# mac_update_days, or on the day a run was postponed to (Postpone 24 hours).
+mac_update_run: { Hour: 3, Minute: 30 }                    # 03:30 warning, upgrade ~03:45
+mac_update_days: Sun
 mac_update_run_text: "03:45"
 mac_update_formulae: [colima, lima, docker, docker-compose, node_exporter]
 mac_update_min_free_gb: 10

@@ -1,3 +1,9 @@
 # Devices the runner logs in to; their host keys are copied from the laptop.
 runner_ssh_hosts: "{{ ['router', 'pve', 'ap1', 'ap2', 'ap3', 'ap4', 'server-services', 'pihole', 'mac-mini']
                       | map('extract', hostvars, 'ansible_host') | list }}"
+
+# Slots with an evening notice and a weekday ("Thu *-*-* 03:15") get Postpone
+# 24 hours: their timer fires daily at that time, and the runner goes ahead
+# only on the weekday or on the day a run was postponed to.
+runner_slot_days: >-
+  {% set d = {} %}{% for s, c in runner_slots.items() if s in runner_announce and c is match('^[A-Za-z]') %}{% set _ = d.update({s: c.split(' ')[0]}) %}{% endfor %}{{ d }}

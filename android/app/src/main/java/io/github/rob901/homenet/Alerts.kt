@@ -44,10 +44,12 @@ import java.time.format.DateTimeFormatter
 
 private enum class AlertFilter(val label: String) { ALL("All"), NEEDS("Needs you"), ALERTS("Alerts"), FYI("FYI") }
 
-/** Command buttons not pressed yet, on a message less than a day old (older ones have usually expired). */
-private fun NtfyMessage.needsYou(pressed: Map<String, String>) =
-    System.currentTimeMillis() / 1000 - time < 86400 &&
-        actions.any { it.action == "http" && pressed[AlertLog.key(id, it.label)] != "sent" }
+/** Has command buttons, none pressed yet, and the question isn't over (its "until" time,
+ *  or a day without one): pressing any button (Accept, Postpone, ...) answers it. */
+private fun NtfyMessage.needsYou(pressed: Map<String, String>): Boolean {
+    val commands = actions.filter { it.action == "http" }
+    return commands.isNotEmpty() && !expired() && commands.none { pressed[AlertLog.key(id, it.label)] == "sent" }
+}
 
 /** Same split as the senders use: priority 1-2 without buttons is FYI, the rest are alerts. */
 private fun NtfyMessage.isFyi() = priority <= 2 && actions.isEmpty()
@@ -181,14 +183,16 @@ private fun AlertCard(m: NtfyMessage, unread: Boolean, open: Boolean, needsYou: 
             m.click?.takeIf { it.isNotBlank() }?.let { add(NtfyAction(action = "view", label = "Open link", url = it)) }
             addAll(m.actions.filter { it.action == "view" })
         } else emptyList()
-        val buttons = (if (needsYou || open) commands else emptyList()) + links
+        val over = commands.isNotEmpty() && m.expired()
+        val buttons = (if (needsYou || (open && !over)) commands else emptyList()) + links
         if (buttons.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             buttons.forEach { a -> ActionButton(m, a) }
         }
+        if (open && over) Muted("Buttons no longer apply: this has already happened.", Modifier.padding(top = 8.dp), size = 12.sp)
         if (open) {
-            Muted("${m.topic} · priority ${m.priority}" + (if (m.tags.isNotEmpty()) " · ${m.tags.joinToString(", ")}" else ""),
+            Muted("${m.topic} · priority ${m.priority}" + (if (m.shownTags.isNotEmpty()) " · ${m.shownTags.joinToString(", ")}" else ""),
                 Modifier.padding(top = 8.dp), size = 11.sp)
-        } else if (!needsYou && (m.actions.isNotEmpty() || !m.click.isNullOrBlank())) {
+        } else if (!needsYou && ((m.actions.isNotEmpty() && !over) || !m.click.isNullOrBlank())) {
             Muted("Tap for buttons", Modifier.padding(top = 4.dp), size = 11.sp)
         }
     }

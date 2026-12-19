@@ -44,8 +44,13 @@
     src: "{{ playbook_dir }}/../../tools/wifi-web/{{ item }}"
     dest: "/opt/wifi-web/{{ item }}"
     mode: "0644"
-  loop: [server.py, index.html]
+  loop: [server.py]
   register: wifiweb_app
+
+- name: Old dashboard web page removed (the app replaced it)
+  ansible.builtin.file:
+    path: /opt/wifi-web/index.html
+    state: absent
 
 # The router's and APs' real host keys (read from them by openwrt_status), so
 # the dashboard refuses to talk to anything pretending to be them.

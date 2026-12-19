@@ -152,7 +152,7 @@ image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR30
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
 tofu/services/    OpenTofu stack: pihole + admin-services (admin-network) and server-services (servers) VMs
 tofu/modules/     shared OpenTofu modules (debian-vm)
-tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
+tools/            Wi-Fi status script and the Homenet app's API server (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
 android/          Homenet Android app (Kotlin/Compose): status tiles + alerts (`make android-install`)
 Makefile          entry point for everything — run `make help`
@@ -255,7 +255,6 @@ make aps-check            # dry run, all APs
 make aps LIMIT=ap2        # apply to one AP
 make wifi-status          # mesh links + every client's AP, band, signal, speed
 make wifi-channels        # how busy 2.4 GHz ch 1/6/11 are at each AP; best channel plan (~3 min, read-only)
-make wifi-web             # laptop copy of the dashboard (polls over SSH, admin Wi-Fi only)
 ```
 
 Roaming: **usteer** runs on every AP. The APs share what they hear over
@@ -264,28 +263,13 @@ better (thresholds in `group_vars/aps.yml`, tuned from walk-tests). Extra
 packages like usteer are installed offline: Ansible copies the feed's signed
 index plus the sha256-pinned package, and apk verifies OpenWrt's signature.
 
-**Network Management dashboard** (tools/wifi-web) — always on at
-`http://admin-services.home.arpa:8080`, **admin network only**. Pages
-(☰ menu): **Home** (the whole network at a glance: a graph of the whole
-house's internet use over 30 min - download and upload, each on its own
-scale, from the router's WAN counters - with the last speed test; one status
-line, "All OK" or each problem as a link down to its section; each AP online, its
-devices, uplink or mesh signal and channel use; devices' DNS through the
-router, whether ad blocking really works end to end, Pi-hole answering, the
-internet; devices online per network; checks every 30 s), **This Device**
-(your phone's AP, signal and history), **Speed Check**
-(save a spot, optionally with a speed test: phone ↔ E5, i.e. Wi-Fi + mesh,
-not the internet), **Mesh Link**, **Channel Use** (how busy each AP's
-channels are - sending, receiving, other - now and over 10 min), **Nearby
-Networks** ("Scan now": every network each AP hears - name, channel, width,
-signal - drawn per band with the quietest 2.4 GHz channel; each AP leaves its
-channel for ~1-3 s while it scans, so it only runs when asked, at most every
-30 s; neighbours' names stay in memory, never on disk), **Connections** (every device on
-every network: Wi-Fi via AP, wired via AP port, E5 VMs; tap one for details -
-signal history, link rates, address type, manufacturer from Debian's
-`ieee-data`; pause or block it), **Blocked Devices** and **Join Guest** (QR code + password for the guest Wi-Fi; the
-details reach the VM as a root-only file from the secrets, never the repo).
-The dashboard reads each AP (Wi-Fi clients, which wired port each MAC is on)
+**The Homenet app's API** (tools/wifi-web) — always on at
+`http://admin-services.home.arpa:8080/api`, **admin network only**. It feeds
+the Android app's network pages (Home, This Device, Speed Check, Connections,
+Blocked Devices, Join Guest; see *Android app* below). It had its own web page
+until 2026-12-19, when the app replaced it; now it answers only the app's exact
+paths (`/api`, `/api/guest`, `/api/spot`, `/api/block`, `/api/unblock`,
+`/api/speed/*`). It reads each AP (Wi-Fi clients, which wired port each MAC is on)
 every 2 s and the router (DHCP leases, neighbour table, networks, fixed names)
 every 4 s over SSH, by running `homenet-status` on them (`openwrt_status`
 role). The VM has its own SSH key, created on the VM and never copied off it,
@@ -297,7 +281,7 @@ devices' real host keys and the guest Wi-Fi details reach the service as
 systemd credentials. Recordings: `/var/lib/wifi-web` on the VM. Re-run
 `make admin-services` after reflashing an AP or the router.
 
-**Blocking devices.** On a device's page: *Pause 30 min / 1 hour / 2 hours* or
+**Blocking devices.** In the app, on a device's page: *Pause 30 min / 1 hour / 2 hours* or
 *Block device connection* (until unblocked); **Blocked Devices** lists them
 with *Unblock*. The router drops everything a blocked MAC sends through it -
 internet and every other network - in its own nftables table
@@ -305,15 +289,12 @@ internet and every other network - in its own nftables table
 firewall reloads don't touch it). The device stays on Wi-Fi or its cable and
 keeps its address, so unblocking is instant. Blocks are runtime state, not
 code: saved on the router in `/etc/homenet-blocked` and restored at boot (lost
-if the router VM is rebuilt). The dashboard refuses to block the device you're
+if the router VM is rebuilt). The API refuses to block the device you're
 using, the APs, the E5 and its VMs, and management, and logs every change to
 `/var/lib/wifi-web/blocks.csv`. From a shell: `ssh root@router homenet-block
 list`. Note: devices with a private (randomised) Wi-Fi address can get a new
 one by forgetting the network, which ends the block; admin-network approvals
 (next) close that gap for admin.
-
-The laptop copy (`make wifi-web`) needs the laptop to answer the admin network
-over its management cable: `sudo route -n add -net <admin subnet> 192.168.109.1`.
 
 Wired ports can be turned off per AP for places where anyone could plug in:
 `ap_ports_disabled` in `hosts.yml`, and a port's network changed with
@@ -339,7 +320,7 @@ open it. Debian 13 cloud image from `tofu/services`, configured by
 
 | Service | Address |
 | --- | --- |
-| Network Management dashboard | `http://admin-services.home.arpa:8080` |
+| Homenet app API | `http://admin-services.home.arpa:8080/api` |
 | iperf3 | `iperf3 -c admin-services.home.arpa` |
 
 **Modem watchdog** (`tools/modem-watchdog`, systemd, settings in
@@ -573,8 +554,8 @@ temperature and the like: later (the Android app now exists, see below).
 ## Android app (Homenet)
 
 `android/` is the phone app for the home network: it takes over home alerts
-from the ntfy app and does what the Access points dashboard page does
-(`tools/wifi-web`), styled the same. Kotlin + Jetpack Compose, Android 10+,
+from the ntfy app and replaces the old Wi-Fi dashboard web page (its data
+comes from the same server, `tools/wifi-web`, now an API only). Kotlin + Jetpack Compose, Android 10+,
 installed over USB (no Play Store, no Google/Firebase push). Side menu:
 
 - **Home:** the whole network on one scrolling page: a status line (tap an
@@ -582,13 +563,18 @@ installed over USB (no Play Store, no Google/Firebase push). Side menu:
   speed test), the Grafana Home dashboard's stat panels as tiles (same queries,
   value texts, thresholds and links, so changing `build.py` changes the app
   too), access points, DNS and ad blocking, internet, and devices online.
+  The **Problems now** tile opens the list of alerts firing right now
+  (Prometheus' alerts through Grafana: summary, host, since when).
 - **Notifications:** every home alert and FYI message, newest first, by day
-  (filters: All / Alerts / FYI). Kept on the phone for 30 days (newest 300);
-  opening the page also pulls whatever ntfy still holds. Tapping a phone
-  notification opens it here; its buttons work here too.
+  (filters: All / Needs you / Alerts / FYI). Kept on the phone for 30 days
+  (newest 300); opening the page also pulls whatever ntfy still holds. Tapping
+  a phone notification opens it here; its buttons work here too. "Needs you"
+  holds alerts with buttons until one is pressed or their deadline passes
+  (the senders' `until-<time>` tag; a day without one); the phone
+  notification goes away at the deadline too.
 - **This Device:** the phone's own signal, link rates and signal over time.
 - **Speed Check:** save a named spot (signal averaged over 10 s) with an
-  optional phone ↔ E5 speed test; saved spots are shared with the web page.
+  optional phone ↔ E5 speed test.
 - **Connections, Blocked Devices:** every device by network; a device's page
   has its details and Pause / Block / Unblock.
 - **Join Guest:** QR code (and password) for the guest Wi-Fi.
@@ -605,7 +591,7 @@ hours** (default 22:00-07:00): only priority 5 rings; the rest arrive silently.
 Logins: ntfy user `phone` (read-only on the two topics), a Grafana token of the
 **Viewer** service account `android-app` (one per phone, named model + serial
 end; revoke in Grafana → Service accounts), and the Access points dashboard
-server (admin network only, as for the web page). Stored on the phone encrypted
+API (admin network only, no login yet). Stored on the phone encrypted
 with an Android Keystore key; the app is excluded from backups. Plain HTTP only
 to `*.home.arpa`.
 
@@ -616,9 +602,8 @@ make android-setup   [SERIAL=..]  # give that phone its logins (nothing is print
 ```
 
 Then on the phone: allow notifications, Settings → **Don't put to sleep**
-(Samsung otherwise may delay alerts), and unsubscribe `homenet-alerts` /
-`homenet-info` in the ntfy app if it's on the same phone, so alerts don't
-arrive twice. Away from home it shows "Can't reach home" until the VPN; the
+(Samsung otherwise may delay alerts). The ntfy phone app isn't needed (retired
+2026-12-19); the ntfy server stays as the home's message hub. Away from home it shows "Can't reach home" until the VPN; the
 guest Wi-Fi can't reach it either.
 
 ## Access points (Access points dashboard)
@@ -686,8 +671,11 @@ macOS itself is not covered.
 ## Automatic updates
 
 Lowest impact first, all in the 2-6 AM (Eastern) window. Every change that
-takes the network down is announced on ntfy first, with a **Postpone a week**
-button, and checked afterwards.
+takes the network down is announced on ntfy first, with **Accept** and
+**Postpone 24 hours** buttons, and checked afterwards. Accept only answers the
+notice (the update goes ahead as planned); Postpone moves it to the same time
+the next day, and can be pressed again then. The notices carry their deadline,
+so the Homenet app takes them out of "Needs you" once the update has started.
 
 | What | Done by | When | Notes |
 | --- | --- | --- | --- |
@@ -748,8 +736,9 @@ be switched off by the E5's own restart. `homenet-e5-update` does pre-checks
 only for a new kernel, C library, systemd or firmware. After the restart it
 checks the VMs, router, internet, DNS and stats, then reports "back after N
 min". `make e5-update-check` shows what is waiting; `make e5-update-now` runs
-it by hand (asks first). The weekly timers are on (notice Fri 20:00 with
-Postpone, run Sat 03:45); `e5_auto_update_enabled: false` in
+it by hand (asks first). The weekly timers are on (notice Fri 20:00, run Sat
+03:45; the run's timer fires daily and goes ahead only on Saturday or the day
+it was postponed to: `e5_update_days`, `e5_update_at`); `e5_auto_update_enabled: false` in
 `roles/proxmox_updates/defaults` turns them off. The first batch (51
 packages, new kernel) ran by hand on 2026-12-17: back after 2 min.
 
@@ -765,7 +754,9 @@ affected. After the restart it checks Colima, the containers, Grafana, ntfy
 and the host stats, then reports on ntfy. The only thing it may do as root is
 `shutdown -r now` (a sudo rule from `make mac-admin`). `make mac-update-check`
 shows what is waiting; `make mac-update-now` runs it by hand (asks first). The
-weekly run is on (notice Sat 20:00 with Postpone, run Sun 03:30);
+weekly run is on (notice Sat 20:00, run Sun 03:30; launchd starts the run daily
+and it goes ahead only on Sunday or the day it was postponed to:
+`mac_update_days`, `mac_update_run`);
 `mac_auto_update_enabled: false` in `roles/mac_updates/defaults` plus
 `make mac-admin` turns it off. The first batch (149 VM packages, Docker
 engine 29.5.2 → 29.10.2) ran by hand on 2026-12-17: back after 1 min.

@@ -3,8 +3,8 @@
 # Hourly Wi-Fi scan for the fake-network alert (homenet_wifi_lookalike.lua):
 # every network this AP hears, saved to /tmp/homenet-airscan.txt. Read-only.
 # Each radio leaves its channel for a moment (about 1 s on 2.4 GHz, 3 s on
-# 5 GHz), so the APs take turns (cron minute per AP). Shares the dashboard
-# scan's 20 s guard so the two never overlap.
+# 5 GHz), so the APs take turns (cron minute per AP). Shares the 20 s guard
+# with make wifi-channels so the two never overlap.
 LAST=/tmp/homenet-scan.last
 OUT=/tmp/homenet-airscan.txt
 if [ "$(( $(date +%s) - $(cat "$LAST" 2>/dev/null || echo 0) ))" -lt 20 ]; then

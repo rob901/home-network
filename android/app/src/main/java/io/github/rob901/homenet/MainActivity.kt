@@ -115,6 +115,7 @@ sealed class Page(val title: String) {
     data object Connections : Page("Connections")
     data class DevicePage(val mac: String) : Page("Device")
     data object Blocked : Page("Blocked Devices")
+    data object Problems : Page("Problems now")
     data object Guest : Page("Join Guest")
     data object Settings : Page("Settings")
 }
@@ -229,6 +230,7 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
                     Page.Speed -> SpeedScreen(snap, cfg) { poke++ }
                     Page.Connections -> ConnectionsScreen(snap) { page = Page.DevicePage(it) }
                     is Page.DevicePage -> DeviceScreen(snap, pg.mac, cfg) { poke++ }
+                    Page.Problems -> ProblemsScreen(cfg)
                     Page.Blocked -> BlockedScreen(snap, cfg, { page = Page.DevicePage(it) }) { poke++ }
                     Page.Guest -> GuestScreen(cfg)
                     Page.Settings -> SettingsScreen(cfg)

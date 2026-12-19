@@ -1,22 +1,20 @@
-# What the dashboard on the admin-services VM may do on the router and APs:
-# read status (all), scan for nearby networks (APs only), and block devices
-# (router only). Its key runs nothing else.
+# What the app's API on the admin-services VM (tools/wifi-web) may do on the
+# router and APs: read status (all) and block devices (router only). Its key
+# runs nothing else.
 - name: Status command
   ansible.builtin.template:
     src: homenet-status.sh.j2
     dest: /usr/bin/homenet-status
     mode: "0755"
 
-# Nearby networks scan (APs; the Wi-Fi dashboard's Nearby Networks page)
-- name: Scan command
-  ansible.builtin.template:
-    src: homenet-scan.sh.j2
-    dest: /usr/bin/homenet-scan
-    mode: "0755"
-  when: status_kind == 'ap'
+# The Nearby Networks scan went with the dashboard's web page (2026-12-19).
+- name: Old scan command removed
+  ansible.builtin.file:
+    path: /usr/bin/homenet-scan
+    state: absent
 
-# Allow-list of what the dashboard's key may run (status; on the APs also the
-# nearby networks scan; on the router also device blocking).
+# Allow-list of what the dashboard's key may run (status; on the router also
+# device blocking).
 - name: Command gate for the dashboard key
   ansible.builtin.template:
     src: homenet-remote.sh.j2

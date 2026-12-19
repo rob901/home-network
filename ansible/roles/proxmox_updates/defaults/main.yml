@@ -2,6 +2,9 @@
 # On since 2026-12-17, after the first batch was run by hand (make e5-update-now).
 # Set to false to stop the weekly runs (make pve turns the timers off).
 e5_auto_update_enabled: true
-e5_update_announce_time: "Fri *-*-* 20:00"   # evening notice, with Postpone
-e5_update_time: "Sat *-*-* 03:45"            # 15-min warning, then install ~04:00
+e5_update_announce_time: "Fri *-*-* 20:00"   # evening notice (Accept / Postpone 24 hours)
+# The run's timer fires daily at e5_update_at; the updater goes ahead only on
+# e5_update_days, or on the day a run was postponed to (Postpone 24 hours).
+e5_update_days: Sat
+e5_update_at: "03:45"                        # 15-min warning, then install ~04:00
 e5_update_min_free_gb: 3

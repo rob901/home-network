@@ -7,9 +7,11 @@ refuses root); the restart uses a sudo rule that allows only
 `shutdown -r now` (make mac-admin).
 
   homenet-mac-update check        what would be upgraded (changes nothing)
-  homenet-mac-update announce     evening before: ntfy notice + Postpone button
-  homenet-mac-update run          the weekly run: pre-checks, 15-min warning
-                                  (Postpone), upgrade, restart if anything changed
+  homenet-mac-update announce     evening before: ntfy notice (Accept / Postpone 24 hours)
+  homenet-mac-update run          the weekly run (launchd starts it daily; it runs
+                                  on RUN_DAYS or the day it was postponed to):
+                                  pre-checks, 15-min warning (Accept / Postpone
+                                  24 hours), upgrade, restart if anything changed
   homenet-mac-update run --now    same, by hand: no waiting, asks y/N first
   homenet-mac-update postboot     after a restart it caused: checks, then
                                   "back after N min" on ntfy
@@ -29,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homenet_ntfy import Ntfy  # noqa: E402
+from homenet_ntfy import ACCEPT_POSTPONE, Deferral, Ntfy, next_at  # noqa: E402
 
 E = os.environ.get
 STATE_DIR = Path(E("STATE_DIR", str(Path.home() / "homenet/mac-update/state")))
@@ -40,6 +42,8 @@ FORMULAE = E("BREW_FORMULAE", "colima lima docker docker-compose node_exporter")
 MIN_FREE_GB = float(E("MIN_FREE_GB", "10"))
 WARN_MIN = int(E("WARN_MINUTES", "15"))
 RUN_AT = E("RUN_AT_TEXT", "03:45")
+RUN_TIME = E("RUN_TIME", "03:30")   # the warning; the upgrade starts WARN_MIN later
+RUN_DAYS = E("RUN_DAYS", "Sun")
 CONTAINERS = E("CONTAINERS", "prometheus grafana caddy ntfy").split()
 CHECK_URLS = [u for u in E("CHECK_URLS", "").split() if u]   # name=url pairs
 RESTART_CMD = ["sudo", "-n", "/sbin/shutdown", "-r", "now"]
@@ -170,8 +174,9 @@ def cmd_announce():
         ANNOUNCE.unlink(missing_ok=True)
         return
     since = time.time()
-    code = ntfy().publish(f"Mac mini updates tonight at {RUN_AT}", summary(p) + " Tap Postpone to skip this week.",
-                          priority=3, tags=["calendar"], buttons=[("Postpone a week", "postpone")])
+    code = ntfy().publish(f"Mac mini updates tonight at {RUN_AT}",
+                          summary(p) + " Postpone moves them to the same time tomorrow.",
+                          priority=3, tags=["calendar"], buttons=ACCEPT_POSTPONE, until=next_at(RUN_TIME))
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     ANNOUNCE.write_text(json.dumps({"code": code, "at": since}))
 
@@ -184,6 +189,10 @@ def failed(n, what, out):
 
 
 def cmd_run(now=False):
+    days = Deferral(STATE_DIR, RUN_DAYS)
+    if not now and not days.due():
+        return   # the daily start on a day without a run
+    days.clear()
     n = ntfy()
     p = pending()
     if not anything(p):
@@ -212,18 +221,21 @@ def cmd_run(now=False):
         except (OSError, ValueError):
             a = None
         if a and "postpone" in n.commands(a["code"], a["at"] - 5):
-            log("postponed from the evening notice")
+            day = days.postpone()
+            log(f"postponed from the evening notice to {day}")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("Mac mini updates postponed", "Skipped this week as you asked.", priority=2, tags=["calendar"])
+            n.publish("Mac mini updates postponed", f"Moved to {day} at {RUN_AT}, as you asked.", priority=2,
+                      tags=["calendar"])
             return
         since = time.time()
         code = n.publish(f"Mac mini updates in {WARN_MIN} min", summary(p), priority=4, tags=["warning"],
-                         buttons=[("Postpone a week", "postpone")])
+                         buttons=ACCEPT_POSTPONE, until=since + WARN_MIN * 60)
         if n.wait_for(code, since, "postpone", minutes=WARN_MIN):
-            log("postponed from the 15-minute warning")
+            day = days.postpone()
+            log(f"postponed from the 15-minute warning to {day}")
             ANNOUNCE.unlink(missing_ok=True)
-            n.publish("Mac mini updates postponed", "Nothing was upgraded; offered again next week.", priority=2,
-                      tags=["calendar"])
+            n.publish("Mac mini updates postponed", f"Nothing was upgraded; moved to {day} at {RUN_AT}.",
+                      priority=2, tags=["calendar"])
             return
     ANNOUNCE.unlink(missing_ok=True)
 

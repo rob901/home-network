@@ -79,7 +79,7 @@ fun HomeScreen(
         }
         if (snap == null) {
             section("wait") { Gap(12); HCard { Muted(snapError ?: "Connecting to the dashboard server…") } }
-            if (tiles.isNotEmpty()) section("tiles") { TilesBlock(tiles, tilesError, ctx) }
+            if (tiles.isNotEmpty()) section("tiles") { TilesBlock(tiles, tilesError, ctx, open) }
             return@LazyColumn
         }
         val h = snap.health
@@ -129,7 +129,7 @@ fun HomeScreen(
                 }
             }
         }
-        section("tiles") { TilesBlock(tiles, tilesError, ctx) }
+        section("tiles") { TilesBlock(tiles, tilesError, ctx, open) }
         section("aps") {
             SectionTitle("Access points")
             HCard {
@@ -226,14 +226,18 @@ private fun issuesOf(s: Snapshot): List<Issue> {
 }
 
 @Composable
-private fun TilesBlock(tiles: List<Tile>, error: String?, ctx: android.content.Context) {
+private fun TilesBlock(tiles: List<Tile>, error: String?, ctx: android.content.Context, open: (Page) -> Unit) {
     SectionTitle("Monitoring", trailing = "from Grafana")
     if (error != null) HCard { Muted(error) }
     tiles.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { t ->
                 Box(Modifier.weight(1f)) {
-                    TileCard(t) { t.link?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+                    TileCard(t) {
+                        // "Problems now" opens the app's own list; the others open their Grafana dashboard
+                        if (t.title == PROBLEMS_TILE) open(Page.Problems)
+                        else t.link?.let { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+                    }
                 }
             }
             if (row.size == 1) Box(Modifier.weight(1f))
@@ -637,5 +641,65 @@ private fun statusTone(argb: Long, p: Palette): Color {
         in 18f..40f -> p.serious
         in 0f..18f, in 330f..360f -> p.critical
         else -> Color(argb)
+    }
+}
+
+// ================================================================ Problems now
+
+const val PROBLEMS_TILE = "Problems now"
+
+/** What the Home tile "Problems now" counts: the alerts firing right now. */
+@Composable
+fun ProblemsScreen(cfg: Config) {
+    val p = LocalPalette.current
+    var list by remember { mutableStateOf<List<Problem>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(cfg.grafanaUrl, cfg.grafanaToken) {
+        if (!cfg.statusReady) { error = "No Grafana token yet: run make android-setup with the phone plugged in."; return@LaunchedEffect }
+        while (true) {
+            try {
+                list = Grafana.problems(cfg); error = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                error = (e as? GrafanaException)?.message ?: "Can't reach Grafana."
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    val zone = java.time.ZoneId.systemDefault()
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScrollable()) {
+        Gap(12)
+        error?.let { HCard { Muted(it) }; Gap() }
+        val items = list
+        when {
+            items == null && error == null -> HCard { Muted("Loading…") }
+            items != null && items.isEmpty() -> HCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Pill(Level.GOOD, "All clear"); HGap()
+                    Ink("Nothing is wrong right now.")
+                }
+            }
+            items != null -> items.forEach { pr ->
+                HCard(Modifier.padding(bottom = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        when {
+                            pr.priority >= 5 -> Pill(Level.CRITICAL, "Urgent")
+                            pr.priority == 4 -> Pill(Level.SERIOUS, "Problem")
+                            else -> Pill(Level.WARNING, "Degraded")
+                        }
+                        Box(Modifier.weight(1f))
+                        pr.since?.let {
+                            val t = java.time.Instant.ofEpochSecond(it).atZone(zone)
+                            val fmt = if (t.toLocalDate() == java.time.LocalDate.now()) "HH:mm" else "EEE HH:mm"
+                            Muted("since ${t.format(java.time.format.DateTimeFormatter.ofPattern(fmt))} · " +
+                                ago(System.currentTimeMillis() / 1000.0 - it), size = 12.sp)
+                        }
+                    }
+                    Ink(pr.summary, Modifier.padding(top = 6.dp), bold = true)
+                    Muted(listOfNotNull(pr.name, pr.host).joinToString(" · "), Modifier.padding(top = 3.dp), size = 12.sp)
+                }
+            }
+        }
+        Muted("Refreshes every 30 s. Alerts also arrive as notifications.", Modifier.padding(vertical = 12.dp, horizontal = 4.dp), size = 12.sp)
     }
 }

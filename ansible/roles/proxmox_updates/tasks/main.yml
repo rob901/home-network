@@ -45,6 +45,8 @@
       ROUTER_IP={{ hostvars['router'].ansible_host }}
       MIN_FREE_GB={{ e5_update_min_free_gb }}
       AGENT_UNIT=prometheus-agent
+      RUN_DAYS={{ e5_update_days }}
+      RUN_TIME={{ e5_update_at }}
 
 - name: homenet-e5-update command
   ansible.builtin.copy:
@@ -75,9 +77,9 @@
     - name: homenet-e5-update.timer
       content: |
         [Unit]
-        Description=E5 weekly OS update
+        Description=E5 weekly OS update (daily check; runs on its day or a postponed day)
         [Timer]
-        OnCalendar={{ e5_update_time }}
+        OnCalendar=*-*-* {{ e5_update_at }}
         AccuracySec=1min
         Persistent=false
         [Install]

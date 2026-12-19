@@ -139,6 +139,7 @@
       majors_slot: "{{ runner_majors_slot }}"
       pr_alerts: "{{ runner_pr_alerts }}"
       slot_times: "{{ runner_slots | dict2items | items2dict(key_name='key', value_name='value') }}"
+      slot_days: "{{ runner_slot_days }}"
       env:
         HOME: /var/lib/homenet-runner
         HOMENET_SECRETS: /etc/homenet-runner/secrets.sops.yaml
@@ -221,7 +222,7 @@
         {'name': 'homenet-runner@.service', 'content': _service | replace('@WHAT@', 'slot') | replace('@MODE@', 'slot')},
         {'name': 'homenet-runner-announce@.service', 'content': _service | replace('@WHAT@', 'evening notice for') | replace('@MODE@', 'announce')}] %}
       {% for slot, cal in runner_slots.items() %}{% set _ = out.append({'name': 'homenet-runner-' ~ slot ~ '.timer',
-        'content': _timer | replace('@WHAT@', 'slot') | replace('@SLOT@', slot) | replace('@CAL@', cal) | replace('@SERVICE@', 'homenet-runner')}) %}{% endfor %}
+        'content': _timer | replace('@WHAT@', 'slot') | replace('@SLOT@', slot) | replace('@CAL@', ('*-*-* ' ~ cal.split(' ')[-1]) if slot in runner_slot_days else cal) | replace('@SERVICE@', 'homenet-runner')}) %}{% endfor %}
       {% for slot, cal in runner_announce.items() %}{% set _ = out.append({'name': 'homenet-runner-announce-' ~ slot ~ '.timer',
         'content': _timer | replace('@WHAT@', 'evening notice for') | replace('@SLOT@', slot) | replace('@CAL@', cal) | replace('@SERVICE@', 'homenet-runner-announce')}) %}{% endfor %}
       {{ out }}

@@ -47,7 +47,7 @@ cur() { iw dev "$IF" survey dump | awk '/frequency/{iu=($0~/in use/)} /active ti
 echo "START $(cur)"
 r=1
 while [ $r -le $N ]; do
-  date +%s > /tmp/homenet-scan.last   # keeps the dashboard's scan from overlapping
+  date +%s > /tmp/homenet-scan.last   # keeps the hourly airscan from overlapping
   out=$(iw dev "$IF" scan ap-force freq 2412 2437 2462 2>&1)
   iw dev "$IF" survey dump | awk '/frequency/{f=$2; iu=($0~/in use/)} /active time/{a=$4}
     /busy time/{if(!iu && (f==2412||f==2437||f==2462)) print "S", f, a, $4}'
