@@ -569,6 +569,15 @@ fun BlockedScreen(snap: Snapshot?, cfg: Config, openDevice: (String) -> Unit, re
 
 @Composable
 fun GuestScreen(cfg: Config) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScrollable()) {
+        Gap(12)
+        GuestCard(cfg)
+    }
+}
+
+/** The guest Wi-Fi QR code card: the Join Guest page, and the top bar's QR button pop-up. */
+@Composable
+fun GuestCard(cfg: Config) {
     val p = LocalPalette.current
     var guest by remember { mutableStateOf<Guest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -580,8 +589,7 @@ fun GuestScreen(cfg: Config) {
             error = e.message ?: "Lost connection to the dashboard server…"
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScrollable()) {
-        Gap(12)
+    run {
         HCard {
             val g = guest
             when {

@@ -55,6 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -221,7 +226,17 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
         },
     ) {
         Column(Modifier.fillMaxSize().background(p.page).safeDrawingPadding()) {
-            TopBar(page, onMenu = { scope.launch { drawer.open() } }, onBack = { page = Page.Connections })
+            var showGuest by remember { mutableStateOf(false) }
+            TopBar(page, onMenu = { scope.launch { drawer.open() } }, onBack = { page = Page.Connections },
+                onQr = { showGuest = true })
+            if (showGuest) androidx.compose.ui.window.Dialog(onDismissRequest = { showGuest = false }) {
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).background(p.page).padding(12.dp)
+                    .verticalScroll(rememberScrollState())) {
+                    GuestCard(cfg)
+                    androidx.compose.material3.TextButton(onClick = { showGuest = false },
+                        modifier = Modifier.align(Alignment.End)) { Text("Close", color = p.ink) }
+                }
+            }
             Box(Modifier.weight(1f)) {
                 when (val pg = page) {
                     Page.Home -> HomeScreen(snap, snapError, tiles, tilesError) { go(it) }
@@ -241,7 +256,7 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
 }
 
 @Composable
-private fun TopBar(page: Page, onMenu: () -> Unit, onBack: () -> Unit) {
+private fun TopBar(page: Page, onMenu: () -> Unit, onBack: () -> Unit, onQr: () -> Unit) {
     val p = LocalPalette.current
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -258,7 +273,23 @@ private fun TopBar(page: Page, onMenu: () -> Unit, onBack: () -> Unit) {
                     }
                 }
                 Text("Network Management", color = p.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("  ·  ${page.title}", color = p.ink2, fontSize = 15.sp)
+                Text("  ·  ${page.title}", color = p.ink2, fontSize = 15.sp, maxLines = 1)
+            }
+            Box(Modifier.weight(1f))   // the only weighted item: pushes the QR button to the right edge
+            // Guest Wi-Fi QR code from any page (as on the old web dashboard): a drawn QR glyph.
+            Canvas(Modifier.size(44.dp).clickable(onClick = onQr).padding(11.dp)
+                .semantics { contentDescription = "Guest Wi-Fi QR code" }) {
+                val u = size.width / 7f
+                val w = 1.6.dp.toPx()
+                fun finder(x: Float, y: Float) {
+                    drawRect(p.ink, Offset(x * u + w / 2, y * u + w / 2), Size(3 * u - w, 3 * u - w),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                    drawRect(p.ink, Offset((x + 1) * u, (y + 1) * u), Size(u, u))
+                }
+                finder(0f, 0f); finder(4f, 0f); finder(0f, 4f)
+                listOf(4f to 4f, 6f to 4f, 5f to 5f, 4f to 6f, 6f to 6f).forEach { (x, y) ->
+                    drawRect(p.ink, Offset(x * u, y * u), Size(u, u))
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.grid))
