@@ -39,6 +39,10 @@ add "$CONF/private.yml"           "home/.config/home-network/private.yml"
 add "$CONF/.sops.yaml"            "home/.config/home-network/.sops.yaml"
 add "$CONF/backups"               "home/.config/home-network/backups"
 add "$REPO/.env"                  "repo/.env"
+# Android app signing key (make android-key); only once it exists.
+for f in android-release.jks android-signing.properties; do
+  [ -e "$CONF/$f" ] && add "$CONF/$f" "home/.config/home-network/$f"
+done
 for stack in core services; do
   for f in terraform.tfstate terraform.tfstate.backup; do
     [ -e "$REPO/tofu/$stack/$f" ] && add "$REPO/tofu/$stack/$f" "repo/tofu/$stack/$f"

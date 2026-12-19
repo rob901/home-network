@@ -154,6 +154,7 @@ tofu/services/    OpenTofu stack: pihole + admin-services (admin-network) and se
 tofu/modules/     shared OpenTofu modules (debian-vm)
 tools/            Wi-Fi status script and the Wi-Fi/speed dashboard (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
+android/          Homenet Android app (Kotlin/Compose): status tiles + alerts (`make android-install`)
 Makefile          entry point for everything — run `make help`
 ```
 
@@ -567,7 +568,58 @@ in `~/homenet/monitoring` on the Mac mini.
 
 Not covered yet: the Mac mini itself, Alertmanager or ntfy dying (nothing is
 left to send) - a "home stopped checking in" check from outside, later. Disk,
-temperature and the like: later, with the Android app.
+temperature and the like: later (the Android app now exists, see below).
+
+## Android app (Homenet)
+
+`android/` is the phone app for the home network: it takes over home alerts
+from the ntfy app and does what the Access points dashboard page does
+(`tools/wifi-web`), styled the same. Kotlin + Jetpack Compose, Android 10+,
+installed over USB (no Play Store, no Google/Firebase push). Side menu:
+
+- **Home:** the whole network on one scrolling page: a status line (tap an
+  issue to jump to it), internet use (download and upload as two charts, last
+  speed test), the Grafana Home dashboard's stat panels as tiles (same queries,
+  value texts, thresholds and links, so changing `build.py` changes the app
+  too), access points, DNS and ad blocking, internet, and devices online.
+- **Notifications:** every home alert and FYI message, newest first, by day
+  (filters: All / Alerts / FYI). Kept on the phone for 30 days (newest 300);
+  opening the page also pulls whatever ntfy still holds. Tapping a phone
+  notification opens it here; its buttons work here too.
+- **This Device:** the phone's own signal, link rates and signal over time.
+- **Speed Check:** save a named spot (signal averaged over 10 s) with an
+  optional phone ↔ E5 speed test; saved spots are shared with the web page.
+- **Connections, Blocked Devices:** every device by network; a device's page
+  has its details and Pause / Block / Unblock.
+- **Join Guest:** QR code (and password) for the guest Wi-Fi.
+- **Settings:** alerts on/off, quiet hours, server addresses and logins, phone
+  settings.
+
+How alerts work: one WebSocket to ntfy (`homenet-alerts`, `homenet-info`, where
+every sender posts) held by a foreground service ("Home alerts – Connected");
+it reconnects on its own, after network changes and after a restart, and
+catches up on missed messages. Priority 5/4/3/1-2 go to separate Android
+channels (sound per channel in the app's notification settings). **Quiet
+hours** (default 22:00-07:00): only priority 5 rings; the rest arrive silently.
+
+Logins: ntfy user `phone` (read-only on the two topics), a Grafana token of the
+**Viewer** service account `android-app` (one per phone, named model + serial
+end; revoke in Grafana → Service accounts), and the Access points dashboard
+server (admin network only, as for the web page). Stored on the phone encrypted
+with an Android Keystore key; the app is excluded from backups. Plain HTTP only
+to `*.home.arpa`.
+
+```
+make android-key                  # once: release signing key -> ~/.config/home-network (in make backup)
+make android-install [SERIAL=..]  # build the signed APK and install it on the phone plugged in
+make android-setup   [SERIAL=..]  # give that phone its logins (nothing is printed)
+```
+
+Then on the phone: allow notifications, Settings → **Don't put to sleep**
+(Samsung otherwise may delay alerts), and unsubscribe `homenet-alerts` /
+`homenet-info` in the ntfy app if it's on the same phone, so alerts don't
+arrive twice. Away from home it shows "Can't reach home" until the VPN; the
+guest Wi-Fi can't reach it either.
 
 ## Access points (Access points dashboard)
 
