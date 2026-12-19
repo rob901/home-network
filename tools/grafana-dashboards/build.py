@@ -647,9 +647,31 @@ def ok_stat(title, x, y, expr, key, desc, ok_text, bad_text, warn_at=1, crit_at=
 
 NOT_AP = 'role!="ap"'
 since = lambda sel: f"(time() - max by (host) (max_over_time(host:last_report:timestamp{{{sel}}}[1d])))"
-signal_bad = ("(min(modem_ds_power_dbmv) < bool -7) + (max(modem_ds_power_dbmv) > bool 7)"
-              " + (min(modem_ds_snr_db) < bool 33) + (max(modem_us_power_dbmv) > bool 51)"
-              " + ((count(modem_ofdm_mer_db) or vector(0)) == bool 0)")
+# Modem signal checks, one bit each, so the tile can name what is wrong
+# (a plain count said "2 out of range" without saying which).
+SIGNAL_CHECKS = [  # (bit, short name, PromQL that is 1 when the check fails)
+    (1, "Low power", "(min(modem_ds_power_dbmv) < bool -7)"),
+    (2, "High power", "(max(modem_ds_power_dbmv) > bool 7)"),
+    (4, "Low SNR", "(min(modem_ds_snr_db) < bool 33)"),
+    (8, "High upload power", "(max(modem_us_power_dbmv) > bool 51)"),
+    (16, "No 3.1 channel", "((count(modem_ofdm_mer_db) or vector(0)) == bool 0)"),
+    (32, "Low 3.1 MER", "((min(modem_ofdm_mer_db) < bool 30) or vector(0))"),
+]
+signal_bad = " + ".join(f"{bit} * {expr}" for bit, _, expr in SIGNAL_CHECKS)
+
+def signal_stat(x, y):
+    """Modem signal tile: green "✓ In range", or amber with the failing checks named."""
+    names = {}
+    for mask in range(1, 2 ** len(SIGNAL_CHECKS)):
+        names[str(mask)] = {"text": ", ".join(n for bit, n, _ in SIGNAL_CHECKS if mask & bit), "color": WARN}
+    names["0"] = {"text": "✓ In range", "color": GOOD}
+    p = stat("Modem signal", x, y, 4, 4, signal_bad,
+             "Readings outside the usual DOCSIS ranges: downstream power -7..+7 dBmV (Low/High power), "
+             "SNR 33 dB or more (Low SNR), upstream power up to 51 dBmV (High upload power), "
+             "DOCSIS 3.1 channel locked (No 3.1 channel) with MER 30 dB or more (Low 3.1 MER). "
+             "Per-channel values: Cable modem signal.",
+             steps=[(None, GOOD), (1, WARN)], mappings=[{"type": "value", "options": names}], decimals=0)
+    return to(p, "modem")
 
 problems = ok_stat("Problems now", 0, 0, 'count(ALERTS{alertstate="firing"}) or vector(0)', None,
     "Alerts firing now (the same ones that go to your phone). The list is below.",
@@ -696,9 +718,7 @@ home = dashboard("homenet-home", "Home", "Is everything OK? One tile per area; c
             '1000 * sum(rate(smokeping_response_duration_seconds_sum{name="cloudflare"}[5m])) / sum(rate(smokeping_response_duration_seconds_count{name="cloudflare"}[5m]))',
             "Average ping to Cloudflare over the last 5 min.", unit="ms",
             steps=[(None, GOOD), (40, WARN), (100, CRIT)], decimals=0), "line"),
-    ok_stat("Modem signal", 20, 0, signal_bad, "modem",
-            "Readings outside the usual DOCSIS ranges: downstream power -7..+7 dBmV, SNR 33 dB or more, "
-            "upstream power up to 51 dBmV, DOCSIS 3.1 channel locked.", "✓ In range", "out of range"),
+    signal_stat(20, 0),
     # row 2: the house
     ok_stat("Hosts", 0, 4, f"count({since(NOT_AP)} > 300) or vector(0)", "hosts",
             "Servers and VMs that stopped reporting (5 min or more).", "✓ All reporting", "not reporting", crit_at=1),

@@ -577,7 +577,7 @@
       "id": 8,
       "type": "stat",
       "title": "Modem signal",
-      "description": "Readings outside the usual DOCSIS ranges: downstream power -7..+7 dBmV, SNR 33 dB or more, upstream power up to 51 dBmV, DOCSIS 3.1 channel locked.",
+      "description": "Readings outside the usual DOCSIS ranges: downstream power -7..+7 dBmV (Low/High power), SNR 33 dB or more (Low SNR), upstream power up to 51 dBmV (High upload power), DOCSIS 3.1 channel locked (No 3.1 channel) with MER 30 dB or more (Low 3.1 MER). Per-channel values: Cable modem signal.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -595,19 +595,272 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "(min(modem_ds_power_dbmv) < bool -7) + (max(modem_ds_power_dbmv) > bool 7) + (min(modem_ds_snr_db) < bool 33) + (max(modem_us_power_dbmv) > bool 51) + ((count(modem_ofdm_mer_db) or vector(0)) == bool 0)",
+          "expr": "1 * (min(modem_ds_power_dbmv) < bool -7) + 2 * (max(modem_ds_power_dbmv) > bool 7) + 4 * (min(modem_ds_snr_db) < bool 33) + 8 * (max(modem_us_power_dbmv) > bool 51) + 16 * ((count(modem_ofdm_mer_db) or vector(0)) == bool 0) + 32 * ((min(modem_ofdm_mer_db) < bool 30) or vector(0))",
           "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "suffix: out of range",
+          "unit": "none",
           "mappings": [
             {
               "type": "value",
               "options": {
+                "1": {
+                  "text": "Low power",
+                  "color": "#fbb315"
+                },
+                "2": {
+                  "text": "High power",
+                  "color": "#fbb315"
+                },
+                "3": {
+                  "text": "Low power, High power",
+                  "color": "#fbb315"
+                },
+                "4": {
+                  "text": "Low SNR",
+                  "color": "#fbb315"
+                },
+                "5": {
+                  "text": "Low power, Low SNR",
+                  "color": "#fbb315"
+                },
+                "6": {
+                  "text": "High power, Low SNR",
+                  "color": "#fbb315"
+                },
+                "7": {
+                  "text": "Low power, High power, Low SNR",
+                  "color": "#fbb315"
+                },
+                "8": {
+                  "text": "High upload power",
+                  "color": "#fbb315"
+                },
+                "9": {
+                  "text": "Low power, High upload power",
+                  "color": "#fbb315"
+                },
+                "10": {
+                  "text": "High power, High upload power",
+                  "color": "#fbb315"
+                },
+                "11": {
+                  "text": "Low power, High power, High upload power",
+                  "color": "#fbb315"
+                },
+                "12": {
+                  "text": "Low SNR, High upload power",
+                  "color": "#fbb315"
+                },
+                "13": {
+                  "text": "Low power, Low SNR, High upload power",
+                  "color": "#fbb315"
+                },
+                "14": {
+                  "text": "High power, Low SNR, High upload power",
+                  "color": "#fbb315"
+                },
+                "15": {
+                  "text": "Low power, High power, Low SNR, High upload power",
+                  "color": "#fbb315"
+                },
+                "16": {
+                  "text": "No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "17": {
+                  "text": "Low power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "18": {
+                  "text": "High power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "19": {
+                  "text": "Low power, High power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "20": {
+                  "text": "Low SNR, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "21": {
+                  "text": "Low power, Low SNR, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "22": {
+                  "text": "High power, Low SNR, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "23": {
+                  "text": "Low power, High power, Low SNR, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "24": {
+                  "text": "High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "25": {
+                  "text": "Low power, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "26": {
+                  "text": "High power, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "27": {
+                  "text": "Low power, High power, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "28": {
+                  "text": "Low SNR, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "29": {
+                  "text": "Low power, Low SNR, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "30": {
+                  "text": "High power, Low SNR, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "31": {
+                  "text": "Low power, High power, Low SNR, High upload power, No 3.1 channel",
+                  "color": "#fbb315"
+                },
+                "32": {
+                  "text": "Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "33": {
+                  "text": "Low power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "34": {
+                  "text": "High power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "35": {
+                  "text": "Low power, High power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "36": {
+                  "text": "Low SNR, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "37": {
+                  "text": "Low power, Low SNR, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "38": {
+                  "text": "High power, Low SNR, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "39": {
+                  "text": "Low power, High power, Low SNR, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "40": {
+                  "text": "High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "41": {
+                  "text": "Low power, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "42": {
+                  "text": "High power, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "43": {
+                  "text": "Low power, High power, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "44": {
+                  "text": "Low SNR, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "45": {
+                  "text": "Low power, Low SNR, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "46": {
+                  "text": "High power, Low SNR, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "47": {
+                  "text": "Low power, High power, Low SNR, High upload power, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "48": {
+                  "text": "No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "49": {
+                  "text": "Low power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "50": {
+                  "text": "High power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "51": {
+                  "text": "Low power, High power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "52": {
+                  "text": "Low SNR, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "53": {
+                  "text": "Low power, Low SNR, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "54": {
+                  "text": "High power, Low SNR, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "55": {
+                  "text": "Low power, High power, Low SNR, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "56": {
+                  "text": "High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "57": {
+                  "text": "Low power, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "58": {
+                  "text": "High power, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "59": {
+                  "text": "Low power, High power, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "60": {
+                  "text": "Low SNR, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "61": {
+                  "text": "Low power, Low SNR, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "62": {
+                  "text": "High power, Low SNR, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
+                "63": {
+                  "text": "Low power, High power, Low SNR, High upload power, No 3.1 channel, Low 3.1 MER",
+                  "color": "#fbb315"
+                },
                 "0": {
-                  "text": "✓ In range"
+                  "text": "✓ In range",
+                  "color": "#0aac23"
                 }
               }
             }
