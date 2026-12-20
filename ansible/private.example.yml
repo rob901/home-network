@@ -69,3 +69,9 @@ admin_services_vm:
 dhcp_reservations:
   - { name: services, mac: "bc:24:11:00:00:00", ip: 10.10.10.5, description: Services VM }
   - { name: media-mac, mac: "aa:bb:cc:dd:ee:ff", ip: 10.10.10.10 }
+
+# Extra "home" subnets for the Android app (make android-setup), besides the
+# admin Wi-Fi. Off all of them the app shows "Away" and stops connecting.
+# Add the VPN's subnet here once it exists.
+# android_home_nets:
+#   - 10.10.97.0/24

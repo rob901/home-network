@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -582,7 +583,10 @@ fun GuestCard(cfg: Config) {
     var guest by remember { mutableStateOf<Guest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showPw by remember { mutableStateOf(false) }
-    LaunchedEffect(cfg.wifiUrl, cfg.wifiToken) {
+    val where by Home.where(LocalContext.current).collectAsState()
+    LaunchedEffect(cfg.wifiUrl, cfg.wifiToken, where) {
+        if (where != Where.HOME) { error = awayText(where); return@LaunchedEffect }
+        error = null
         try {
             guest = WifiApi.guest(cfg)
         } catch (e: Exception) {
@@ -662,8 +666,10 @@ fun ProblemsScreen(cfg: Config) {
     val p = LocalPalette.current
     var list by remember { mutableStateOf<List<Problem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(cfg.grafanaUrl, cfg.grafanaToken) {
+    val where by Home.where(LocalContext.current).collectAsState()
+    LaunchedEffect(cfg.grafanaUrl, cfg.grafanaToken, where) {
         if (!cfg.statusReady) { error = "No Grafana token yet: run make android-setup with the phone plugged in."; return@LaunchedEffect }
+        if (where != Where.HOME) { error = awayText(where); list = null; return@LaunchedEffect }
         while (true) {
             try {
                 list = Grafana.problems(cfg); error = null

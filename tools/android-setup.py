@@ -7,6 +7,9 @@
 2. Gives this phone its own token on it, replacing the phone's old one
    (tokens are named after the phone, so each phone can be revoked alone).
 3. Sends the ntfy login (user "phone") and the token to the app over adb.
+4. Sends the home subnets (the admin Wi-Fi from private.yml, plus any in
+   android_home_nets there, e.g. the VPN's later). Off these the app shows
+   "Away" and stops connecting. They stay out of the repo and this output.
 
 Nothing secret is printed. The app keeps the logins encrypted with a key
 that never leaves the phone.
@@ -23,6 +26,7 @@ APP = "io.github.rob901.homenet"
 SECRETS = os.environ.get("HOMENET_SECRETS", os.path.expanduser("~/.config/home-network/secrets.sops.yaml"))
 GRAFANA = os.environ.get("GRAFANA_URL", "http://grafana.home.arpa").rstrip("/")
 NTFY = os.environ.get("NTFY_URL", "http://ntfy.home.arpa").rstrip("/")
+PRIVATE = os.environ.get("HOMENET_PRIVATE", os.path.expanduser("~/.config/home-network/private.yml"))
 ACCOUNT = "android-app"
 
 
@@ -31,6 +35,29 @@ def secret(key):
     if r.returncode != 0:
         sys.exit(f"Can't read {key} from the secrets file (sops failed).")
     return r.stdout.strip()
+
+
+def home_nets():
+    """Admin Wi-Fi subnets (private_networks with an SSID) + android_home_nets, from private.yml."""
+    # The Mac's python3 has no YAML module; Ansible's python does.
+    try:
+        import yaml
+        data = yaml.safe_load(open(PRIVATE))
+    except ImportError:
+        import shutil
+        ansible = shutil.which("ansible") or sys.exit("Need Ansible (for its YAML reader): brew install ansible")
+        py = open(ansible).readline()[2:].strip()
+        r = subprocess.run([py, "-I", "-c", "import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))",
+                            PRIVATE], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"Can't read {PRIVATE}")
+        data = json.loads(r.stdout)
+    nets = [f"{n['subnet']}.0/24" for n in data.get("private_networks") or []
+            if n.get("ssid") and n.get("subnet")]
+    nets += [str(n) for n in data.get("android_home_nets") or []]
+    if not nets:
+        sys.exit(f"No home Wi-Fi subnet in {PRIVATE} (private_networks with ssid: true)")
+    return ",".join(nets)
 
 
 def adb(serial, *args, stdin=None):
@@ -94,12 +121,14 @@ def main():
     model = adb(serial, "shell", "getprop", "ro.product.model").stdout.strip() or "phone"
     token_name = f"{model}-{serial[-4:]}"
 
+    nets = home_nets()
     grafana = Grafana(secret("grafana_admin_password"))
     token = grafana.new_token(grafana.viewer_account(), token_name)
 
     config = json.dumps({
         "ntfyUrl": NTFY, "ntfyUser": "phone", "ntfyPassword": secret("ntfy_phone_password"),
         "grafanaUrl": GRAFANA, "grafanaToken": token,
+        "homeNets": nets,
     })
     # The config goes in on stdin, so it is never on this Mac's command line.
     r = adb(serial, "shell",
@@ -107,6 +136,7 @@ def main():
             '--es config "$(cat)"', stdin=config)
     result = [l for l in r.stdout.splitlines() if "Broadcast completed" in l]
     print(f"Phone {token_name}: " + (result[0].split("data=", 1)[-1] if result else (r.stdout + r.stderr).strip()))
+    print(f"Home networks sent: {len(nets.split(','))} (off these the app shows Away)")
 
 
 if __name__ == "__main__":

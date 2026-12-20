@@ -37,6 +37,9 @@ data class Config(
     val wifiUrl: String = "http://admin-services.home.arpa:8080",
     val wifiToken: String = "",
     val alertsOn: Boolean = true,
+    // Home subnets, comma-separated (e.g. the admin Wi-Fi's 10.x.y.0/24), set by
+    // make android-setup from private.yml. Off these the app is "Away". Empty = always home.
+    val homeNets: String = "",
     // Quiet hours: minutes after midnight, phone's local time.
     val quietEnabled: Boolean = true,
     val quietStart: Int = 22 * 60,

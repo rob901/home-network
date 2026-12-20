@@ -55,6 +55,12 @@ class ActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                // Away (mobile data, guest Wi-Fi): don't knock on home's door; say why instead.
+                if (Home.now(ctx, ConfigStore.load(ctx)) != Where.HOME) {
+                    pressKey?.let { AlertLog.setPressed(ctx, it, "failed") }
+                    toast(ctx, "✕ Away from home: press \"${a.label}\" again on home Wi-Fi")
+                    return@launch
+                }
                 val method = a.method.uppercase().ifBlank { "POST" }
                 val body = if (method == "GET" || method == "HEAD") null
                 else a.body.toRequestBody("text/plain".toMediaTypeOrNull())

@@ -38,6 +38,8 @@ class AlertService : Service() {
 
     companion object {
         private const val NOTIF_ID = 1
+        private const val HOME_DOWN_ID = 2
+        private const val HOME_DOWN_AFTER_MS = 5 * 60_000L   // longer than a Mac restart's usual gap
         private const val MAX_BACKOFF_MS = 5 * 60_000L
         private val _state = MutableStateFlow("Not started")
         val state: StateFlow<String> = _state
@@ -68,16 +70,15 @@ class AlertService : Service() {
     private var socket: WebSocket? = null
     private var reconnectJob: Job? = null
     private var backoffMs = 5_000L
+    private var homeDownJob: Job? = null
     private lateinit var cm: ConnectivityManager
+    private lateinit var where: kotlinx.coroutines.flow.StateFlow<Where>
 
     private val netCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            // A new network (e.g. one home Wi-Fi to another): start afresh if it's home.
             backoffMs = 5_000L
-            connect()
-        }
-
-        override fun onLost(network: Network) {
-            if (cm.activeNetwork == null) setState("No network")
+            if (where.value == Where.HOME) connect()
         }
     }
 
@@ -89,12 +90,52 @@ class AlertService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         cm = getSystemService(ConnectivityManager::class.java)
-        // Fires once right away for the current network, which starts the connection.
+        where = Home.where(this)
         cm.registerDefaultNetworkCallback(netCallback)
+        // Home: connect. Away or offline: drop the connection and stop retrying, so
+        // nothing knocks on home's door from mobile data or the guest Wi-Fi.
+        scope.launch {
+            where.collect { w ->
+                when (w) {
+                    Where.HOME -> { backoffMs = 5_000L; connect() }
+                    Where.AWAY -> goQuiet("Away – alerts resume on home Wi-Fi")
+                    Where.OFFLINE -> goQuiet("No network")
+                }
+            }
+        }
+    }
+
+    /** Stop connecting; messages sent meanwhile arrive on the next connect (ntfy keeps them). */
+    private fun goQuiet(state: String) {
+        reconnectJob?.cancel()
+        homeDownJob?.cancel()
+        homeDownJob = null
+        generation.incrementAndGet()
+        socket?.cancel()
+        socket = null
+        Notifier.cancel(this, HOME_DOWN_ID)
+        setState(state)
+    }
+
+    /** At home but no connection: warn once if it lasts, not on every retry. */
+    private fun connectionFailing() {
+        if (homeDownJob != null) return
+        homeDownJob = scope.launch {
+            delay(HOME_DOWN_AFTER_MS)
+            if (where.value == Where.HOME && _state.value != "Connected") {
+                Notifier.homeDown(this@AlertService, HOME_DOWN_ID, ConfigStore.load(this@AlertService))
+            }
+        }
+    }
+
+    private fun connectionOk() {
+        homeDownJob?.cancel()
+        homeDownJob = null
+        Notifier.cancel(this, HOME_DOWN_ID)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (socket == null) connect()
+        if (socket == null && where.value == Where.HOME) connect()
         return START_STICKY
     }
 
@@ -113,6 +154,7 @@ class AlertService : Service() {
 
     private fun connect() {
         reconnectJob?.cancel()
+        if (where.value != Where.HOME) return
         scope.launch {
             val cfg = ConfigStore.load(this@AlertService)
             if (!cfg.alertsReady || !cfg.alertsOn) {
@@ -120,6 +162,7 @@ class AlertService : Service() {
                 stopSelf()
                 return@launch
             }
+            if (where.value != Where.HOME) return@launch
             val gen = generation.incrementAndGet()
             socket?.cancel()
             val since = ConfigStore.lastId(this@AlertService)
@@ -152,6 +195,7 @@ class AlertService : Service() {
             if (!current()) return
             backoffMs = 5_000L
             setState("Connected")
+            connectionOk()
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -176,12 +220,14 @@ class AlertService : Service() {
                     else -> "ntfy answered ${response.code} – retrying"
                 }
             )
+            connectionFailing()
             scheduleReconnect()
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (!current()) return
             setState("Disconnected – retrying")
+            connectionFailing()
             scheduleReconnect()
         }
     }

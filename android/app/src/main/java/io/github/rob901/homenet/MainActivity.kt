@@ -145,13 +145,16 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
+    val where by Home.where(ctx).collectAsState()
+    val away = where != Where.HOME
 
     // Wi-Fi dashboard data: every 3 s while the app is on screen.
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var snapError by remember { mutableStateOf<String?>(null) }
     var poke by remember { mutableIntStateOf(0) }
     val detailMac = (page as? Page.DevicePage)?.mac
-    LaunchedEffect(cfg.wifiUrl, cfg.wifiToken, detailMac, poke) {
+    LaunchedEffect(cfg.wifiUrl, cfg.wifiToken, detailMac, poke, away) {
+        if (away) { snapError = awayText(where); return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 try {
@@ -170,11 +173,12 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
     // Grafana tiles: every minute while on screen.
     var tiles by remember { mutableStateOf<List<Tile>>(emptyList()) }
     var tilesError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(cfg.grafanaUrl, cfg.grafanaToken) {
+    LaunchedEffect(cfg.grafanaUrl, cfg.grafanaToken, away) {
         if (!cfg.statusReady) {
             tilesError = "No Grafana token yet: run make android-setup with the phone plugged in."
             return@LaunchedEffect
         }
+        if (away) { tilesError = awayText(where); return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 try {
@@ -227,7 +231,7 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
     ) {
         Column(Modifier.fillMaxSize().background(p.page).safeDrawingPadding()) {
             var showGuest by remember { mutableStateOf(false) }
-            TopBar(page, onMenu = { scope.launch { drawer.open() } }, onBack = { page = Page.Connections },
+            TopBar(page, where, onMenu = { scope.launch { drawer.open() } }, onBack = { page = Page.Connections },
                 onQr = { showGuest = true })
             if (showGuest) androidx.compose.ui.window.Dialog(onDismissRequest = { showGuest = false }) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(p.page).padding(12.dp)
@@ -256,7 +260,7 @@ fun App(openAlert: String? = null, onOpened: () -> Unit = {}) {
 }
 
 @Composable
-private fun TopBar(page: Page, onMenu: () -> Unit, onBack: () -> Unit, onQr: () -> Unit) {
+private fun TopBar(page: Page, where: Where, onMenu: () -> Unit, onBack: () -> Unit, onQr: () -> Unit) {
     val p = LocalPalette.current
     Column {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,6 +280,13 @@ private fun TopBar(page: Page, onMenu: () -> Unit, onBack: () -> Unit, onQr: () 
                 Text("  ·  ${page.title}", color = p.ink2, fontSize = 15.sp, maxLines = 1)
             }
             Box(Modifier.weight(1f))   // the only weighted item: pushes the QR button to the right edge
+            if (where != Where.HOME) {
+                Text(if (where == Where.AWAY) "Away" else "Offline", color = p.ink, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(p.grid)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .semantics { contentDescription = "Away from home: the app isn't connecting" })
+            }
             // Guest Wi-Fi QR code from any page (as on the old web dashboard): a drawn QR glyph.
             Canvas(Modifier.size(44.dp).clickable(onClick = onQr).padding(11.dp)
                 .semantics { contentDescription = "Guest Wi-Fi QR code" }) {
@@ -448,4 +459,11 @@ private fun parseHhmm(s: String): Int? {
     val h = parts[0].toIntOrNull() ?: return null
     val m = parts[1].toIntOrNull() ?: return null
     return if (h in 0..23 && m in 0..59) h * 60 + m else null
+}
+
+/** What the pages say instead of an error when the phone isn't at home. */
+fun awayText(where: Where): String = when (where) {
+    Where.OFFLINE -> "No network."
+    else -> "Away from home. This works on the home Wi-Fi (later also over the VPN). " +
+        "Alerts sent meanwhile arrive when you're back."
 }

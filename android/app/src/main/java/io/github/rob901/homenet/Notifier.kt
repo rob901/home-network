@@ -170,4 +170,26 @@ object Notifier {
         } catch (_: SecurityException) {
         }
     }
+
+    /** Home's alert server hasn't answered for a while although the phone is at home. */
+    fun homeDown(ctx: Context, id: Int, cfg: Config) {
+        val b = NotificationCompat.Builder(ctx, channelFor(cfg, 4))
+            .setSmallIcon(R.drawable.ic_house)
+            .setContentTitle("Home isn't answering")
+            .setContentText("On home Wi-Fi, but no connection to the alert server (Mac mini) for 5 minutes.")
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(
+                android.app.PendingIntent.getActivity(
+                    ctx, 0, android.content.Intent(ctx, MainActivity::class.java),
+                    android.app.PendingIntent.FLAG_IMMUTABLE,
+                )
+            )
+        try {
+            NotificationManagerCompat.from(ctx).notify(id, b.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun cancel(ctx: Context, id: Int) = NotificationManagerCompat.from(ctx).cancel(id)
 }
