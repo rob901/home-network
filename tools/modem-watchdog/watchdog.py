@@ -13,8 +13,10 @@ plus a full snapshot per incident in incidents/.
 A problem counts only when users would feel it:
   modem   modem page unreachable, not Operational, or fewer than MIN_DS
           downstream / MIN_US upstream channels locked      - for SUSTAIN_MIN
-  loss    >= LOSS_PCT ping loss to the modem, or to every internet target
-          (ISP hop + public DNS)                            - for SUSTAIN_MIN
+  loss    every internet target (ISP hop + public DNS) averages >= LOSS_PCT
+          ping loss over the last SUSTAIN_MIN (an average over all samples,
+          so one lucky 10-ping sample doesn't reset it). Loss to the modem
+          alone doesn't count: it answers pings poorly when busy.
   slow    SLOW_RUNS speed tests in a row below SLOW_MBPS (after one slow
           result it asks for a confirmation test right away)
 Losing an OFDM channel alone (e.g. 957 MHz) is only written to the journal.
@@ -340,7 +342,30 @@ def commands():
 
 
 # ---------- rules ----------
-def problems(r, pings):
+def loss_problem(samples):
+    """Text if every internet target averages >= LOSS_PCT loss over samples, else None."""
+    names = internet()
+    if not names or not samples:
+        return None
+    avgs = {n: window_avg(samples, n) for n in names}
+    if all(a >= LOSS_PCT for a in avgs.values()):
+        return "ping loss to every internet target: " + ", ".join(f"{n} {a:.0f}%" for n, a in avgs.items())
+    return None
+
+
+def loss_window():
+    """This run's readings from the last SUSTAIN_MIN, or [] until they cover it."""
+    if not recent:
+        return []
+    t = datetime.fromisoformat(recent[-1]["time"])
+    win = [x for x in recent if (t - datetime.fromisoformat(x["time"])).total_seconds() <= SUSTAIN + 30]
+    span = (t - datetime.fromisoformat(win[0]["time"])).total_seconds()
+    return win if span >= SUSTAIN - POLL / 2 else []
+
+
+def problems(r, pings, win=None):
+    """win: readings to average loss over (the watchdog's rule); None judges
+    this one sample (the after-reboot check)."""
     p = {}
     if not r["ok"]:
         p["modem"] = "modem status page unreachable"
@@ -348,11 +373,9 @@ def problems(r, pings):
         p["modem"] = "modem not Operational"
     elif len(r["ds"]) < MIN_DS or len(r["us"]) < MIN_US:
         p["modem"] = f"only {len(r['ds'])}/{MIN_DS} down, {len(r['us'])}/{MIN_US} up channels locked"
-    names = [n for n, _ in TARGETS]
-    if names and pings[names[0]]["loss"] >= LOSS_PCT:
-        p["loss"] = f"{pings[names[0]]['loss']:.0f}% ping loss to the {names[0]}"
-    elif len(names) > 1 and all(pings[n]["loss"] >= LOSS_PCT for n in names[1:]):
-        p["loss"] = "ping loss to every internet target: " + ", ".join(f"{n} {pings[n]['loss']:.0f}%" for n in names[1:])
+    loss = loss_problem(win if win is not None else [{"ping": pings}])
+    if loss:
+        p["loss"] = loss
     if st.get("slow_streak", 0) >= SLOW_RUNS:
         p["slow"] = f"{st['slow_streak']} speed tests in a row below {SLOW_MBPS:.0f} Mbit/s (last {st.get('last_down')})"
     return p
@@ -445,9 +468,7 @@ def speed_evidence(d):
 
 
 def evidence_cycle(rec, r):
-    recent.append(rec)
     t = datetime.fromisoformat(rec["time"])
-    del recent[:-max(3, EV_WINDOW // POLL + 1)]
     win = [x for x in recent if (t - datetime.fromisoformat(x["time"])).total_seconds() <= EV_WINDOW + 30]
     names = internet()
     if not names or len(win) < 3:
@@ -721,13 +742,15 @@ def cycle():
         record_events(r["events"])
     rec = {**compact(r), "ping": pings}
     append(STATE / "readings" / f"{datetime.now():%Y-%m-%d}.jsonl", rec)
+    recent.append(rec)
+    del recent[:-max(3, max(EV_WINDOW, SUSTAIN) // POLL + 2)]
     try:
         evidence_cycle(rec, r)
     except Exception as e:  # noqa: BLE001 - never let evidence stop the watchdog
         print("evidence failed:", repr(e), flush=True)
     notes(r)
     check_speed()
-    probs = problems(r, pings)
+    probs = problems(r, pings, loss_window())
     t = time.time()
     for name in list(since):
         if name not in probs:
@@ -736,7 +759,8 @@ def cycle():
         if name not in since:
             since[name] = t
             journal("problem", text)
-    lasting = {n: probs[n] for n in probs if n == "slow" or t - since[n] >= SUSTAIN}
+    # slow and loss are already sustained (2 slow tests; a SUSTAIN_MIN average)
+    lasting = {n: probs[n] for n in probs if n in ("slow", "loss") or t - since[n] >= SUSTAIN}
     quiet = t - max(st.get("last_reboot", 0), st.get("last_alert", 0)) < COOLDOWN
     if lasting and not quiet:
         incident(lasting, r, pings)
