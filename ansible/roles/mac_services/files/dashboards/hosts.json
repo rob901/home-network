@@ -566,6 +566,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -752,6 +767,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]
@@ -968,6 +998,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -1153,6 +1198,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]

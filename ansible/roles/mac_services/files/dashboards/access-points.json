@@ -1,7 +1,7 @@
 {
   "uid": "homenet-aps",
   "title": "Access points",
-  "description": "The three OpenWrt APs: clients, signal, mesh links, radio and health. Read by the E5's agent and pushed to the Mac mini.",
+  "description": "The OpenWrt APs: clients, signal, mesh links, radio and health. Read by the E5's agent and pushed to the Mac mini.",
   "tags": [
     "homenet"
   ],
@@ -677,6 +677,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -863,6 +878,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]
@@ -1088,6 +1118,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]
@@ -1704,6 +1749,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -2098,6 +2158,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -2143,7 +2218,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Mesh backhaul traffic",
-      "description": "Data carried between APs over the mesh (AP2 and AP3 reach the router this way).",
+      "description": "Data carried between APs over the mesh (AP2, AP3 and AP4 reach the router this way).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2283,6 +2358,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]
@@ -2474,6 +2564,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]
@@ -2690,6 +2795,21 @@
           {
             "matcher": {
               "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
               "options": "^admin-services( .*)?$"
             },
             "properties": [
@@ -2896,6 +3016,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
                 }
               }
             ]

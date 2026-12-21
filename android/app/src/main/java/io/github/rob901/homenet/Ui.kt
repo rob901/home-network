@@ -167,7 +167,7 @@ fun SignalMeter(dbm: Int?) {
 
 // ---------------------------------------------------------------- APs
 
-/** AP dot: the AP's colour; APs past the third get an outlined neutral dot (and are always named). */
+/** AP dot: the AP's colour; APs past the fourth get an outlined neutral dot (and are always named). */
 @Composable
 fun ApDot(ap: String?, size: Int = 10) {
     val p = LocalPalette.current

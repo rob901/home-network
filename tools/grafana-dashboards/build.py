@@ -219,9 +219,10 @@ modem["panels"][:0] = [
 # host appears here by itself. Give it a colour in HOST_COLORS.
 pid[0] = 0
 HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05",
-               "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f",
+               "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f", "ap4": "#117555",
                "admin-services": "#7b2cbf", "pihole": "#c1121f"}
-# checked: adjacent pairs + the 3 APs together; admin-services and pihole
+# checked: adjacent pairs + the 4 APs together (ap4 also against every non-AP
+# host colour); admin-services and pihole
 # against every other colour (normal-vision ΔE >= 15, colour-blind >= 8)
 hcolors = [{"matcher": {"id": "byRegexp", "options": f"^{h}( .*)?$"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]} for h, c in HOST_COLORS.items()]
@@ -534,14 +535,32 @@ mesh_now = panel("table", "Mesh links now", 12, 22, 12, 8,
 # Active connections: upload/download per Wi-Fi device (homenet_wifi_bytes
 # collector on the APs: hostapd's per-device byte counters). From the AP's
 # side transmit = the device's download, receive = its upload.
-per_dev = dev_q
+# Wired devices on server-network and admin-network are added below the Wi-Fi
+# ones (router nft table homenet_wired, rules wired:*): AP = "wired", Network =
+# the network, name from the router's fixed names, else its DNS name, else MAC.
+def wired_dev(metric):
+    joined = f"({metric} * on (mac, network) group_left (ip, dns) wired:device:info)"
+    return ("max by (host, mac, name, ip, ssid, channel) (label_replace(label_replace("
+            f"({joined} * on (mac) group_left (name) group by (mac, name) (device:name:info)"
+            f' or label_replace(label_replace({joined} unless on (mac) device:name:info, "name", "$1", "mac", "(.*)"),'
+            ' "name", "$1", "dns", "(.+)")),'
+            ' "host", "wired", "mac", ".*"), "ssid", "$1", "network", "(.*)"))')
+def per_dev(expr, wired_metric):
+    q = dev_q(expr)
+    q["expr"] += " or " + wired_dev(wired_metric)
+    return q
 DL, UL = f"hostapd_station_transmit_bytes_total{{{AP}}}", f"hostapd_station_receive_bytes_total{{{AP}}}"
 rate_cell = {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}
 connections = panel("table", "Active connections", 0, 22, 24, 9,
-    [per_dev(f"8 * rate({DL}[5m])"), per_dev(f"8 * rate({UL}[5m])"), per_dev(DL), per_dev(UL)],
-    "Every device connected to Wi-Fi now, busiest first. Download / Upload: speed now (5 min average). "
-    "Downloaded / Uploaded: total since the device connected to this AP (starts again when it roams or reconnects). "
-    "Device: its name from the router, or just the MAC if it gave none.",
+    [per_dev(f"8 * rate({DL}[5m])", "wired:device_transmit_bits:rate5m"),
+     per_dev(f"8 * rate({UL}[5m])", "wired:device_receive_bits:rate5m"),
+     per_dev(DL, "wired:device_transmit_bytes:total"), per_dev(UL, "wired:device_receive_bytes:total")],
+    "Every device connected now, busiest first: Wi-Fi clients (AP = the AP they are on) and wired devices on "
+    "server-network and admin-network (AP = wired). Download / Upload: speed now (5 min average). "
+    "Downloaded / Uploaded: for Wi-Fi, total since the device connected to this AP (starts again when it roams or "
+    "reconnects); for wired, total counted by the router so far (an address unused for a day is dropped). "
+    "Wired numbers are only traffic through the router (internet and other networks), not between two devices on "
+    "the same network. Device: its name from the router, or just the MAC if it gave none.",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
     [by_name(n, {"id": "unit", "value": "bps"}, {"id": "decimals", "value": 1},
              {"id": "custom.cellOptions", "value": rate_cell}, {"id": "min", "value": 0},
@@ -560,7 +579,7 @@ connections = panel("table", "Active connections", 0, 22, 24, 9,
 
 traffic = lambda dev: f'8 * sum by (host) (rate(node_network_receive_bytes_total{{{AP}, device=~"{dev}"}}[5m]) + rate(node_network_transmit_bytes_total{{{AP}, device=~"{dev}"}}[5m]))'
 
-aps_dash = dashboard("homenet-aps", "Access points", "The three OpenWrt APs: clients, signal, mesh links, radio and health. Read by the E5's agent and pushed to the Mac mini.", [
+aps_dash = dashboard("homenet-aps", "Access points", "The OpenWrt APs: clients, signal, mesh links, radio and health. Read by the E5's agent and pushed to the Mac mini.", [
     ap_overview,
     ap_ts("Wi-Fi clients per AP", 0, 5, 12, 8, [{"expr": "sum by (host) (ap:clients:count)", "legendFormat": "{{host}}"}], "none",
           "Devices connected to each AP (all networks, both bands).", minv=0, decimals=0),
@@ -580,7 +599,7 @@ aps_dash = dashboard("homenet-aps", "Access points", "The three OpenWrt APs: cli
     ap_ts("Wi-Fi client traffic", 0, 30, 12, 8, [{"expr": traffic("phy.-ap.*"), "legendFormat": "{{host}}"}], "bps",
           "Data to and from Wi-Fi devices on each AP (both directions together).", minv=0),
     ap_ts("Mesh backhaul traffic", 12, 30, 12, 8, [{"expr": traffic("phy.-mesh.*"), "legendFormat": "{{host}}"}], "bps",
-          "Data carried between APs over the mesh (AP2 and AP3 reach the router this way).", minv=0),
+          "Data carried between APs over the mesh (AP2, AP3 and AP4 reach the router this way).", minv=0),
     ap_ts("Radio noise floor", 0, 38, 12, 8,
           [{"expr": "max by (host, band) (" + band_of(f'max by (host, frequency) (wifi_network_noise_dbm{{{AP}, mode="Master"}})') + ")",
             "legendFormat": "{{host}} {{band}}"}], "dBm",
