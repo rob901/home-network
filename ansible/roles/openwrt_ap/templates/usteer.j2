@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
-# Source: ansible/inventory/group_vars/aps.yml (usteer)
+# Source: ansible/inventory/group_vars/aps.yml (usteer), per AP: hosts.yml (usteer_host)
 # Option reference: https://openwrt.org/docs/guide-user/network/wifi/usteer
 
 config usteer
@@ -8,6 +8,6 @@ config usteer
 	option local_mode '0'
 	option ipv6 '0'
 	option debug_level '2'
-{% for k, v in usteer | dictsort %}
+{% for k, v in usteer | combine(usteer_host | default({})) | dictsort %}
 	option {{ k }} '{{ v }}'
 {% endfor %}
