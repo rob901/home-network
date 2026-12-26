@@ -68,8 +68,16 @@ Restore on a new machine (macOS or Linux):
   4. cp -Rp restore/repo/. home-network/ # .env + OpenTofu state
   5. chmod 600 ~/.ssh/$(basename "$SSH_KEY") ~/.config/sops/age/keys.txt
   6. cd home-network && make help
-Then delete the restore folder. Reach the network from the admin Wi-Fi, or a
-cable in a management port (192.168.109.x).
+Then delete the restore folder.
+
+Reaching the network: management and admin services answer only over the
+admin VPN (the admin Wi-Fi alone no longer reaches them).
+  - VPN: make vpn-client NAME=mac   rebuilds the same config from the backed-up
+    keys into ~/.config/home-network/vpn/home-mac.conf; import it into
+    WireGuard and connect (from the admin Wi-Fi or from outside the house).
+    For a phone: make vpn-client NAME=<its peer name> QR=1.
+  - No VPN (router down or not built yet): a cable in a management port
+    (192.168.109.x).
 Not in here: the Proxmox root password (password manager).
 EOF
 
