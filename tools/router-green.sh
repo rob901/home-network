@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Blue/green router change on the E5. Blue = the live router VM (100); green =
+# a copy (101) that is upgraded and tested off to the side, then swapped in.
+#
+#   tools/router-green.sh create     snapshot blue, clone green, isolate it, start it
+#   tools/router-green.sh ssh [cmd]  shell on green (through the E5)
+#   tools/router-green.sh upgrade    sysupgrade green to build/openwrt's image (keeps config)
+#   make router-green                apply the router config to green
+#   (after the flip: make router AND make admin-services - an upgraded image
+#    loses what admin-services installs on the router: homenet-status/-block)
+#   tools/router-green.sh status     where each VM is plugged in
+#
+# While green is being tested it never touches the live networks:
+#   net0 (inside, all VLANs) -> vmbr9, a temporary bridge with no ports
+#   net1 (internet side)     -> the admin Wi-Fi VLAN, so a laptop there can
+#                               reach it "from outside" (gets a DHCP address)
+#   net2 (servers)           -> unplugged
+# The E5 reaches green's inside address through a network namespace on vmbr9
+# (192.168.109.3), which also stands in for "a management service" in tests.
+# vmbr9 and the namespace are not saved: an E5 reboot removes them.
+set -euo pipefail
+
+PVE=${PVE:-root@192.168.109.2}
+SSH_KEY=${SSH_KEY:-$HOME/.ssh/homenet}
+BLUE=${BLUE:-100}
+GREEN=${GREEN:-101}
+SNAP=${SNAP:-pre-green}
+NS=green
+IMAGE=${IMAGE:-build/openwrt/openwrt-25.12.6-homenet-x86-64-generic-ext4-combined-efi.img.gz}
+PRIVATE=${HOMENET_PRIVATE:-$HOME/.config/home-network/private.yml}
+
+pve() { ssh -i "$SSH_KEY" -o BatchMode=yes "$PVE" "$@"; }
+green_ssh() {
+  ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 \
+    -o ProxyCommand="ssh -i $SSH_KEY -o BatchMode=yes $PVE ip netns exec $NS nc %h %p" \
+    root@192.168.109.1 "$@"
+}
+
+# The admin Wi-Fi VLAN lives in private.yml only.
+admin_vlan() {
+  local py
+  py=$(head -1 "$(command -v ansible)" | cut -c3-)
+  "$py" -I -c 'import sys,yaml
+for n in yaml.safe_load(open(sys.argv[1]))["private_networks"]:
+    if n.get("ssid") and n["name"] == "admin": print(n["vlan"])' "$PRIVATE"
+}
+
+isolate() {  # temporary bridge + namespace on the E5 (idempotent)
+  pve "set -e
+    ip link show vmbr9 >/dev/null 2>&1 || { ip link add vmbr9 type bridge; ip link set vmbr9 up; }
+    ip netns list | grep -qw $NS || ip netns add $NS
+    if ! ip link show veth-$NS >/dev/null 2>&1; then
+      ip link add veth-$NS type veth peer name veth-$NS-ns
+      ip link set veth-$NS-ns netns $NS
+      ip link set veth-$NS master vmbr9 up
+      ip -n $NS addr add 192.168.109.3/24 dev veth-$NS-ns
+      ip -n $NS link set veth-$NS-ns up
+      ip -n $NS link set lo up
+    fi
+    ip -n $NS route replace default via 192.168.109.1   # replies to VPN clients"
+}
+
+case "${1:-}" in
+  create)
+    vlan=$(admin_vlan); [ -n "$vlan" ] || { echo "admin VLAN not found in private.yml" >&2; exit 1; }
+    pve "qm status $GREEN" >/dev/null 2>&1 && { echo "VM $GREEN already exists" >&2; exit 1; }
+    isolate
+    echo "Snapshot of blue ($BLUE): $SNAP"
+    pve "qm listsnapshot $BLUE | grep -qw $SNAP || qm snapshot $BLUE $SNAP --description 'before blue/green'"
+    echo "Cloning green ($GREEN) from the snapshot (full copy)..."
+    pve "qm clone $BLUE $GREEN --name router-green --full 1 --snapname $SNAP --storage local-lvm >/dev/null"
+    pve "qm set $GREEN --onboot 0 --net0 virtio,bridge=vmbr9 --net1 virtio,bridge=vmbr0,tag=$vlan --net2 virtio,bridge=vmbr9,link_down=1 >/dev/null"
+    pve "qm start $GREEN"
+    echo "Green started. Waiting for it to answer..."
+    for _ in $(seq 1 30); do green_ssh true 2>/dev/null && { echo "Green is up."; exit 0; }; sleep 5; done
+    echo "Green didn't answer within 150 s (check: qm terminal $GREEN on the E5)" >&2; exit 1
+    ;;
+  ssh)
+    shift; isolate; green_ssh "$@"
+    ;;
+  upgrade)
+    [ -f "$IMAGE" ] || { echo "No image at $IMAGE (make image)" >&2; exit 1; }
+    isolate
+    echo "Copying $(basename "$IMAGE") to green..."
+    green_ssh "cat > /tmp/sysupgrade.img.gz" < "$IMAGE"
+    green_ssh "sysupgrade -T /tmp/sysupgrade.img.gz" || { echo "Image check failed" >&2; exit 1; }
+    echo "Upgrading green (keeps its settings); it reboots..."
+    green_ssh "sysupgrade /tmp/sysupgrade.img.gz" || true
+    sleep 30
+    for _ in $(seq 1 30); do green_ssh true 2>/dev/null && { green_ssh "grep DISTRIB_DESCRIPTION /etc/openwrt_release; apk list --installed 2>/dev/null | grep -c wireguard"; echo "Green is back. Next: make router-green"; exit 0; }; sleep 5; done
+    echo "Green didn't come back within 3 min (check: qm terminal $GREEN on the E5)" >&2; exit 1
+    ;;
+  flip|rollback)
+    # Runs ON the E5, detached: the laptop loses its connection mid-way.
+    # flip:     green takes blue's bridges + hardware addresses (the modem
+    #           knows the WAN one); blue is stopped and kept as the fallback.
+    #           If the house isn't back in 3 min, it rolls back by itself.
+    # rollback: stop green, start blue again (blue is unchanged).
+    pve "cat > /root/router-$1.sh" <<EOF
+#!/bin/sh
+exec >/root/router-$1.log 2>&1
+set -x
+back() { for i in \$(seq 1 36); do ping -c1 -W2 192.168.109.1 >/dev/null && ping -c1 -W2 1.1.1.1 >/dev/null && return 0; sleep 5; done; return 1; }
+to_blue() {
+  qm stop $GREEN --skiplock 1
+  qm set $GREEN --onboot 0 --name router-green
+  qm set $BLUE --onboot 1 --name router
+  qm start $BLUE
+  back && echo "RESULT: blue is live again" || echo "RESULT: blue started but the house is not back - check the console"
+}
+if [ "$1" = flip ]; then
+  m() { qm config $BLUE | sed -nE "s/^net\$1: virtio=([0-9A-Fa-f:]+),.*/\\1/p"; }
+  M0=\$(m 0); M1=\$(m 1); M2=\$(m 2)
+  [ -n "\$M0" ] && [ -n "\$M1" ] && [ -n "\$M2" ] || { echo "RESULT: couldn't read blue's addresses; nothing changed"; exit 1; }
+  qm shutdown $GREEN --timeout 60 || qm stop $GREEN
+  qm set $GREEN --net0 virtio=\$M0,bridge=vmbr0,firewall=0 --net1 virtio=\$M1,bridge=vmbr1,firewall=0 \\
+                --net2 virtio=\$M2,bridge=vmbr2,firewall=0 --onboot 1 --startup order=1,up=30 --name router
+  qm shutdown $BLUE --timeout 60 || qm stop $BLUE
+  qm set $BLUE --onboot 0 --name router-blue
+  qm start $GREEN
+  if back; then echo "RESULT: green is live"; else echo "green didn't bring the house back - rolling back"; to_blue; fi
+else
+  to_blue
+fi
+EOF
+    pve "chmod 700 /root/router-$1.sh && setsid /root/router-$1.sh $1 </dev/null >/dev/null 2>&1 &"
+    echo "Started on the E5. The house is offline for about a minute."
+    echo "Afterwards: ssh root@192.168.109.2 cat /root/router-$1.log | grep RESULT"
+    ;;
+  status)
+    pve "for v in $BLUE $GREEN; do echo \"VM \$v: \$(qm status \$v 2>/dev/null)\"; qm config \$v 2>/dev/null | grep -E '^(name|onboot|net[0-9])' | sed -E 's/virtio=[0-9A-F:]+,//'; done; qm listsnapshot $BLUE"
+    ;;
+  *)
+    sed -n '2,20p' "$0"; exit 1
+    ;;
+esac

@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -84,6 +84,9 @@ help:
 	@echo "  android          build the signed app: android/app/build/outputs/apk/release/"
 	@echo "  android-install  build + install on the phone plugged in over USB [SERIAL=...]"
 	@echo "  android-setup    give that phone its logins (ntfy + its own Grafana Viewer token)"
+	@echo "Admin VPN (WireGuard on the router)"
+	@echo "  vpn-init         create the router's VPN key, once (in the secrets)"
+	@echo "  vpn-client NAME=mac [QR=1]  a device's VPN key + config file; QR=1 shows a QR code for a phone"
 	@echo "Safety"
 	@echo "  scan             secret scan of git history + staged changes"
 
@@ -163,6 +166,12 @@ router-check:
 
 router:
 	$(ANSIBLE) playbooks/router.yml --diff
+
+# Blue/green (tools/router-green.sh): the same config, applied to the green
+# copy through the E5. Connection sharing is off so this can never reuse a
+# connection to the live router (both answer on 192.168.109.1).
+router-green:
+	$(ANSIBLE) playbooks/router.yml --diff -e '{"ansible_ssh_args": "-o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes", "ansible_ssh_common_args": "-o ProxyCommand=\"ssh -i $(SSH_KEY) -o BatchMode=yes root@192.168.109.2 ip netns exec green nc %h %p\""}'
 
 router-metrics:  ## only the router's stats parts (device names collector) - no network changes
 	$(ANSIBLE) playbooks/router.yml --diff --tags router-metrics
@@ -289,6 +298,18 @@ android-install: android
 
 android-setup:
 	@python3 tools/android-setup.py
+
+# ---- admin VPN (WireGuard) ----
+# Ansible's Python has the YAML and crypto libraries tools/vpn.py needs.
+ANSIBLE_PY = $(shell head -1 "$$(command -v ansible)" | cut -c3-)
+vpn-init:
+	@$(ANSIBLE_PY) -I tools/vpn.py init
+
+NAME ?=
+QR ?=
+vpn-client:
+	@test -n "$(NAME)" || { echo "usage: make vpn-client NAME=mac   (QR=1 for a phone)"; exit 1; }
+	@$(ANSIBLE_PY) -I tools/vpn.py client $(NAME) $(if $(QR),--qr)
 
 # ---- safety ----
 scan:  ## committed history + staged changes (ignored files like build/ are excluded)

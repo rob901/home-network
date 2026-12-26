@@ -38,6 +38,8 @@ add "$CONF/secrets.sops.yaml"     "home/.config/home-network/secrets.sops.yaml"
 add "$CONF/private.yml"           "home/.config/home-network/private.yml"
 add "$CONF/.sops.yaml"            "home/.config/home-network/.sops.yaml"
 add "$CONF/backups"               "home/.config/home-network/backups"
+# Admin VPN device keys (make vpn-client); only once it exists.
+[ -e "$CONF/vpn-clients.sops.yaml" ] && add "$CONF/vpn-clients.sops.yaml" "home/.config/home-network/vpn-clients.sops.yaml"
 add "$REPO/.env"                  "repo/.env"
 # Android app signing key (make android-key); only once it exists.
 for f in android-release.jks android-signing.properties; do

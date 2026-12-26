@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.net.Inet4Address
 import java.net.InetAddress
 
 /** Where the phone is, as far as reaching home goes. */
@@ -39,6 +41,15 @@ object Home {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val net = MutableStateFlow<Net?>(null)
     private var started = false
+
+    // For the dashboard server: over the VPN it sees the phone's VPN address,
+    // not its Wi-Fi one, so it can't tell which AP the phone is on. While the
+    // VPN carries the phone's traffic, the app tells it the Wi-Fi address.
+    @Volatile private var vpnDefault = false
+    @Volatile private var wifiV4: String? = null
+
+    /** The phone's Wi-Fi address, only while its traffic goes through a VPN; otherwise null. */
+    fun wifiHint(): String? = if (vpnDefault) wifiV4 else null
     private lateinit var whereFlow: StateFlow<Where>
 
     /** Starts watching (once per process) and returns the current answer as a flow. */
@@ -52,6 +63,7 @@ object Home {
             fun update() {
                 val c = caps
                 val l = link
+                vpnDefault = c?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 net.value = if (c == null || l == null) null else Net(
                     c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                         c.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
@@ -69,6 +81,18 @@ object Home {
                     caps = null; link = null; update()
                 }
             })
+            // The Wi-Fi network underneath (requests match non-VPN networks by default).
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                        wifiV4 = lp.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address }?.hostAddress
+                    }
+                    override fun onLost(network: Network) {
+                        wifiV4 = null
+                    }
+                },
+            )
             whereFlow = combine(net, ConfigStore.flow(app)) { n, cfg -> decide(n, cfg.homeNets) }
                 .stateIn(scope, SharingStarted.Eagerly, Where.HOME)
             started = true

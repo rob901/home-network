@@ -59,3 +59,16 @@ router_tripwire_networks: [guest, servers]
 # New devices: every network except these is watched, and a device the
 # router hasn't heard on that network in 30 days raises an alert.
 router_unwatched_networks: [guest]
+
+# Admin VPN (WireGuard on the router). Off unless private.yml has
+# `private_vpn` (subnet, port, endpoint, peers - see private.example.yml).
+# Keys: secrets.sops.yaml holds vpn_router_private_key and, per device,
+# vpn_peer_<name>_public_key / vpn_peer_<name>_psk. The devices' own private
+# keys live in vpn-clients.sops.yaml, which the update runner never gets.
+#   make vpn-init                 router key, once
+#   make vpn-client NAME=<peer>   device key + its config file / QR code
+# The VPN may log in to the router (LuCI/SSH/DNS) and reach these networks:
+vpn_forwardings: [lan, servers, adminnet]
+# Split tunnel: the only ranges a device sends through the tunnel (plus the
+# VPN subnet itself). Everything else uses the device's normal connection.
+vpn_client_networks: [lan, servers, adminnet]

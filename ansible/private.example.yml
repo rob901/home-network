@@ -75,3 +75,14 @@ dhcp_reservations:
 # Add the VPN's subnet here once it exists.
 # android_home_nets:
 #   - 10.10.97.0/24
+
+# Admin VPN (WireGuard on the router; routers.yml vpn_*). Leave out to turn
+# it off. Keys are not here: make vpn-init, then make vpn-client NAME=<peer>.
+# private_vpn:
+#   subnet: 10.99.99          # the VPN's own /24; the router is .1
+#   port: 40000               # UDP; pick your own
+#   endpoint: 10.10.97.1      # what devices dial: the router's address on the
+#                             # Wi-Fi they use (later a public DNS name)
+#   peers:
+#     - { name: laptop, ip: 2 }
+#     - { name: phone, ip: 3 }

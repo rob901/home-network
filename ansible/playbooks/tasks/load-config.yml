@@ -17,3 +17,13 @@
     all_firewall_zones: "{{ (firewall_zones | default({})) | combine(private_firewall_zones | default({})) }}"
     all_firewall_forwardings: "{{ (firewall_forwardings | default([])) + (private_firewall_forwardings | default([])) }}"
     all_firewall_rules: "{{ (firewall_rules | default([])) + (private_firewall_rules | default([])) }}"
+
+# Admin VPN (routers.yml vpn_*, private.yml private_vpn): its own zone that
+# may log in to the router and reach the networks in vpn_forwardings.
+- name: Add the VPN zone
+  ansible.builtin.set_fact:
+    all_firewall_zones: "{{ all_firewall_zones | combine({'vpn': {'input': 'ACCEPT'}}) }}"
+    all_firewall_forwardings: >-
+      {{ all_firewall_forwardings + (vpn_forwardings | map('community.general.dict_kv', 'dest')
+         | map('combine', {'src': 'vpn'}) | list) }}
+  when: private_vpn is defined and vpn_forwardings is defined

@@ -47,6 +47,12 @@ APS = [a.split("=") for a in os.environ.get(
 ROUTER = os.environ.get("ROUTER", "192.168.109.1")
 PIHOLE = os.environ.get("PIHOLE", "")            # Pi-hole's address (private.yml), for the Home checks
 GRAFANA_URL = os.environ.get("GRAFANA_URL", "")  # linked from Home
+# Admin VPN subnet (private.yml). Over the VPN the server sees a phone's VPN
+# address, not its Wi-Fi one; the app then sends its Wi-Fi address in this
+# header. Trusted only from VPN addresses and only if it is a current Wi-Fi
+# device, and used only to recognise "you" - never as a permission.
+VPN_NET = ipaddress.ip_network(os.environ["VPN_SUBNET"]) if os.environ.get("VPN_SUBNET") else None
+WIFI_HINT_HEADER = "X-Homenet-Wifi-IP"
 HEALTH_EVERY = 30  # seconds between the Home page's network checks (DNS, internet)
 BLOCK_TEST = "doubleclick.net"  # on the blocklists: answered 0.0.0.0 when blocking works
 SPEEDTEST_URL = os.environ.get("SPEEDTEST_URL", "").rstrip("/")  # speedtest-exporter, last result on Home
@@ -599,6 +605,27 @@ def airtime_view():
     return out
 
 
+def viewer_ip(handler):
+    """The address that identifies the viewer: the Wi-Fi hint over the VPN, else the source."""
+    ip = handler.client_address[0]
+    hint = (handler.headers.get(WIFI_HINT_HEADER) or "").strip()
+    if not (VPN_NET and hint):
+        return ip
+    try:
+        if ipaddress.ip_address(ip) not in VPN_NET:
+            return ip
+        ipaddress.ip_address(hint)
+    except ValueError:
+        return ip
+    # A device the router knows right now: its neighbour table (always current)
+    # or its DHCP leases (can be empty for hours after a router change).
+    with lock:
+        router = state["router"] or {}
+        known = any(d.get("ip") == hint for d in (router.get("neigh") or {}).values()) \
+            or any(l.get("ip") == hint for l in state["leases"].values())
+    return hint if known else ip
+
+
 def snapshot(client_ip, detail=None):
     with lock:
         aps, leases = state["aps"], state["leases"]
@@ -769,7 +796,7 @@ class Handler(BaseHTTPRequestHandler):
             body, ctype = json.dumps(guest_join()).encode(), "application/json"
         elif url.path == "/api":
             q = parse_qs(url.query)
-            body = json.dumps(snapshot(self.client_address[0], (q.get("mac") or [""])[0])).encode()
+            body = json.dumps(snapshot(viewer_ip(self), (q.get("mac") or [""])[0])).encode()
             ctype = "application/json"
         else:
             self.send_error(404)
@@ -788,7 +815,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/api/block", "/api/unblock"):
             req = self.json_body()
-            ok, err = set_block(self.client_address[0], req.get("mac"),
+            ok, err = set_block(viewer_ip(self), req.get("mac"),
                                 req.get("minutes", 0) if path == "/api/block" else None)
             self.send_json({"ok": ok, "error": err}, 200 if ok else 400)
             return
@@ -801,7 +828,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             req = {}
         label = str(req.get("spot", "")).strip()
-        spot, err = save_spot(self.client_address[0], label or "unnamed", req.get("speed"))
+        spot, err = save_spot(viewer_ip(self), label or "unnamed", req.get("speed"))
         body = json.dumps({"ok": spot is not None, "spot": spot, "error": err}).encode()
         self.send_response(200 if spot else 400)
         self.send_header("Content-Type", "application/json")

@@ -155,6 +155,8 @@ object WifiApi {
     private fun request(cfg: Config, path: String) = Request.Builder()
         .url(cfg.wifiUrl.trimEnd('/') + path)
         .apply { if (cfg.wifiToken.isNotBlank()) header("Authorization", "Bearer ${cfg.wifiToken}") }
+        // Only while on the VPN: lets the server recognise this phone (a label, never a permission).
+        .apply { Home.wifiHint()?.let { header("X-Homenet-Wifi-IP", it) } }
 
     private suspend fun get(cfg: Config, path: String): String = withContext(Dispatchers.IO) {
         client.newCall(request(cfg, path).build()).execute().use { r ->

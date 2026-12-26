@@ -86,16 +86,54 @@
   changed_when: false
   when: not ansible_check_mode
 
+# ---- admin VPN (private.yml private_vpn) ----
+- name: Check the VPN settings
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - private_vpn.subnet is match('^10\\.[0-9]+\\.[0-9]+$')
+      - private_vpn.port | int > 1024
+      - vpn_router_private_key is defined
+      - p.name is match('^[a-z0-9]+$')
+      - p.ip | int > 1 and p.ip | int < 255
+      - (private_vpn.peers | map(attribute='ip') | select('equalto', p.ip) | list | length) == 1
+      - lookup('ansible.builtin.vars', 'vpn_peer_' ~ p.name ~ '_public_key', default='') | length == 44
+      - lookup('ansible.builtin.vars', 'vpn_peer_' ~ p.name ~ '_psk', default='') | length == 44
+    fail_msg: >-
+      VPN peer {{ p.name }}: needs a lowercase name, a unique address (2-254) and its
+      keys in the secrets (make vpn-init, then make vpn-client NAME={{ p.name }}).
+  loop: "{{ private_vpn.peers if private_vpn is defined else [] }}"
+  loop_control: { loop_var: p, label: "{{ p.name }}" }
+
+# The network file carries the VPN keys, so its diff is shown from a copy with
+# the keys blanked out (/etc/homenet/network.shown); the real file is not diffed.
+- name: Render network config
+  ansible.builtin.template:
+    src: network.j2
+    dest: /etc/config/network
+    mode: "{{ '0600' if private_vpn is defined else '0644' }}"
+  register: router_network
+  diff: "{{ private_vpn is not defined }}"
+
 - name: Render config
   ansible.builtin.template:
     src: "{{ item }}.j2"
     dest: "/etc/config/{{ item }}"
     mode: "0644"
-  loop: [network, dhcp, firewall, system]
+  loop: [dhcp, firewall, system]
   register: router_config
 
+- name: Network config as shown in diffs (VPN keys blanked)
+  ansible.builtin.template:
+    src: network.j2
+    dest: /etc/homenet/network.shown
+    mode: "0644"
+  vars:
+    redact: true
+  when: private_vpn is defined
+
 - name: Apply config under rollback timer
-  when: router_config is changed and not ansible_check_mode
+  when: (router_config is changed or router_network is changed) and not ansible_check_mode
   block:
     - name: Arm rollback (restores previous config in {{ rollback_seconds }}s unless cancelled)
       ansible.builtin.command: >-

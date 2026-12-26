@@ -63,3 +63,21 @@ config interface 'wan'
 config interface 'wan6'
 	option device 'eth1'
 	option proto 'dhcpv6'
+{% if private_vpn is defined %}
+
+# Admin VPN (WireGuard) - private.yml private_vpn; keys in secrets.sops.yaml.
+# Only the listed devices can connect; each has its own key and address.
+config interface 'vpn'
+	option proto 'wireguard'
+	option private_key '{{ 'REDACTED' if redact | default(false) else vpn_router_private_key }}'
+	option listen_port '{{ private_vpn.port }}'
+	list addresses '{{ private_vpn.subnet }}.1/24'
+{% for p in private_vpn.peers %}
+
+config wireguard_vpn
+	option description '{{ p.name }}'
+	option public_key '{{ lookup('ansible.builtin.vars', 'vpn_peer_' ~ p.name ~ '_public_key') }}'
+	option preshared_key '{{ 'REDACTED' if redact | default(false) else lookup('ansible.builtin.vars', 'vpn_peer_' ~ p.name ~ '_psk') }}'
+	list allowed_ips '{{ private_vpn.subnet }}.{{ p.ip }}/32'
+{% endfor %}
+{% endif %}

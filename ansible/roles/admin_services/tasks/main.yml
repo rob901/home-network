@@ -95,6 +95,7 @@
       Environment=PIHOLE={{ pihole_vm.ip | default('') }}
       Environment=SPEEDTEST_URL=http://{{ server_services_ip }}:{{ speedtest_exporter_port }}
       Environment=GRAFANA_URL={{ hostvars[groups['mac_hosts'][0]].grafana_url | default('') }}
+      Environment=VPN_SUBNET={{ (private_vpn.subnet ~ '.0/24') if private_vpn is defined else '' }}
       ExecStart=/usr/bin/python3 /opt/wifi-web/server.py
       LoadCredential=ssh-key:/etc/wifi-web/id_ed25519
       LoadCredential=known-hosts:/etc/wifi-web/known_hosts
