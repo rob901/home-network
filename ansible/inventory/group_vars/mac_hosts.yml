@@ -53,7 +53,7 @@ prometheus_max_size: 8GB
 grafana_image: grafana/grafana:13.4.1       # pinned; Renovate bumps it (renovate.json)
 grafana_port: 80                            # Caddy on the Mac; Grafana itself listens on 3000 inside its container
 caddy_image: caddy:2.11.9-alpine            # pinned; Renovate bumps it (renovate.json)
-ntfy_image: binwiederhier/ntfy:v2.38.4      # pinned; Renovate bumps it (renovate.json)
+ntfy_image: binwiederhier/ntfy:v2.39.0      # pinned; Renovate bumps it (renovate.json)
 alertmanager_image: prom/alertmanager:v0.35.1 # pinned; Renovate bumps it (renovate.json)
 ntfy_keep_hours: 72                         # missed notifications kept this long
 grafana_url: "http://grafana.home.arpa{{ '' if grafana_port | int == 80 else ':' ~ grafana_port }}"   # admin password: grafana_admin_password in secrets
