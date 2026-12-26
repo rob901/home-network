@@ -28,6 +28,7 @@ data class Snapshot(
     val links: List<MeshLink> = emptyList(),
     val spots: List<Spot> = emptyList(),
     val networks: List<NetworkGroup> = emptyList(),
+    val vpn: List<VpnDevice> = emptyList(),               // admin VPN devices (router)
     val blocked: List<BlockedDevice> = emptyList(),
     val airtime: List<Airtime> = emptyList(),
     val health: Health = Health(),
@@ -65,6 +66,14 @@ data class Spot(
     @SerialName("signal_max") val signalMax: String = "",
     @SerialName("down_mbps") val downMbps: String = "", @SerialName("up_mbps") val upMbps: String = "",
     @SerialName("ping_ms") val pingMs: String = "",
+)
+
+/** An admin VPN device (one WireGuard key). "from": home / outside / none. */
+@Serializable
+data class VpnDevice(
+    val name: String = "", val ip: String = "", val online: Boolean = false,
+    @SerialName("last_seen_s") val lastSeenS: Double? = null,
+    val from: String = "none", val rx: Double = 0.0, val tx: Double = 0.0,
 )
 
 @Serializable

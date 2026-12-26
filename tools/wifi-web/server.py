@@ -311,11 +311,34 @@ def parse_leases(text):
     return leases
 
 
+VPN_ONLINE_S = 180  # WireGuard re-handshakes every 2 min while in use
+
+
+def parse_vpn(lines):
+    """Router @VPN lines: VPN <name> <address> <handshake epoch> <rx> <tx> <home|outside|none>."""
+    out = []
+    for line in lines:
+        f = line.split()
+        if len(f) == 7 and f[0] == "VPN" and all(x.isdigit() for x in f[3:6]) and f[6] in ("home", "outside", "none"):
+            out.append({"name": f[1], "ip": f[2], "handshake": int(f[3]), "rx": int(f[4]),
+                        "tx": int(f[5]), "from": f[6]})
+    return sorted(out, key=lambda v: v["name"])
+
+
+def vpn_view(router):
+    """VPN devices for the app: online if they made contact in the last few minutes."""
+    now = time.time()
+    return [{"name": v["name"], "ip": v["ip"], "rx": v["rx"], "tx": v["tx"],
+             "online": bool(v["handshake"]) and now - v["handshake"] < VPN_ONLINE_S,
+             "last_seen_s": int(now - v["handshake"]) if v["handshake"] else None,
+             "from": v["from"]} for v in (router or {}).get("vpn") or []]
+
+
 def parse_router(text):
     """Router homenet-status: @LEASES / @NEIGH / @STATIC sections (or just leases)."""
     if "@LEASES" not in text:
         return {"leases": parse_leases(text), "neigh": {}, "nets": [], "hosts": {}, "domains": {}}
-    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": [], "@BLOCKED": [], "@WAN": []}
+    sec, parts = None, {"@LEASES": [], "@NEIGH": [], "@STATIC": [], "@BLOCKED": [], "@WAN": [], "@VPN": []}
     for line in text.splitlines():
         if line.strip() in parts:
             sec = line.strip()
@@ -346,6 +369,7 @@ def parse_router(text):
     return {"leases": parse_leases("\n".join(parts["@LEASES"])), "neigh": neigh,
             "nets": nets, "hosts": hosts, "domains": domains,
             "blocked": parse_blocked("\n".join(parts["@BLOCKED"])),
+            "vpn": parse_vpn(parts["@VPN"]),
             "wan": next(([int(x) for x in l.split()[:2]] for l in parts["@WAN"]
                          if len(l.split()) >= 2 and l.split()[0].isdigit() and l.split()[1].isdigit()), None)}
 
@@ -667,6 +691,7 @@ def snapshot(client_ip, detail=None):
         detail = (detail or "").lower()
         return {"updated": state["updated"], "you": you, "client_ip": client_ip,
                 "aps": out_aps, "links": links, "spots": spots[-50:], "networks": networks,
+                "vpn": vpn_view(state["router"]),
                 "blocked": blocked_list, "airtime": airtime_view(),
                 "health": state.get("health"), "grafana": GRAFANA_URL, "pihole_set": bool(PIHOLE),
                 "wan": [w for w in wan_hist if w[0] >= time.time() - WAN_SHOW],

@@ -10,6 +10,9 @@
 4. Sends the home subnets (the admin Wi-Fi from private.yml, plus any in
    android_home_nets there, e.g. the VPN's later). Off these the app shows
    "Away" and stops connecting. They stay out of the repo and this output.
+5. Sends the public relay's private topic (ntfy_relay_topic in the secrets),
+   if there is one: away and off the VPN, the app listens there for short
+   "connect the VPN" notes and home's heartbeat.
 
 Nothing secret is printed. The app keeps the logins encrypted with a key
 that never leaves the phone.
@@ -35,6 +38,11 @@ def secret(key):
     if r.returncode != 0:
         sys.exit(f"Can't read {key} from the secrets file (sops failed).")
     return r.stdout.strip()
+
+
+def optional_secret(key):
+    r = subprocess.run(["sops", "-d", "--extract", f'["{key}"]', SECRETS], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def home_nets():
@@ -125,11 +133,15 @@ def main():
     grafana = Grafana(secret("grafana_admin_password"))
     token = grafana.new_token(grafana.viewer_account(), token_name)
 
-    config = json.dumps({
+    config = {
         "ntfyUrl": NTFY, "ntfyUser": "phone", "ntfyPassword": secret("ntfy_phone_password"),
         "grafanaUrl": GRAFANA, "grafanaToken": token,
         "homeNets": nets,
-    })
+    }
+    relay = optional_secret("ntfy_relay_topic")
+    if relay:
+        config["relayTopic"] = relay
+    config = json.dumps(config)
     # The config goes in on stdin, so it is never on this Mac's command line.
     r = adb(serial, "shell",
             f"am broadcast --include-stopped-packages -a {APP}.SETUP -n {APP}/.SetupReceiver "
@@ -137,6 +149,7 @@ def main():
     result = [l for l in r.stdout.splitlines() if "Broadcast completed" in l]
     print(f"Phone {token_name}: " + (result[0].split("data=", 1)[-1] if result else (r.stdout + r.stderr).strip()))
     print(f"Home networks sent: {len(nets.split(','))} (off these the app shows Away)")
+    print("Relay for away from home: " + ("sent" if relay else "none (no ntfy_relay_topic in the secrets)"))
 
 
 if __name__ == "__main__":

@@ -45,4 +45,36 @@ echo "@STATIC"; cat "$STATIC" 2>/dev/null
 echo "@BLOCKED"; /usr/bin/homenet-block list
 # Internet traffic (Home page graph): WAN port byte counters, received sent
 echo "@WAN"; echo "$(cat /sys/class/net/{{ wan_device }}/statistics/rx_bytes) $(cat /sys/class/net/{{ wan_device }}/statistics/tx_bytes)"
+# Admin VPN devices: "VPN <name> <address> <last handshake epoch> <rx> <tx> <from>"
+# with from = home (inside the house) / outside / none. Built only from wg's
+# key-free views (no private or preshared keys); outside addresses aren't sent.
+echo "@VPN"
+if wg show vpn >/dev/null 2>&1; then
+	wan=$(ip -4 -o addr show {{ wan_device }} | awk '{print $4}' | cut -d/ -f1)
+	{
+		wg show vpn latest-handshakes | sed 's/^/H /'
+		wg show vpn transfer | sed 's/^/T /'
+		wg show vpn endpoints | sed 's/^/E /'
+		wg show vpn allowed-ips | sed 's/^/A /'
+		i=0
+		while k=$(uci -q get "network.@wireguard_vpn[$i].public_key"); do
+			echo "N $k $(uci -q get "network.@wireguard_vpn[$i].description")"
+			i=$((i + 1))
+		done
+	} | awk -v wan="$wan" '
+		$1 == "H" { hs[$2] = $3 }
+		$1 == "T" { rx[$2] = $3; tx[$2] = $4 }
+		$1 == "E" { ep[$2] = $3 }
+		$1 == "A" { split($3, a, "/"); ip[$2] = a[1] }
+		$1 == "N" { name[$2] = ($3 == "" ? "?" : $3) }
+		END {
+			for (k in name) {
+				e = ep[k]; host = e; sub(/:[0-9]+$/, "", host)
+				if (e == "" || e == "(none)") from = "none"
+				else if (host == wan || host ~ /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/) from = "home"
+				else from = "outside"
+				print "VPN", name[k], (ip[k] == "" ? "-" : ip[k]), hs[k] + 0, rx[k] + 0, tx[k] + 0, from
+			}
+		}'
+fi
 {% endif %}

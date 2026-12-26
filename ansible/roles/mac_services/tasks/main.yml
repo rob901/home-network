@@ -72,10 +72,33 @@
   diff: false
   register: am_pw
 
+# The public relay (ntfy.sh): one address per message kind, each carrying
+# the random topic, so they are files like the password. The short text is an
+# ntfy template filled from Alertmanager's JSON: how many things, no names.
+- name: Alertmanager relay addresses
+  ansible.builtin.copy:
+    dest: "{{ mac_monitoring_dir }}/alertmanager-relay-{{ item.key }}-url"
+    content: "{{ ntfy_relay_url }}/{{ ntfy_relay_topic }}?{{ item.value | urlencode }}"
+    mode: "0600"
+  loop: "{{ relay_messages | dict2items }}"
+  loop_control: { label: "{{ item.key }}" }
+  vars:
+    # Go template for ntfy (!unsafe: Ansible leaves the braces alone)
+    relay_text: !unsafe '{{ $n := 0 }}{{ range .alerts }}{{ if eq .status "firing" }}{{ $n = add1 $n }}{{ end }}{{ end }}{{ if eq $n 1 }}Something{{ else }}{{ $n }} things{{ end }} at home need a look. Connect the VPN for details.'
+    relay_messages:
+      "4": { template: "yes", title: "Home", message: "{{ relay_text }}", priority: "4", tags: "house" }
+      "5": { template: "yes", title: "Home: urgent", message: "{{ relay_text }}", priority: "5", tags: "house" }
+      heartbeat: { template: "yes", title: "heartbeat", message: "home is checking in", priority: "1", tags: "heartbeat" }
+  when: ntfy_relay_topic is defined
+  no_log: true
+  diff: false
+  register: am_relay
+
 - name: Alertmanager config is valid
   ansible.builtin.command: >-
     docker run --rm -v {{ mac_monitoring_dir }}/alertmanager.yml:/check.yml:ro
     -v {{ mac_monitoring_dir }}/alertmanager-ntfy-password:/etc/alertmanager/ntfy-password:ro
+    {% if ntfy_relay_topic is defined %}{% for f in ['relay-4-url', 'relay-5-url', 'relay-heartbeat-url'] %}-v {{ mac_monitoring_dir }}/alertmanager-{{ f }}:/etc/alertmanager/{{ f }}:ro {% endfor %}{% endif %}
     --entrypoint amtool {{ alertmanager_image }} check-config /check.yml
   changed_when: false
   when: not ansible_check_mode
@@ -171,7 +194,7 @@
     chdir: "{{ mac_monitoring_dir }}"
   loop:
     - { svc: prometheus, changed: "{{ prom_config is changed or prom_rules is changed or prom_alerts is changed }}" }
-    - { svc: alertmanager, changed: "{{ am_config is changed or am_pw is changed }}" }
+    - { svc: alertmanager, changed: "{{ am_config is changed or am_pw is changed or am_relay is changed }}" }
     - { svc: grafana, changed: "{{ grafana_ds is changed or grafana_dash_provider is changed }}" }
     - { svc: ntfy, changed: "{{ ntfy_config is changed or ntfy_templates is changed }}" }
     - { svc: caddy, changed: "{{ caddy_config is changed }}" }

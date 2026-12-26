@@ -191,5 +191,90 @@ object Notifier {
         }
     }
 
+    // ---- away from home, off the VPN (the public relay) ----
+    private const val RELAY_TAG = "relay"     // relay notes: cleared once home's full messages arrive
+
+    /** Opens the app; with a message id, on the Notifications page (away: "connect the VPN"). */
+    private fun openApp(ctx: Context, req: Int, alertId: String? = null): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (alertId != null) i.putExtra(MainActivity.EXTRA_ALERT, alertId)
+        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun post(ctx: Context, tag: String?, id: Int, b: NotificationCompat.Builder) {
+        val nmc = NotificationManagerCompat.from(ctx)
+        if (!nmc.areNotificationsEnabled()) return
+        try {
+            nmc.notify(tag, id, b.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** A short note from the relay ("something at home needs a look"); tap = the Notifications page. */
+    fun relay(ctx: Context, cfg: Config, m: NtfyMessage) {
+        val nid = m.id.hashCode()
+        val text = m.message.orEmpty()
+        post(ctx, RELAY_TAG, nid, NotificationCompat.Builder(ctx, channelFor(cfg, m.priority))
+            .setSmallIcon(R.drawable.ic_house)
+            .setContentTitle(m.title?.takeIf { it.isNotBlank() } ?: "Home")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setWhen(if (m.time > 0) m.time * 1000 else System.currentTimeMillis())
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setPriority(if (m.priority >= 4) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openApp(ctx, nid, m.id)))
+    }
+
+    /**
+     * Several messages that arrived while the phone wasn't listening: one notification
+     * instead of a burst. Sound by the highest priority among them (quiet hours apply).
+     * Tap: the Notifications page (from home, at the newest of them).
+     */
+    fun summary(ctx: Context, cfg: Config, id: Int, msgs: List<NtfyMessage>, fromRelay: Boolean) {
+        val newest = msgs.maxBy { it.time }
+        val top = msgs.maxOf { it.priority }
+        val tap = openApp(ctx, id, newest.id)
+        post(ctx, if (fromRelay) RELAY_TAG else null, id, NotificationCompat.Builder(ctx, channelFor(cfg, top))
+            .setSmallIcon(R.drawable.ic_house)
+            .setContentTitle("${msgs.size} alerts while you were away")
+            .setContentText(if (fromRelay) "Connect the VPN for details." else "Tap to see them.")
+            .setWhen(newest.time * 1000)
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setPriority(if (top >= 4) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(tap))
+    }
+
+    /** Home's heartbeat stopped arriving on the relay (the phone itself is online). */
+    fun homeSilent(ctx: Context, cfg: Config, id: Int, minutes: Long) {
+        post(ctx, null, id, NotificationCompat.Builder(ctx, channelFor(cfg, 4))
+            .setSmallIcon(R.drawable.ic_house)
+            .setContentTitle("Home hasn't checked in")
+            .setContentText("Nothing from home for $minutes min: its power, internet or the Mac mini may be down.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "Nothing from home for $minutes min: its power, internet or the Mac mini may be down. " +
+                    "Alerts can't reach you until it's back."))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx, id)))
+    }
+
+    /** The heartbeat is back after a "hasn't checked in"; replaces it, silently. */
+    fun homeBack(ctx: Context, id: Int) {
+        post(ctx, null, id, NotificationCompat.Builder(ctx, CH_INFO)
+            .setSmallIcon(R.drawable.ic_house)
+            .setContentTitle("Home is checking in again")
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(3_600_000))
+    }
+
+    /** Home's full messages are flowing again: the relay's short notes are redundant. */
+    fun cancelRelay(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.tag == RELAY_TAG }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
     fun cancel(ctx: Context, id: Int) = NotificationManagerCompat.from(ctx).cancel(id)
 }

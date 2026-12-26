@@ -85,6 +85,16 @@ dhcp_reservations:
 #                             # Wi-Fi they use (later a public DNS name)
 #   entry_zones: [admin]      # zones whose devices may reach the VPN port (the
 #                             # router's other ports stay closed to them)
+#                             # add wan for access from outside (layer 2)
+#   public_zone: example.org  # with a public endpoint name: its Cloudflare zone;
+#                             # admin-services keeps the record current
+#                             # (cloudflare_api_token in the secrets)
 #   peers:
 #     - { name: laptop, ip: 2 }
-#     - { name: phone, ip: 3 }
+#     - { name: phone, ip: 3, keepalive: 25 }   # phones: keepalive for mobile networks
+
+# Alerts away from home (no setting here): put a long random ntfy_relay_topic
+# in the secrets (e.g. python3 -c 'import secrets; print(secrets.token_urlsafe(24))').
+# The Mac mini then sends priority 4-5 alerts as a short "connect the VPN" note,
+# plus a heartbeat every 15 min, to ntfy.sh/<topic>; make android-setup gives the
+# topic to the phone, which listens there only when away and off the VPN.

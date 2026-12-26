@@ -335,7 +335,7 @@ fun Meta(label: String, value: String, modifier: Modifier = Modifier) {
 fun ConnectionsScreen(snap: Snapshot?, openDevice: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         if (snap == null) { item { Gap(12); HCard { Muted("Waiting for the router…") } }; return@LazyColumn }
-        snap.networks.forEach { g ->
+        snap.networks.filter { it.name != "vpn" }.forEach { g ->
             item(key = "h-" + g.name) {
                 val meta = listOfNotNull(g.cidr.ifBlank { null }, g.vlan.ifBlank { null }?.let { "VLAN $it" })
                     .plus(g.ssids).joinToString(" · ")
@@ -348,7 +348,33 @@ fun ConnectionsScreen(snap: Snapshot?, openDevice: (String) -> Unit) {
                 }
             }
         }
+        if (snap.vpn.isNotEmpty()) {
+            item(key = "h-vpn") { SectionTitle("VPN (${snap.vpn.count { it.online }} online)", trailing = "one key per device") }
+            item(key = "c-vpn") { HCard { snap.vpn.forEachIndexed { i, v -> VpnRow(v, i == 0) } } }
+        }
         item { Gap(24) }
+    }
+}
+
+/** A VPN device: no Block (that works by Wi-Fi MAC); revoke a key with make instead. */
+@Composable
+private fun VpnRow(v: VpnDevice, first: Boolean) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth()) {
+        if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(p.grid))
+        Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+                    Ink(v.name, bold = true, maxLines = 1)
+                    if (v.online && v.from == "outside") Tag("OUTSIDE")
+                }
+                val where = when (v.from) { "home" -> "from home"; "outside" -> "from outside"; else -> "never connected" }
+                val seen = v.lastSeenS?.let { " · last contact ${ago(it)}" } ?: ""
+                Muted("${v.ip} · $where$seen", size = 12.sp, maxLines = 1)
+                Muted("↓ ${bytes(v.tx)}  ↑ ${bytes(v.rx)}", size = 12.sp, maxLines = 1)
+            }
+            Muted(if (v.online) "Online" else "Offline")
+        }
     }
 }
 

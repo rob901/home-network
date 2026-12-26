@@ -166,6 +166,7 @@ def cmd_client(name, qr):
         f"PresharedKey = {psk}\n"
         f'Endpoint = {vpn["endpoint"]}:{vpn["port"]}\n'
         f"AllowedIPs = {', '.join(client_networks(private))}\n"
+        + (f'PersistentKeepalive = {int(peer["keepalive"])}\n' if peer.get("keepalive") else "")
     )
     os.makedirs(OUT_DIR, mode=0o700, exist_ok=True)
     path = os.path.join(OUT_DIR, f"home-{name}.conf")

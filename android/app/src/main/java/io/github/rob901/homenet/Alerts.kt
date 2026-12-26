@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -54,6 +58,7 @@ private fun NtfyMessage.needsYou(pressed: Map<String, String>): Boolean {
 /** Same split as the senders use: priority 1-2 without buttons is FYI, the rest are alerts. */
 private fun NtfyMessage.isFyi() = priority <= 2 && actions.isEmpty()
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertsScreen(cfg: Config, openId: String?) {
     val ctx = LocalContext.current
@@ -68,14 +73,25 @@ fun AlertsScreen(cfg: Config, openId: String?) {
     // what was unread when the page opened stays marked while you look at it
     val seenAtOpen = remember { AlertLog.seen.value }
 
-    LaunchedEffect(cfg.ntfyUrl, cfg.ntfyPassword, cfg.topics) {
-        AlertLog.load(ctx)
-        note = try {
+    val where by Home.where(ctx).collectAsState()
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // Everything home's ntfy still keeps (72 h): only reachable at home or on the VPN.
+    suspend fun reload() {
+        note = if (where != Where.HOME) {
+            "Away: connect the VPN to load the full messages."
+        } else try {
             AlertLog.backfill(ctx, cfg); null
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             "Couldn't fetch older messages from ntfy; showing what this phone received."
         }
+    }
+
+    LaunchedEffect(cfg.ntfyUrl, cfg.ntfyPassword, cfg.topics, where) {
+        AlertLog.load(ctx)
+        reload()
     }
     LaunchedEffect(items) { AlertLog.markSeen(ctx) }
 
@@ -102,35 +118,41 @@ fun AlertsScreen(cfg: Config, openId: String?) {
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState) {
-        item {
-            Column(Modifier.padding(top = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AlertFilter.entries.forEach { f ->
-                            if (f == AlertFilter.NEEDS && waiting == 0 && filter != f) return@forEach
-                            Chip(if (f == AlertFilter.NEEDS) "${f.label} ($waiting)" else f.label, filter == f) { filter = f }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { scope.launch { refreshing = true; try { reload() } finally { refreshing = false } } },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState) {
+            item {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AlertFilter.entries.forEach { f ->
+                                if (f == AlertFilter.NEEDS && waiting == 0 && filter != f) return@forEach
+                                Chip(if (f == AlertFilter.NEEDS) "${f.label} ($waiting)" else f.label, filter == f) { filter = f }
+                            }
                         }
+                        if (items.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear all", color = p.ink) }
                     }
-                    if (items.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear all", color = p.ink) }
-                }
-                note?.let { Muted(it, Modifier.padding(top = 6.dp), size = 12.sp) }
-                if (!cfg.alertsReady) Muted("Alerts aren't set up yet: run make android-setup with the phone plugged in.",
-                    Modifier.padding(top = 6.dp))
-                else if (shown.isEmpty()) HCard(Modifier.padding(top = 10.dp)) {
-                    Muted(if (items.isEmpty()) "No notifications yet." else "Nothing in this view.")
-                }
-            }
-        }
-        days.forEach { (day, msgs) ->
-            item(key = "day-$day") { SectionTitle(dayLabel(day), Modifier.padding(top = 16.dp)) }
-            items(msgs, key = { it.id }) { m ->
-                AlertCard(m, unread = m.time > seenAtOpen, open = m.id in expanded, needsYou = m.needsYou(pressed)) {
-                    expanded = if (m.id in expanded) expanded - m.id else expanded + m.id
+                    note?.let { Muted(it, Modifier.padding(top = 6.dp), size = 12.sp) }
+                    if (!cfg.alertsReady) Muted("Alerts aren't set up yet: run make android-setup with the phone plugged in.",
+                        Modifier.padding(top = 6.dp))
+                    else if (shown.isEmpty()) HCard(Modifier.padding(top = 10.dp)) {
+                        Muted(if (items.isEmpty()) "No notifications yet." else "Nothing in this view.")
+                    }
                 }
             }
+            days.forEach { (day, msgs) ->
+                item(key = "day-$day") { SectionTitle(dayLabel(day), Modifier.padding(top = 16.dp)) }
+                items(msgs, key = { it.id }) { m ->
+                    AlertCard(m, unread = m.time > seenAtOpen, open = m.id in expanded, needsYou = m.needsYou(pressed)) {
+                        expanded = if (m.id in expanded) expanded - m.id else expanded + m.id
+                    }
+                }
+            }
+            item { Box(Modifier.padding(bottom = 24.dp)) }
         }
-        item { Box(Modifier.padding(bottom = 24.dp)) }
     }
 
     if (confirmClear) AlertDialog(

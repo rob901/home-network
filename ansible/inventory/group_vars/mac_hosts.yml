@@ -56,4 +56,5 @@ caddy_image: caddy:2.11.9-alpine            # pinned; Renovate bumps it (renovat
 ntfy_image: binwiederhier/ntfy:v2.39.0      # pinned; Renovate bumps it (renovate.json)
 alertmanager_image: prom/alertmanager:v0.35.1 # pinned; Renovate bumps it (renovate.json)
 ntfy_keep_hours: 72                         # missed notifications kept this long
+ntfy_relay_url: https://ntfy.sh             # public relay for away from home (topic: ntfy_relay_topic in the secrets)
 grafana_url: "http://grafana.home.arpa{{ '' if grafana_port | int == 80 else ':' ~ grafana_port }}"   # admin password: grafana_admin_password in secrets

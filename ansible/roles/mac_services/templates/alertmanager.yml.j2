@@ -11,6 +11,27 @@ route:
   group_interval: 5m      # changes to an open group: at most every 5 min
   repeat_interval: 12h    # reminder while still broken
   routes:
+{% if ntfy_relay_topic is defined %}
+    # Away from home, off the VPN, the phone hears only the public relay
+    # (ntfy.sh, a random private topic). Priority 4-5 also go there as a
+    # short "connect the VPN" note, with no names or addresses; the full
+    # message still goes home below (continue). The heartbeat goes only there.
+    - matchers: [alertname="Heartbeat"]
+      receiver: relay-heartbeat
+      group_by: [alertname]
+      group_wait: 0s
+      group_interval: 5m
+      repeat_interval: 15m
+    - matchers: [priority="5"]
+      receiver: relay-urgent
+      continue: true
+    - matchers: [priority="4"]
+      receiver: relay
+      continue: true
+{% else %}
+    - matchers: [alertname="Heartbeat"]
+      receiver: none
+{% endif %}
     # Security events (prometheus-alerts.yml, kind=event): one message per
     # event, no "back to normal" afterwards.
     - matchers: [kind="event"]
@@ -34,6 +55,21 @@ receivers:
           basic_auth:
             username: alertmanager
             password_file: /etc/alertmanager/ntfy-password
+
+{% if ntfy_relay_topic is defined %}
+{% for name, prio in [('relay', 4), ('relay-urgent', 5)] %}
+  - name: {{ name }}
+    webhook_configs:
+      - url_file: /etc/alertmanager/relay-{{ prio }}-url
+        send_resolved: false
+{% endfor %}
+  - name: relay-heartbeat
+    webhook_configs:
+      - url_file: /etc/alertmanager/relay-heartbeat-url
+        send_resolved: false
+{% else %}
+  - name: none
+{% endif %}
 
 # One root alert instead of a flood:
 inhibit_rules:

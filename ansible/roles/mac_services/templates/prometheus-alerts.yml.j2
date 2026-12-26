@@ -164,6 +164,28 @@ groups:
         annotations:
           summary: "{% raw %}{{ $value | printf \"%.0f\" }} failed {{ if eq $labels.service \"proxmox-web\" }}web UI{{ else }}SSH{{ end }} login(s) on {{ $labels.host }} in 5 min{% endraw %}"
 
+      # Always firing: Alertmanager repeats it to the public relay every 15
+      # min (alertmanager.yml), never to the home ntfy. The phone, away and off
+      # the VPN, says "home hasn't checked in" when it stops: the Mac, its
+      # internet or this whole alert chain is down.
+      - alert: Heartbeat
+        expr: vector(1)
+        labels: { kind: heartbeat, priority: "1" }
+        annotations:
+          summary: "home is checking in"
+
+      # Admin VPN: a device connected from outside the house (FYI, so a
+      # connection you didn't make stands out). One message per session; it
+      # comes again after the device has been off or home for a while.
+      - alert: VPNFromOutside
+        expr: max by (peer) (homenet_vpn_peer_online{from="outside"}) == 1
+        labels:
+          host: Security
+          kind: event
+          priority: "2"
+        annotations:
+          summary: "{% raw %}VPN: {{ $labels.peer }} connected from outside the house{% endraw %}"
+
       # Fake network: an AP's hourly scan heard one of our network names (or a
       # near copy) from a radio that isn't ours. Stays up until a scan no
       # longer hears it. Signal = how close it is (-50 near, -85 far).

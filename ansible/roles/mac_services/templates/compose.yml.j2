@@ -52,6 +52,12 @@ services:
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - ./alertmanager-ntfy-password:/etc/alertmanager/ntfy-password:ro
+{% if ntfy_relay_topic is defined %}
+      # the public relay's addresses (random private topic), 0600
+{% for f in ['relay-4-url', 'relay-5-url', 'relay-heartbeat-url'] %}
+      - ./alertmanager-{{ f }}:/etc/alertmanager/{{ f }}:ro
+{% endfor %}
+{% endif %}
       - alertmanager-data:/alertmanager   # silences + what was already sent
 
   grafana:

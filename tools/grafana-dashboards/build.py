@@ -692,12 +692,12 @@ def signal_stat(x, y):
              steps=[(None, GOOD), (1, WARN)], mappings=[{"type": "value", "options": names}], decimals=0)
     return to(p, "modem")
 
-problems = ok_stat("Problems now", 0, 0, 'count(ALERTS{alertstate="firing"}) or vector(0)', None,
+problems = ok_stat("Problems now", 0, 0, 'count(ALERTS{alertstate="firing", kind!="heartbeat"}) or vector(0)', None,
     "Alerts firing now (the same ones that go to your phone). The list is below.",
     "✓ All clear", "firing", warn_at=1, crit_at=1)
 alerts_tbl = panel("table", "Alerts firing now", 0, 8, 8, 9,
-    [tq('max by (alertname, host, priority) (ALERTS_FOR_STATE) * 1000 and on (alertname, host) '
-        'max by (alertname, host) (ALERTS{alertstate="firing"})')],
+    [tq('max by (alertname, host, priority) (ALERTS_FOR_STATE{kind!="heartbeat"}) * 1000 and on (alertname, host) '
+        'max by (alertname, host) (ALERTS{alertstate="firing", kind!="heartbeat"})')],
     "Every alert firing now, newest first. Empty = nothing wrong. They also go to your phone (ntfy).",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": "✓ Nothing wrong right now"},
     [by_name("Since", {"id": "unit", "value": "dateTimeFromNow"})],

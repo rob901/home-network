@@ -323,7 +323,7 @@
     src: "{{ item }}"
     dest: "/usr/lib/lua/prometheus-collectors/{{ item }}"
     mode: "0644"
-  loop: [homenet_security.lua, homenet_logins.lua]
+  loop: [homenet_security.lua, homenet_logins.lua, homenet_vpn.lua]
   register: security_collectors
   tags: [router-metrics]
 

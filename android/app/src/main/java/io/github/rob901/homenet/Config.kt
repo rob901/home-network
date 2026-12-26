@@ -37,6 +37,11 @@ data class Config(
     val wifiUrl: String = "http://admin-services.home.arpa:8080",
     val wifiToken: String = "",
     val alertsOn: Boolean = true,
+    // Public relay (ntfy.sh) for away from home, off the VPN: short "connect the
+    // VPN" notes and home's heartbeat. The topic is random and private; it comes
+    // from make android-setup. Empty = no relay (quiet while away, as before).
+    val relayUrl: String = "https://ntfy.sh",
+    val relayTopic: String = "",
     // Home subnets, comma-separated (e.g. the admin Wi-Fi's 10.x.y.0/24), set by
     // make android-setup from private.yml. Off these the app is "Away". Empty = always home.
     val homeNets: String = "",
@@ -56,6 +61,8 @@ private val Context.store: DataStore<Preferences> by preferencesDataStore("homen
 object ConfigStore {
     private val CONFIG = stringPreferencesKey("config")      // encrypted JSON
     private val LAST_ID = stringPreferencesKey("last_id")    // last ntfy message seen
+    private val LAST_RELAY_ID = stringPreferencesKey("last_relay_id")  // same, on the relay
+    private val AWAY_SINCE = stringPreferencesKey("away_since")        // unix s; empty = home
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun flow(ctx: Context): Flow<Config> = ctx.store.data.map { decode(it[CONFIG]) }
@@ -71,6 +78,19 @@ object ConfigStore {
 
     suspend fun setLastId(ctx: Context, id: String) {
         ctx.store.edit { it[LAST_ID] = id }
+    }
+
+    suspend fun lastRelayId(ctx: Context): String = ctx.store.data.first()[LAST_RELAY_ID] ?: ""
+
+    suspend fun setLastRelayId(ctx: Context, id: String) {
+        ctx.store.edit { it[LAST_RELAY_ID] = id }
+    }
+
+    /** When the phone left home (0 = at home): relay notes from before that were already seen in full. */
+    suspend fun awaySince(ctx: Context): Long = ctx.store.data.first()[AWAY_SINCE]?.toLongOrNull() ?: 0L
+
+    suspend fun setAwaySince(ctx: Context, s: Long) {
+        ctx.store.edit { if (s > 0) it[AWAY_SINCE] = s.toString() else it.remove(AWAY_SINCE) }
     }
 
     private fun decode(s: String?): Config =

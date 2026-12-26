@@ -181,7 +181,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "expr": "count(ALERTS{alertstate=\"firing\", kind!=\"heartbeat\"}) or vector(0)",
           "instant": true
         }
       ],
@@ -1418,7 +1418,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (alertname, host, priority) (ALERTS_FOR_STATE) * 1000 and on (alertname, host) max by (alertname, host) (ALERTS{alertstate=\"firing\"})",
+          "expr": "max by (alertname, host, priority) (ALERTS_FOR_STATE{kind!=\"heartbeat\"}) * 1000 and on (alertname, host) max by (alertname, host) (ALERTS{alertstate=\"firing\", kind!=\"heartbeat\"})",
           "instant": true,
           "format": "table"
         }

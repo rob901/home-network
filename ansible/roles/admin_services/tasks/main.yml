@@ -128,6 +128,87 @@
   delay: 3
   when: not ansible_check_mode
 
+# ---- admin VPN public name (tools/ddns) ----
+# Keeps private_vpn.endpoint (a name in private_vpn.public_zone, Cloudflare)
+# pointed at home's public address, checked every 5 minutes and after boot.
+# The token (cloudflare_api_token in the secrets: Zone -> DNS -> Edit, that
+# zone only) is handed over as a credential to a user that exists only while
+# the job runs.
+- name: VPN name updater
+  when: private_vpn.public_zone is defined and cloudflare_api_token is defined
+  block:
+    - name: VPN name updater directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /opt/homenet-ddns, mode: "0755" }
+        - { path: /etc/homenet-ddns, mode: "0700" }
+
+    - name: VPN name updater app
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../tools/ddns/cloudflare-ddns.py"
+        dest: /opt/homenet-ddns/cloudflare-ddns.py
+        mode: "0644"
+
+    - name: Cloudflare token
+      ansible.builtin.copy:
+        content: "{{ cloudflare_api_token }}\n"
+        dest: /etc/homenet-ddns/cloudflare-token
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: VPN name updater service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: homenet-ddns.service
+          content: |
+            [Unit]
+            Description=Keep the VPN's public name pointed at home (Cloudflare)
+            After=network-online.target
+            Wants=network-online.target
+            [Service]
+            Type=oneshot
+            Environment=DDNS_NAME={{ private_vpn.endpoint }}
+            Environment=DDNS_ZONE={{ private_vpn.public_zone }}
+            ExecStart=/usr/bin/python3 /opt/homenet-ddns/cloudflare-ddns.py
+            LoadCredential=cloudflare-token:/etc/homenet-ddns/cloudflare-token
+            DynamicUser=yes
+            ProtectSystem=strict
+            ProtectHome=yes
+            PrivateTmp=yes
+            NoNewPrivileges=yes
+        - name: homenet-ddns.timer
+          content: |
+            [Unit]
+            Description=Check the VPN's public name every 5 minutes
+            [Timer]
+            OnBootSec=1min
+            OnUnitActiveSec=5min
+            [Install]
+            WantedBy=timers.target
+      loop_control: { label: "{{ item.name }}" }
+      register: ddns_units
+
+    - name: VPN name updater timer running
+      ansible.builtin.systemd_service:
+        name: homenet-ddns.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ ddns_units is changed }}"
+      when: not ansible_check_mode
+
+    - name: VPN name record correct now
+      ansible.builtin.systemd_service:
+        name: homenet-ddns.service
+        state: started
+      when: not ansible_check_mode
+
 # ---- modem watchdog (tools/modem-watchdog) ----
 # Reads the modem (admin may reach the WAN side), pings, watches the speed tests
 # on server-services and notifies the phone through ntfy on the Mac mini. Its
