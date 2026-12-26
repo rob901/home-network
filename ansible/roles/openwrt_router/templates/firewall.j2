@@ -93,6 +93,18 @@ config rule
 	option target 'ACCEPT'
 
 {% endfor %}
+{% if private_vpn is defined %}
+# ---------- admin VPN: devices dial in from these zones (private.yml private_vpn.entry_zones) ----------
+{% for zone in private_vpn.entry_zones | default([]) %}
+config rule
+	option name 'Allow-WireGuard-{{ zone }}'
+	option src '{{ zone }}'
+	option proto 'udp'
+	option dest_port '{{ private_vpn.port }}'
+	option target 'ACCEPT'
+
+{% endfor %}
+{% endif %}
 # ---------- extra rules: one port to the router or one host (routers.yml + private.yml) ----------
 {% for r in all_firewall_rules %}
 config rule

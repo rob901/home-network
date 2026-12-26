@@ -23,9 +23,9 @@ variable "openwrt_version" {
 }
 
 variable "router_vm_id" {
-  description = "Proxmox VM ID for the router"
+  description = "Proxmox VM ID for the router (alternates 100/101 with each blue/green upgrade: tools/router-green.sh)"
   type        = number
-  default     = 100
+  default     = 101
 }
 
 variable "router_cores" {

@@ -68,7 +68,7 @@ router_unwatched_networks: [guest]
 #   make vpn-init                 router key, once
 #   make vpn-client NAME=<peer>   device key + its config file / QR code
 # The VPN may log in to the router (LuCI/SSH/DNS) and reach these networks:
-vpn_forwardings: [lan, servers, adminnet]
+vpn_forwardings: [lan, servers, adminnet, guest]   # guest: troubleshooting; guests can't reach back
 # Split tunnel: the only ranges a device sends through the tunnel (plus the
 # VPN subnet itself). Everything else uses the device's normal connection.
 vpn_client_networks: [lan, servers, adminnet]

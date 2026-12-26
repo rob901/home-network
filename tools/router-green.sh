@@ -22,8 +22,10 @@ set -euo pipefail
 
 PVE=${PVE:-root@192.168.109.2}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/homenet}
-BLUE=${BLUE:-100}
-GREEN=${GREEN:-101}
+# Blue = the VM named "router" (the live one); green = the other of 100/101.
+# After a flip the old blue is named "router-blue"; rollback goes back to it.
+BLUE=${BLUE:-}
+GREEN=${GREEN:-}
 SNAP=${SNAP:-pre-green}
 NS=green
 IMAGE=${IMAGE:-build/openwrt/openwrt-25.12.6-homenet-x86-64-generic-ext4-combined-efi.img.gz}
@@ -60,6 +62,21 @@ isolate() {  # temporary bridge + namespace on the E5 (idempotent)
     ip -n $NS route replace default via 192.168.109.1   # replies to VPN clients"
 }
 
+vm_named() { pve "qm list" | awk -v n="$1" '$2 == n {print $1}'; }
+pick() {  # sets BLUE/GREEN unless given in the environment
+  if [ "${1:-}" = rollback ]; then
+    : "${GREEN:=$(vm_named router)}" "${BLUE:=$(vm_named router-blue)}"
+  else
+    : "${BLUE:=$(vm_named router)}"
+    : "${GREEN:=$([ "$BLUE" = 100 ] && echo 101 || echo 100)}"
+  fi
+  [ -n "$BLUE" ] && [ -n "$GREEN" ] || { echo "Couldn't work out blue/green (blue=$BLUE green=$GREEN)" >&2; exit 1; }
+  echo "blue (live) = VM $BLUE, green = VM $GREEN"
+}
+
+case "${1:-}" in
+  create|flip|rollback|status) pick "$1" ;;
+esac
 case "${1:-}" in
   create)
     vlan=$(admin_vlan); [ -n "$vlan" ] || { echo "admin VLAN not found in private.yml" >&2; exit 1; }

@@ -89,7 +89,7 @@ runner_firmware_armed: false
 # Access points, upgraded one at a time: mesh leaves first, the wired AP last,
 # so a failure stops the rollout before the AP the others depend on.
 runner_ap_order: [ap4, ap3, ap2, ap1]
-runner_router_vmid: 100           # tofu/core var.router_vm_id
+runner_router_vmid: 101           # tofu/core var.router_vm_id (changes with each blue/green upgrade)
 
 runner_jobs:
   - name: mac

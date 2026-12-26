@@ -83,6 +83,8 @@ dhcp_reservations:
 #   port: 40000               # UDP; pick your own
 #   endpoint: 10.10.97.1      # what devices dial: the router's address on the
 #                             # Wi-Fi they use (later a public DNS name)
+#   entry_zones: [admin]      # zones whose devices may reach the VPN port (the
+#                             # router's other ports stay closed to them)
 #   peers:
 #     - { name: laptop, ip: 2 }
 #     - { name: phone, ip: 3 }
