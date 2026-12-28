@@ -192,13 +192,14 @@ openwrt-status:  ## the app's status/blocking commands on the router + APs (an u
 # One firmware upgrade now, by the update runner, armed or not. DEVICE=images
 # builds the images first. It runs on admin-services on its own: Ctrl-C or a
 # lost connection only stops the log here (firmware-log picks it up again).
+# REFLASH=1: also when an AP is on that version already (to test an image).
 # Address from private.yml (admin_services_vm), like Ansible: its host key is known by address.
 ADMIN_HOST ?= admin@$(shell awk '/^admin_services_vm:/{f=1;next} f&&$$1=="ip:"{print $$2;exit}' $(HOMENET_PRIVATE))
 DEVICE ?=
 firmware-supervised:
 	@test -n "$(DEVICE)" || { echo "usage: make firmware-supervised DEVICE=images|ap4|ap3|ap2|ap1|router"; exit 1; }
 	@printf 'Run "%s" now on the live network? [y/N] ' "$(DEVICE)"; read -r a; [ "$$a" = y ]
-	$(SSH) $(ADMIN_HOST) sudo homenet-runner supervised $(DEVICE)
+	$(SSH) $(ADMIN_HOST) sudo homenet-runner supervised $(DEVICE) $(if $(REFLASH),reflash)
 	@$(MAKE) --no-print-directory firmware-log
 
 firmware-log:

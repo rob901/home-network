@@ -6,7 +6,8 @@
   runner.py check <slot>      run only the health jobs of a slot now (testing)
   runner.py status            what each job would do now
   runner.py supervised <x>    upgrade one device now (ap1..ap4, router), armed or
-                              not; "images" builds the images ahead of time
+                              not; "images" builds the images ahead of time;
+                              "ap3 reflash" also when it is on that version already
   runner.py init              record the starting point of jobs that have none
 
 Each night a slot's timer runs it. The runner pulls the public repo, and for
@@ -231,7 +232,14 @@ def build_image(args, tries=3):
             log(f"image build {' '.join(args)} failed (try {n}/{tries}); retrying")
 
 
-def wait_for_version(host, version, minutes=12):
+def boot_id(host):
+    """Changes at every start."""
+    rc, out = ssh(host, "cat /proc/sys/kernel/random/boot_id", timeout=30, check=False)
+    return out.strip() if rc == 0 else None
+
+
+def wait_for_version(host, version, minutes=12, old_boot=None):
+    """Up on `version`, and (with old_boot) really restarted since."""
     end = time.time() + minutes * 60
     time.sleep(60)
     while time.time() < end:
@@ -242,8 +250,10 @@ def wait_for_version(host, version, minutes=12):
         if rc == 0:
             m = re.search(r"DISTRIB_RELEASE='([^']+)'", out)
             if m and m.group(1) == version:
-                return True
-            if m:
+                if not old_boot or boot_id(host) not in (None, old_boot):
+                    return True
+                log(f"{host} answers, but has not restarted yet")
+            elif m:
                 log(f"{host} is up but on {m.group(1)}")
         time.sleep(20)
     return False
@@ -279,7 +289,7 @@ def do_aps(job, ctx):
         if ctx.get("only") and ap["name"] != ctx["only"]:
             continue
         rc, cur = ssh(ap["host"], "cat /etc/openwrt_release", check=False, timeout=30)
-        if f"DISTRIB_RELEASE='{ver}'" in cur:
+        if f"DISTRIB_RELEASE='{ver}'" in cur and not ctx.get("reflash"):
             if ssh(ap["host"], "test -x /usr/bin/homenet-status", check=False, timeout=30)[0] == 0:
                 log(f"{ap['name']} already on {ver}")
                 continue
@@ -289,8 +299,9 @@ def do_aps(job, ctx):
             ctx["notes"].append(f"{ap['name']} on {ver} (setup finished)")
             continue
         image = REPO / "build/openwrt-ap" / f"openwrt-{ver}-homenet-{ap['name']}-mediatek-filogic-{profile}-squashfs-sysupgrade.bin"
+        before = boot_id(ap["host"])
         flash(ap["host"], image, ver)
-        if not wait_for_version(ap["host"], ver):
+        if not wait_for_version(ap["host"], ver, old_boot=before):
             raise JobFailed(f"{ap['name']} did not come back on {ver} within 12 min - rollout stopped"
                             + (f" ({', '.join(done)} already upgraded)" if done else ""))
         finish_openwrt("aps", ap["name"])
@@ -498,7 +509,7 @@ def check_slot(slot):
         run_health(job)
 
 
-def supervised(device):
+def supervised(device, reflash=False):
     """One device now, with someone watching: works while unarmed and on any
     day. The job's own starting point is left alone; its next slot sees the
     device is already on the new version. No Postpone notices."""
@@ -511,7 +522,9 @@ def supervised(device):
     head = sync_repo()
     log(f"supervised run: {device}, repo at {head[:10]}")
     job = next(j for j in CFG["jobs"] if j["kind"] == kind)
-    ctx = {"notes": [], "only": device}
+    if reflash and kind != "aps":
+        sys.exit("reflash is for the access points only")
+    ctx = {"notes": [], "only": device, "reflash": reflash}
     try:
         KINDS[kind](job, ctx)
     except Exception as e:  # noqa: BLE001
@@ -611,7 +624,7 @@ def main():
         elif sys.argv[1] == "announce":
             announce(sys.argv[2])
         elif sys.argv[1] == "supervised":
-            supervised(sys.argv[2] if len(sys.argv) > 2 else "")
+            supervised(sys.argv[2] if len(sys.argv) > 2 else "", reflash="reflash" in sys.argv[3:])
         elif sys.argv[1] == "init":
             init()
         else:

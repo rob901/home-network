@@ -1,5 +1,7 @@
 #!/bin/sh
 # First-boot bootstrap for a "dumb" access point. Runs once, then OpenWrt deletes it.
+# "Once" is once per flash: it runs again after EVERY upgrade, on top of the
+# settings the upgrade just restored (see the check below).
 # Keep this MINIMAL: reachable on management over SSH, nothing else.
 # SSIDs, VLANs, mesh, roaming are all Ansible's job (radios stay OFF until then).
 #
@@ -9,6 +11,20 @@
 # just the uplink to the router; at first boot EVERY port is a plain
 # management port, so any cable works. Ansible later makes the uplink a VLAN
 # trunk and assigns LAN ports to networks.
+
+# --- always: not a router, so no DHCP, DNS or firewall services on the AP ---
+# (an upgrade turns them back on: which services start isn't a kept setting)
+for svc in dnsmasq odhcpd firewall; do
+  [ -x /etc/init.d/$svc ] && /etc/init.d/$svc disable
+done
+
+# --- upgraded, not new: Ansible's settings were restored, keep them ---
+# Only a configured AP has VLANs on its bridge. Without this check an upgrade
+# turned the radios off and moved the management address off its VLAN, which
+# left AP3 unreachable by mesh and by cable (2026-12-27).
+if uci -q get network.@bridge-vlan[0] >/dev/null; then
+  exit 0
+fi
 
 uci set system.@system[0].hostname='@HOSTNAME@'
 uci set system.@system[0].timezone='UTC'
@@ -35,13 +51,10 @@ uci -q delete network.lan.ip6assign
 uci -q delete network.wan
 uci -q delete network.wan6
 
-# --- not a router: no DHCP, DNS, or firewall on the AP ---
+# --- no DHCP from the AP ---
 uci set dhcp.lan.ignore='1'
 uci -q delete dhcp.lan.dhcpv6
 uci -q delete dhcp.lan.ra
-for svc in dnsmasq odhcpd firewall; do
-  [ -x /etc/init.d/$svc ] && /etc/init.d/$svc disable
-done
 
 # --- radios off until Ansible configures real SSIDs (no open "OpenWrt" network) ---
 for r in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
