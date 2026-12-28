@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics openwrt-status firmware-supervised firmware-log services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -185,6 +185,24 @@ aps:  ## REPAIR=1 forces a full Wi-Fi restart (after the broadcast check)
 
 ap-metrics:  ## only the stats parts of the AP role - no network/Wi-Fi changes
 	$(ANSIBLE) playbooks/aps.yml --diff --tags packages,ap-metrics $(if $(LIMIT),--limit $(LIMIT))
+
+openwrt-status:  ## the app's status/blocking commands on the router + APs (an upgrade wipes them)
+	$(ANSIBLE) playbooks/openwrt-status.yml --diff $(if $(LIMIT),--limit $(LIMIT))
+
+# One firmware upgrade now, by the update runner, armed or not. DEVICE=images
+# builds the images first. It runs on admin-services on its own: Ctrl-C or a
+# lost connection only stops the log here (firmware-log picks it up again).
+# Address from private.yml (admin_services_vm), like Ansible: its host key is known by address.
+ADMIN_HOST ?= admin@$(shell awk '/^admin_services_vm:/{f=1;next} f&&$$1=="ip:"{print $$2;exit}' $(HOMENET_PRIVATE))
+DEVICE ?=
+firmware-supervised:
+	@test -n "$(DEVICE)" || { echo "usage: make firmware-supervised DEVICE=images|ap4|ap3|ap2|ap1|router"; exit 1; }
+	@printf 'Run "%s" now on the live network? [y/N] ' "$(DEVICE)"; read -r a; [ "$$a" = y ]
+	$(SSH) $(ADMIN_HOST) sudo homenet-runner supervised $(DEVICE)
+	@$(MAKE) --no-print-directory firmware-log
+
+firmware-log:
+	$(SSH) $(ADMIN_HOST) sudo journalctl -u homenet-runner-supervised -n 50 -f
 
 services-check:
 	$(ANSIBLE) playbooks/services.yml --check --diff

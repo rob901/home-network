@@ -160,7 +160,7 @@
       pve_host: "root@{{ hostvars['pve'].ansible_host }}"
       router_host: "root@{{ hostvars['router'].ansible_host }}"
       router_vmid: "{{ runner_router_vmid }}"
-      router_checks: "{{ runner_router_checks }}"
+      router_checks: "{{ runner_router_checks + ([runner_router_vpn_check] if private_vpn is defined else []) }}"
       aps: "{{ _aps }}"
       jobs: "{{ runner_jobs }}"
     _aps: >-
@@ -180,7 +180,15 @@
     mode: "0755"
     content: |
       #!/bin/sh
-      # homenet-runner status | init | slot <slot> | announce <slot>
+      # homenet-runner status | init | slot <slot> | announce <slot> | supervised <device>
+      # supervised runs as its own service: a router upgrade cuts your SSH
+      # session, and the upgrade must carry on without it.
+      if [ "$1" = supervised ] && [ "$(id -un)" = root ]; then
+        exec systemd-run --collect --unit=homenet-runner-supervised \
+          -p User=homenet-runner -p Group=homenet-runner -p SupplementaryGroups=docker \
+          -p WorkingDirectory=/var/lib/homenet-runner \
+          /usr/bin/python3 /usr/local/lib/homenet-runner/runner.py "$@"
+      fi
       [ "$(id -un)" = homenet-runner ] || exec runuser -u homenet-runner -- "$0" "$@"
       cd /var/lib/homenet-runner && exec python3 /usr/local/lib/homenet-runner/runner.py "$@"
 

@@ -43,6 +43,19 @@
     enabled: true
   when: status_kind == 'router' and not ansible_check_mode
 
+# An upgrade keeps only listed files. With these, blocks (saved list, command,
+# boot script) survive it and are back from the first boot.
+- name: Blocks kept through firmware upgrades
+  ansible.builtin.copy:
+    dest: /lib/upgrade/keep.d/homenet-block
+    mode: "0644"
+    content: |
+      {{ block_state_file }}
+      /usr/bin/homenet-block
+      /etc/init.d/homenet-block
+      /etc/rc.d/S21homenet-block
+  when: status_kind == 'router'
+
 - name: Block table loaded
   ansible.builtin.shell: nft list table inet homenet_block >/dev/null 2>&1 || { /usr/bin/homenet-block apply && echo loaded; }
   register: _block_table

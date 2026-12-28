@@ -5,6 +5,8 @@
   runner.py announce <slot>   evening-before notice for a slot's pending jobs
   runner.py check <slot>      run only the health jobs of a slot now (testing)
   runner.py status            what each job would do now
+  runner.py supervised <x>    upgrade one device now (ap1..ap4, router), armed or
+                              not; "images" builds the images ahead of time
   runner.py init              record the starting point of jobs that have none
 
 Each night a slot's timer runs it. The runner pulls the public repo, and for
@@ -16,7 +18,7 @@ its last good commit, so it is tried again in its next slot.
 
 A job's first run only records where the repo is (nothing deployed).
 Firmware jobs (APs, router) stay "not armed" until their first supervised
-run: they build and report, but flash nothing.
+run: they build and report, but flash nothing. That first run is `supervised`.
 
 Health jobs (kind "health", e.g. the 05:45 morning check) watch no files and
 run on every slot run: their checks must pass, else one ntfy alert lists what
@@ -233,7 +235,10 @@ def wait_for_version(host, version, minutes=12):
     end = time.time() + minutes * 60
     time.sleep(60)
     while time.time() < end:
-        rc, out = ssh(host, "cat /etc/openwrt_release", timeout=30, check=False)
+        try:
+            rc, out = ssh(host, "cat /etc/openwrt_release", timeout=30, check=False)
+        except subprocess.TimeoutExpired:   # a login that hangs while it restarts
+            rc, out = 1, ""
         if rc == 0:
             m = re.search(r"DISTRIB_RELEASE='([^']+)'", out)
             if m and m.group(1) == version:
@@ -259,23 +264,58 @@ def flash(host, image, version):
     ssh(host, "(sleep 2; sysupgrade /tmp/homenet-upgrade.img >/dev/null 2>&1 &) </dev/null", check=False)
 
 
+def finish_openwrt(target, name):
+    """After a flash: our settings, then the app's commands (an upgrade wipes
+    them). The commands come last, so a device without them is unfinished."""
+    run(["make", target] + ([f"LIMIT={name}"] if target == "aps" else []), timeout=1800)
+    run(["make", "openwrt-status", f"LIMIT={name}"], timeout=600)
+
+
 def do_aps(job, ctx):
     conf = openwrt_conf("ap")
     ver, profile = conf["OPENWRT_VERSION"], conf["PROFILE"]
     done = []
     for ap in CFG["aps"]:     # leaves first: a failure stops before the wired AP
+        if ctx.get("only") and ap["name"] != ctx["only"]:
+            continue
         rc, cur = ssh(ap["host"], "cat /etc/openwrt_release", check=False, timeout=30)
         if f"DISTRIB_RELEASE='{ver}'" in cur:
-            log(f"{ap['name']} already on {ver}")
+            if ssh(ap["host"], "test -x /usr/bin/homenet-status", check=False, timeout=30)[0] == 0:
+                log(f"{ap['name']} already on {ver}")
+                continue
+            log(f"{ap['name']} is on {ver}, but an earlier run didn't finish setting it up")
+            finish_openwrt("aps", ap["name"])
+            done.append(ap["name"])
+            ctx["notes"].append(f"{ap['name']} on {ver} (setup finished)")
             continue
         image = REPO / "build/openwrt-ap" / f"openwrt-{ver}-homenet-{ap['name']}-mediatek-filogic-{profile}-squashfs-sysupgrade.bin"
         flash(ap["host"], image, ver)
         if not wait_for_version(ap["host"], ver):
             raise JobFailed(f"{ap['name']} did not come back on {ver} within 12 min - rollout stopped"
                             + (f" ({', '.join(done)} already upgraded)" if done else ""))
-        run(["make", "aps", f"LIMIT={ap['name']}"], timeout=1800)
+        finish_openwrt("aps", ap["name"])
         done.append(ap["name"])
         ctx["notes"].append(f"{ap['name']} on {ver}")
+
+
+ROLLBACK = "homenet-router-rollback"   # transient unit on the E5 (timer + service)
+
+
+def rollback_router(host, pve, old):
+    """Put the snapshot back now. The E5 does all of it itself, with the dead
+    man's switch's own service: our connection to the E5 runs through the
+    router being stopped. The timer is only cancelled once that has started,
+    so if we can't reach the E5 the timer still does it. Returns a note."""
+    try:
+        rc, _ = ssh(pve, f"systemctl start --no-block {ROLLBACK}.service && systemctl stop {ROLLBACK}.timer",
+                    check=False, timeout=60)
+        log(f"rollback request: exit code {rc}")
+    except subprocess.TimeoutExpired:   # the answer got lost with the router
+        log("rollback request: no answer (expected if the router stopped first)")
+    # Long enough for the 25-minute timer too, in case the request didn't arrive.
+    if old and wait_for_version(host, old, minutes=30):
+        return f"rolled back: the router is on {old} again"
+    return "rollback not confirmed: the router doesn't answer on its old version - check the VM on the E5"
 
 
 def do_router(job, ctx):
@@ -285,14 +325,18 @@ def do_router(job, ctx):
     if f"DISTRIB_RELEASE='{ver}'" in cur:
         log(f"router already on {ver}")
         return
+    m = re.search(r"DISTRIB_RELEASE='([^']+)'", cur)
+    old = m.group(1) if m else None
     image = REPO / "build/openwrt" / f"openwrt-{ver}-homenet-x86-64-generic-ext4-combined-efi.img.gz"
+    # Before anything else: the saved device blocks are on the keep list.
+    run(["make", "openwrt-status", "LIMIT=router"], timeout=600)
     snap = "runner_" + re.sub(r"\W", "_", ver) + datetime.now().strftime("_%Y%m%d")
     # 1. snapshot, and a dead man's switch ON THE E5: if the runner can't
     #    confirm the router within 25 min (e.g. it lost the network with the
     #    router), the E5 rolls the router back by itself.
     ssh(pve, f"qm snapshot {vmid} {snap} --description 'before OpenWrt {ver} (update runner)'", timeout=300)
-    ssh(pve, "systemctl reset-failed homenet-router-rollback.service homenet-router-rollback.timer", check=False)
-    ssh(pve, f"systemd-run --unit=homenet-router-rollback --on-active=25min /bin/sh -c "
+    ssh(pve, f"systemctl reset-failed {ROLLBACK}.service {ROLLBACK}.timer", check=False)
+    ssh(pve, f"systemd-run --unit={ROLLBACK} --on-active=25min /bin/sh -c "
              f"'qm stop {vmid} --skiplock 1; qm rollback {vmid} {snap}; qm start {vmid}'")
     started = False
     try:
@@ -300,21 +344,19 @@ def do_router(job, ctx):
         started = True
         if not wait_for_version(host, ver, minutes=10):
             raise JobFailed(f"router did not come back on {ver}")
-        run(["make", "router"], timeout=1800)
+        finish_openwrt("router", "router")
         failures = check_all(CFG["router_checks"], minutes=5)
         if failures:
             raise JobFailed("after the upgrade: " + "; ".join(failures))
     except Exception:
         if not started:      # nothing was flashed: just disarm and drop the snapshot
-            ssh(pve, f"systemctl stop homenet-router-rollback.timer; qm delsnapshot {vmid} {snap}", check=False)
+            ssh(pve, f"systemctl stop {ROLLBACK}.timer; qm delsnapshot {vmid} {snap}", check=False)
             raise
         log("router upgrade failed - rolling back to the snapshot now")
-        rc, _ = ssh(pve, f"systemctl stop homenet-router-rollback.timer; qm stop {vmid} --skiplock 1; "
-                         f"qm rollback {vmid} {snap} && qm start {vmid}", check=False, timeout=600)
-        ctx["notes"].append("rolled back to the snapshot" if rc == 0 else
-                            "rollback could not be started from here - the E5 does it by itself within 25 min")
+        ctx["notes"].append(rollback_router(host, pve, old))
         raise
-    ssh(pve, "systemctl stop homenet-router-rollback.timer", check=False)
+    # Must succeed: a timer left running would undo a good upgrade.
+    ssh(pve, f"systemctl stop {ROLLBACK}.timer")
     # keep only this snapshot from the runner (the previous one is no longer needed)
     rc, out = ssh(pve, f"qm listsnapshot {vmid}", check=False)
     for old in set(re.findall(r"\b(runner_\w+)", out)) - {snap}:
@@ -456,6 +498,32 @@ def check_slot(slot):
         run_health(job)
 
 
+def supervised(device):
+    """One device now, with someone watching: works while unarmed and on any
+    day. The job's own starting point is left alone; its next slot sees the
+    device is already on the new version. No Postpone notices."""
+    global log_file
+    kind = {"router": "router", "images": "images"}.get(device, "aps")
+    if kind == "aps" and device not in [ap["name"] for ap in CFG["aps"]]:
+        sys.exit(f"unknown device '{device}' (images, router, {', '.join(ap['name'] for ap in CFG['aps'])})")
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_file = LOG_DIR / f"{datetime.now():%Y-%m-%d}-supervised-{device}.log"
+    head = sync_repo()
+    log(f"supervised run: {device}, repo at {head[:10]}")
+    job = next(j for j in CFG["jobs"] if j["kind"] == kind)
+    ctx = {"notes": [], "only": device}
+    try:
+        KINDS[kind](job, ctx)
+    except Exception as e:  # noqa: BLE001
+        log(f"{device} FAILED: {e}")
+        for n in ctx["notes"]:
+            log(n)
+        ntfy.publish(f"Supervised upgrade failed: {device}", "\n".join([str(e)] + ctx["notes"]),
+                     priority=4, tags=["x"])
+        sys.exit(1)
+    log(f"{device} DONE: " + ("; ".join(ctx["notes"]) or "nothing to flash"))
+
+
 def announce(slot):
     """Evening before: say what will happen, with a Postpone button."""
     st = load_state()
@@ -531,7 +599,7 @@ def init():
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("slot", "check", "announce", "status", "init"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("slot", "check", "announce", "supervised", "status", "init"):
         sys.exit(__doc__)
     with open("/run/lock/homenet-runner.lock" if os.access("/run/lock", os.W_OK) else "/tmp/homenet-runner.lock",
               "w") as lock:
@@ -542,6 +610,8 @@ def main():
             check_slot(sys.argv[2])
         elif sys.argv[1] == "announce":
             announce(sys.argv[2])
+        elif sys.argv[1] == "supervised":
+            supervised(sys.argv[2] if len(sys.argv) > 2 else "")
         elif sys.argv[1] == "init":
             init()
         else:

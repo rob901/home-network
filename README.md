@@ -682,7 +682,7 @@ so the Homenet app takes them out of "Needs you" once the update has started.
 | Grafana, Prometheus, Caddy, ntfy (Mac mini); smokeping (server-services); E5 stats agent | Renovate → runner | nightly 02:00 | 3 days after release |
 | VM operating systems (server-services, admin-services, Pi-hole) | each VM (Debian `unattended-upgrades`) | 02:30; restart only if needed: 03:00 / 05:15 / 03:20 | security updates |
 | Pi-hole | Renovate → runner | Tue 03:00 | 7 days after release; DNS checked afterwards |
-| Access points | Renovate → runner builds the images | Wed 03:00, one AP at a time (ap3, ap2, ap1) | OpenWrt releases, 7 days after release |
+| Access points | Renovate → runner builds the images | Wed 03:00, one AP at a time (ap4, ap3, ap2, ap1) | OpenWrt releases, 7 days after release |
 | Router | Renovate → runner builds the image | Thu 03:15 warning, ~03:30 upgrade | ntfy Wed 20:00; Proxmox snapshot first, rolled back if anything fails |
 | E5 (Proxmox OS) | the E5 itself | Sat 03:45 warning, ~04:00 install | ntfy Fri 20:00; restart only if needed; self-check after boot |
 | Mac mini (Homebrew tools + Colima VM) | the Mac itself | Sun 03:30 warning, ~03:45 upgrade | ntfy Sat 20:00; restart only if something was upgraded; self-check after boot |
@@ -728,7 +728,14 @@ coming back, since the runner lives there.
   `/var/lib/homenet-runner/logs/`.
 - The router and AP rollouts are **not armed** (`runner_firmware_armed: false`)
   until their first supervised run. Until then they build the images and say
-  so on ntfy, but flash nothing.
+  so on ntfy, but flash nothing. The supervised run is one device at a time:
+  `make firmware-supervised DEVICE=ap4` (`images` first, if they aren't built;
+  `make firmware-log` picks the log up again after a lost connection).
+- After each flash the runner applies the device's settings and puts back the
+  app's status and blocking commands (`make openwrt-status`), which an upgrade
+  wipes; the saved blocks are on the router's keep list. A router upgrade also
+  has to pass the internet, Pi-hole, E5 and **admin VPN** checks, or the E5
+  puts the snapshot back by itself. The APs have no such automatic undo.
 
 **The E5 updates itself** (`roles/proxmox_updates`): a runner inside a VM would
 be switched off by the E5's own restart. `homenet-e5-update` does pre-checks

@@ -1,0 +1,10 @@
+# The app's status / blocking commands on the router and APs, on their own.
+# A firmware upgrade wipes them, so the update runner runs this after each one.
+# (make admin-services does the same and also installs the app's SSH key; the
+# key itself survives an upgrade.)
+#   make openwrt-status LIMIT=ap4
+- name: Router and APs - status and blocking commands
+  hosts: routers:aps
+  gather_facts: false
+  roles:
+    - openwrt_status

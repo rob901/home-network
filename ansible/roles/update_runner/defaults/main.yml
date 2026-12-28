@@ -1,3 +1,12 @@
+# Added when the admin VPN is set up (private.yml private_vpn): without it
+# nobody can reach management, so a router upgrade that breaks it is undone.
+runner_router_vpn_check:
+  name: admin VPN
+  ssh: "root@{{ hostvars['router'].ansible_host }}"
+  cmd: >-
+    n=$(wg show vpn peers | wc -l); echo "$n of {{ private_vpn.peers | default([]) | length }} VPN devices set up";
+    ip link show vpn up | grep -q . && [ "$n" -eq {{ private_vpn.peers | default([]) | length }} ]
+  show_output: true
 # Devices the runner logs in to; their host keys are copied from the laptop.
 runner_ssh_hosts: "{{ ['router', 'pve', 'ap1', 'ap2', 'ap3', 'ap4', 'server-services', 'pihole', 'mac-mini']
                       | map('extract', hostvars, 'ansible_host') | list }}"
