@@ -69,6 +69,7 @@ static_hosts:
   - { name: grafana, ip: "{{ monitoring_host_ip }}" }  # Mac mini: http://grafana.home.arpa
   - { name: ntfy, ip: "{{ monitoring_host_ip }}" }     # Mac mini: push notifications
   - { name: metrics, ip: "{{ monitoring_host_ip }}" }  # Mac mini: hosts push their stats here
+  - { name: localai, ip: 10.10.10.20 }  # Windows PC: http://localai.home.arpa
 
 # Pi-hole lives on admin-network (private VLAN), so its address is private too:
 # pihole_vm.ip in private.yml (loaded by every playbook's load-config step).
