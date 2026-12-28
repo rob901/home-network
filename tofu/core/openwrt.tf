@@ -103,6 +103,8 @@ resource "proxmox_virtual_environment_vm" "router" {
   lifecycle {
     # The disk is imported once at creation. Rebuilding the image later must
     # NOT silently replace a running router — upgrades go through sysupgrade.
-    ignore_changes = [disk[0].import_from]
+    # description and the agent timeout differ on every blue/green copy; an
+    # agent change could make the provider restart the live router.
+    ignore_changes = [disk[0].import_from, description, agent[0].timeout]
   }
 }

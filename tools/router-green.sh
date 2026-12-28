@@ -2,12 +2,20 @@
 # Blue/green router change on the E5. Blue = the live router VM (100); green =
 # a copy (101) that is upgraded and tested off to the side, then swapped in.
 #
+#   tools/router-green.sh clean      delete the last fallback (only if it isn't the live router)
 #   tools/router-green.sh create     snapshot blue, clone green, isolate it, start it
 #   tools/router-green.sh ssh [cmd]  shell on green (through the E5)
 #   tools/router-green.sh upgrade    sysupgrade green to build/openwrt's image (keeps config)
-#   make router-green                apply the router config to green
-#   (after the flip: make router AND make admin-services - an upgraded image
-#    loses what admin-services installs on the router: homenet-status/-block)
+#   make router-green                apply the router config + the app's commands to green
+#   tools/router-green.sh compare    is anything the live router has missing on green?
+#   tools/router-green.sh flip       green goes live, blue is kept as the fallback
+#                                    (the E5 goes back to blue by itself if the
+#                                    house isn't back in 3 min)
+#   tools/router-green.sh flip 900   same, and also back to blue unless `confirm` follows
+#                                    within 900 s (`reject`: back right away; `result`:
+#                                    how it went). The update runner uses this.
+#   tools/router-green.sh rollback   back to blue
+#   (tofu/core finds the new VM ID by itself: tools/router-adopt.sh)
 #   tools/router-green.sh status     where each VM is plugged in
 #
 # While green is being tested it never touches the live networks:
@@ -28,10 +36,11 @@ BLUE=${BLUE:-}
 GREEN=${GREEN:-}
 SNAP=${SNAP:-pre-green}
 NS=green
-IMAGE=${IMAGE:-build/openwrt/openwrt-25.12.6-homenet-x86-64-generic-ext4-combined-efi.img.gz}
+VER=$(sed -n 's/^OPENWRT_VERSION=//p' "$(dirname "$0")/../image/router/image.conf")
+IMAGE=${IMAGE:-build/openwrt/openwrt-$VER-homenet-x86-64-generic-ext4-combined-efi.img.gz}
 PRIVATE=${HOMENET_PRIVATE:-$HOME/.config/home-network/private.yml}
 
-pve() { ssh -i "$SSH_KEY" -o BatchMode=yes "$PVE" "$@"; }
+pve() { ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 "$PVE" "$@"; }
 green_ssh() {
   ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 \
     -o ProxyCommand="ssh -i $SSH_KEY -o BatchMode=yes $PVE ip netns exec $NS nc %h %p" \
@@ -41,7 +50,7 @@ green_ssh() {
 # The admin Wi-Fi VLAN lives in private.yml only.
 admin_vlan() {
   local py
-  py=$(head -1 "$(command -v ansible)" | cut -c3-)
+  py=$(head -1 "$(command -v ansible)" | sed 's/^#! *//')
   "$py" -I -c 'import sys,yaml
 for n in yaml.safe_load(open(sys.argv[1]))["private_networks"]:
     if n.get("ssid") and n["name"] == "admin": print(n["vlan"])' "$PRIVATE"
@@ -75,9 +84,50 @@ pick() {  # sets BLUE/GREEN unless given in the environment
 }
 
 case "${1:-}" in
-  create|flip|rollback|status) pick "$1" ;;
+  clean|create|flip|rollback|status) pick "$1" ;;
 esac
 case "${1:-}" in
+  clean)
+    # Only ever the other one of VM 100/101, and only when its name says it is a
+    # leftover (router-blue / router-green) and the live router is running.
+    [[ "$BLUE $GREEN" =~ ^(100\ 101|101\ 100)$ ]] || { echo "Not cleaning: blue=$BLUE green=$GREEN" >&2; exit 1; }
+    [ "$(pve "qm status $BLUE")" = "status: running" ] || { echo "The live router (VM $BLUE) isn't running; not cleaning." >&2; exit 1; }
+    name=$(pve "qm list" | awk -v id="$GREEN" '$1 == id {print $2}')
+    case "$name" in
+      "") echo "No fallback to delete." ;;
+      router-blue)
+        [ "$(pve "qm status $GREEN")" = "status: stopped" ] || { echo "VM $GREEN (router-blue) is running; not deleting it." >&2; exit 1; }
+        echo "Deleting the last fallback, VM $GREEN"; pve "qm destroy $GREEN --purge 1 >/dev/null" ;;
+      router-green)
+        echo "Deleting the unused copy, VM $GREEN"; pve "qm stop $GREEN --skiplock 1; qm destroy $GREEN --purge 1 >/dev/null" ;;
+      *) echo "VM $GREEN is '$name', not a router copy; not touching it." >&2; exit 1 ;;
+    esac
+    if pve "qm listsnapshot $BLUE" | grep -qw "$SNAP"; then pve "qm delsnapshot $BLUE $SNAP"; fi
+    ;;
+  compare)
+    isolate
+    tmp=$(mktemp -d)
+    state=$(cat "$(dirname "$0")/router-state.sh")
+    for try in 1 2 3 4; do   # services may still be starting on green
+      ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 root@192.168.109.1 "$state" | sort > "$tmp/live"
+      green_ssh "$state" | sort > "$tmp/green"
+      [ -s "$tmp/live" ] && [ -s "$tmp/green" ] || { echo "Couldn't read both routers" >&2; exit 1; }
+      missing=$(comm -23 "$tmp/live" "$tmp/green" | grep -v '^cfg ' || true)
+      [ -z "$missing" ] && break
+      [ "$try" = 4 ] || sleep 10
+    done
+    # Different settings are not an error: the repo may be ahead of the live router.
+    diffcfg=$(comm -13 "$tmp/live" "$tmp/green" | awk '$1 == "cfg" {print $2}' | tr '\n' ' ')
+    [ -z "$diffcfg" ] || echo "NOTE: settings that differ from the live router: $diffcfg"
+    [ -z "$missing" ] || { echo "Missing or different on green:"; echo "$missing"; exit 1; }
+    echo "Green has everything the live router has."
+    ;;
+  confirm|reject)
+    pve "touch /run/router-flip.$1"
+    ;;
+  result)
+    pve "grep -E '^(RESULT|WAITING)' /root/router-flip.log | tail -1"
+    ;;
   create)
     vlan=$(admin_vlan); [ -n "$vlan" ] || { echo "admin VLAN not found in private.yml" >&2; exit 1; }
     pve "qm status $GREEN" >/dev/null 2>&1 && { echo "VM $GREEN already exists" >&2; exit 1; }
@@ -86,7 +136,7 @@ case "${1:-}" in
     pve "qm listsnapshot $BLUE | grep -qw $SNAP || qm snapshot $BLUE $SNAP --description 'before blue/green'"
     echo "Cloning green ($GREEN) from the snapshot (full copy)..."
     pve "qm clone $BLUE $GREEN --name router-green --full 1 --snapname $SNAP --storage local-lvm >/dev/null"
-    pve "qm set $GREEN --onboot 0 --net0 virtio,bridge=vmbr9 --net1 virtio,bridge=vmbr0,tag=$vlan --net2 virtio,bridge=vmbr9,link_down=1 >/dev/null"
+    pve "qm set $GREEN --description 'OpenWrt $VER router (blue/green copy of VM $BLUE). Managed by OpenTofu (tofu/core) + Ansible.' --onboot 0 --net0 virtio,bridge=vmbr9 --net1 virtio,bridge=vmbr0,tag=$vlan --net2 virtio,bridge=vmbr9,link_down=1 >/dev/null"
     pve "qm start $GREEN"
     echo "Green started. Waiting for it to answer..."
     for _ in $(seq 1 30); do green_ssh true 2>/dev/null && { echo "Green is up."; exit 0; }; sleep 5; done
@@ -113,6 +163,11 @@ case "${1:-}" in
     #           knows the WAN one); blue is stopped and kept as the fallback.
     #           If the house isn't back in 3 min, it rolls back by itself.
     # rollback: stop green, start blue again (blue is unchanged).
+    # With a number of seconds, the flip must also be confirmed: that covers a
+    # router that answers the E5 but fails for everyone else.
+    confirm=${2:-0}
+    [[ "$confirm" =~ ^[0-9]+$ ]] || { echo "usage: $0 flip [seconds to confirm]" >&2; exit 1; }
+    pve "rm -f /root/router-$1.log /run/router-flip.confirm /run/router-flip.reject"
     pve "cat > /root/router-$1.sh" <<EOF
 #!/bin/sh
 exec >/root/router-$1.log 2>&1
@@ -135,12 +190,22 @@ if [ "$1" = flip ]; then
   qm shutdown $BLUE --timeout 60 || qm stop $BLUE
   qm set $BLUE --onboot 0 --name router-blue
   qm start $GREEN
-  if back; then echo "RESULT: green is live"; else echo "green didn't bring the house back - rolling back"; to_blue; fi
+  confirmed() {
+    [ $confirm -gt 0 ] || return 0
+    echo "WAITING: green is up, not confirmed yet"
+    for i in \$(seq 1 $((confirm / 3))); do
+      [ -e /run/router-flip.reject ] && return 1
+      [ -e /run/router-flip.confirm ] && return 0
+      sleep 3
+    done
+    return 1
+  }
+  if back && confirmed; then echo "RESULT: green is live"; else echo "green is not good - going back to blue"; to_blue; fi
 else
   to_blue
 fi
 EOF
-    pve "chmod 700 /root/router-$1.sh && setsid /root/router-$1.sh $1 </dev/null >/dev/null 2>&1 &"
+    pve "chmod 700 /root/router-$1.sh; setsid /root/router-$1.sh $1 </dev/null >/dev/null 2>&1 &"
     echo "Started on the E5. The house is offline for about a minute."
     echo "Afterwards: ssh root@192.168.109.2 cat /root/router-$1.log | grep RESULT"
     ;;
@@ -148,6 +213,6 @@ EOF
     pve "for v in $BLUE $GREEN; do echo \"VM \$v: \$(qm status \$v 2>/dev/null)\"; qm config \$v 2>/dev/null | grep -E '^(name|onboot|net[0-9])' | sed -E 's/virtio=[0-9A-F:]+,//'; done; qm listsnapshot $BLUE"
     ;;
   *)
-    sed -n '2,20p' "$0"; exit 1
+    sed -n '2,29p' "$0"; exit 1
     ;;
 esac

@@ -159,7 +159,6 @@
         buttons_auth_file: /etc/homenet-runner/buttons-auth
       pve_host: "root@{{ hostvars['pve'].ansible_host }}"
       router_host: "root@{{ hostvars['router'].ansible_host }}"
-      router_vmid: "{{ runner_router_vmid }}"
       router_checks: "{{ runner_router_checks + ([runner_router_vpn_check] if private_vpn is defined else []) }}"
       aps: "{{ _aps }}"
       jobs: "{{ runner_jobs }}"

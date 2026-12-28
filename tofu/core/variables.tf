@@ -17,15 +17,14 @@ variable "wan_nic" {
 }
 
 variable "openwrt_version" {
-  description = "OpenWrt release of the router image (must match image/openwrt-router.conf)"
+  description = "OpenWrt release the router VM was first installed from. Not the running version: upgrades go through tools/router-green.sh"
   type        = string
   default     = "25.12.6"
 }
 
 variable "router_vm_id" {
-  description = "Proxmox VM ID for the router (alternates 100/101 with each blue/green upgrade: tools/router-green.sh)"
+  description = "Proxmox VM ID of the live router. Alternates 100/101 with each blue/green upgrade; `make plan` looks it up (tools/router-adopt.sh)"
   type        = number
-  default     = 101
 }
 
 variable "router_cores" {

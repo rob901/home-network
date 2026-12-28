@@ -7,7 +7,8 @@
   runner.py status            what each job would do now
   runner.py supervised <x>    upgrade one device now (ap1..ap4, router), armed or
                               not; "images" builds the images ahead of time;
-                              "ap3 reflash" also when it is on that version already
+                              "ap3 reflash" / "router reflash" also when it is on
+                              that version already
   runner.py init              record the starting point of jobs that have none
 
 Each night a slot's timer runs it. The runner pulls the public repo, and for
@@ -327,70 +328,74 @@ def do_aps(job, ctx):
         ctx["notes"].append(f"{ap['name']} on {ver}")
 
 
-ROLLBACK = "homenet-router-rollback"   # transient unit on the E5 (timer + service)
+CONFIRM_SECONDS = 900   # the E5 goes back to the old router unless we confirm the new one in time
 
 
-def rollback_router(host, pve, old):
-    """Put the snapshot back now. The E5 does all of it itself, with the dead
-    man's switch's own service: our connection to the E5 runs through the
-    router being stopped. The timer is only cancelled once that has started,
-    so if we can't reach the E5 the timer still does it. Returns a note."""
+def green(*args, timeout=900, check=True):
+    return run(["tools/router-green.sh", *args], timeout=timeout, check=check)
+
+
+def flip_result(prefixes, minutes):
+    """The E5's own account of the swap. We reach the E5 through the router, so
+    not getting an answer is normal for a while."""
+    end = time.time() + minutes * 60
+    while time.time() < end:
+        try:
+            rc, out = green("result", timeout=30, check=False)
+        except subprocess.TimeoutExpired:
+            rc, out = 1, ""
+        last = out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
+        if last.startswith(prefixes):
+            return last
+        time.sleep(5)
+    return ""
+
+
+def tell_e5(word):
     try:
-        rc, _ = ssh(pve, f"systemctl start --no-block {ROLLBACK}.service && systemctl stop {ROLLBACK}.timer",
-                    check=False, timeout=60)
-        log(f"rollback request: exit code {rc}")
-    except subprocess.TimeoutExpired:   # the answer got lost with the router
-        log("rollback request: no answer (expected if the router stopped first)")
-    # Long enough for the 25-minute timer too, in case the request didn't arrive.
-    if old and wait_for_version(host, old, minutes=30):
-        return f"rolled back: the router is on {old} again"
-    return "rollback not confirmed: the router doesn't answer on its old version - check the VM on the E5"
+        return green(word, timeout=30, check=False)[0] == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def do_router(job, ctx):
+    """Blue/green (tools/router-green.sh): upgrade and test a copy off to the
+    side, then swap it in. The live router is only touched by the swap, which
+    the E5 does alone: back to the old router if the house isn't back in 3 min,
+    or if we don't confirm the new one in time."""
     ver = openwrt_conf("router")["OPENWRT_VERSION"]
-    host, pve, vmid = CFG["router_host"], CFG["pve_host"], CFG["router_vmid"]
-    rc, cur = ssh(host, "cat /etc/openwrt_release", check=False, timeout=30)
-    if f"DISTRIB_RELEASE='{ver}'" in cur:
+    host = CFG["router_host"]
+    release = "cat /etc/openwrt_release"
+    if f"DISTRIB_RELEASE='{ver}'" in ssh(host, release, check=False, timeout=30)[1] and not ctx.get("reflash"):
         log(f"router already on {ver}")
         return
-    m = re.search(r"DISTRIB_RELEASE='([^']+)'", cur)
-    old = m.group(1) if m else None
-    image = REPO / "build/openwrt" / f"openwrt-{ver}-homenet-x86-64-generic-ext4-combined-efi.img.gz"
-    # Before anything else: the saved device blocks are on the keep list.
-    run(["make", "openwrt-status", "LIMIT=router"], timeout=600)
-    snap = "runner_" + re.sub(r"\W", "_", ver) + datetime.now().strftime("_%Y%m%d")
-    # 1. snapshot, and a dead man's switch ON THE E5: if the runner can't
-    #    confirm the router within 25 min (e.g. it lost the network with the
-    #    router), the E5 rolls the router back by itself.
-    ssh(pve, f"qm snapshot {vmid} {snap} --description 'before OpenWrt {ver} (update runner)'", timeout=300)
-    ssh(pve, f"systemctl reset-failed {ROLLBACK}.service {ROLLBACK}.timer", check=False)
-    ssh(pve, f"systemd-run --unit={ROLLBACK} --on-active=25min /bin/sh -c "
-             f"'qm stop {vmid} --skiplock 1; qm rollback {vmid} {snap}; qm start {vmid}'")
-    started = False
     try:
-        flash(host, image, ver)
-        started = True
-        if not wait_for_version(host, ver, minutes=10):
-            raise JobFailed(f"router did not come back on {ver}")
-        finish_openwrt("router", "router")
-        failures = check_all(CFG["router_checks"], minutes=5)
-        if failures:
-            raise JobFailed("after the upgrade: " + "; ".join(failures))
+        green("clean")                    # the fallback of the previous upgrade
+        green("create")
+        green("upgrade")
+        run(["make", "router-green"], timeout=1800)
+        note = re.search(r"^NOTE: .*$", green("compare")[1], re.M)
+        if note:
+            ctx["notes"].append(note.group(0)[6:])
     except Exception:
-        if not started:      # nothing was flashed: just disarm and drop the snapshot
-            ssh(pve, f"systemctl stop {ROLLBACK}.timer; qm delsnapshot {vmid} {snap}", check=False)
-            raise
-        log("router upgrade failed - rolling back to the snapshot now")
-        ctx["notes"].append(rollback_router(host, pve, old))
+        ctx["notes"].append("The live router was not touched; the new one failed its tests off to the side.")
         raise
-    # Must succeed: a timer left running would undo a good upgrade.
-    ssh(pve, f"systemctl stop {ROLLBACK}.timer")
-    # keep only this snapshot from the runner (the previous one is no longer needed)
-    rc, out = ssh(pve, f"qm listsnapshot {vmid}", check=False)
-    for old in set(re.findall(r"\b(runner_\w+)", out)) - {snap}:
-        ssh(pve, f"qm delsnapshot {vmid} {old}", check=False, timeout=300)
-    ctx["notes"].append(f"router on {ver} (snapshot {snap} kept for a manual rollback)")
+
+    green("flip", str(CONFIRM_SECONDS))
+    state = flip_result(("WAITING", "RESULT"), minutes=10)
+    if not state.startswith("WAITING"):
+        raise JobFailed(f"swap failed: {state or 'no word from the E5 - check the router VMs on its console'}")
+    failures = []
+    if f"DISTRIB_RELEASE='{ver}'" not in ssh(host, release, check=False, timeout=30)[1]:
+        failures.append(f"the live router is not on {ver}")
+    failures += check_all(CFG["router_checks"], minutes=2)
+    told = tell_e5("reject" if failures else "confirm")
+    log(f"told the E5: {'reject' if failures else 'confirm'} ({'ok' if told else 'no answer'})")
+    state = flip_result(("RESULT",), minutes=25)   # longer than the E5 waits for us
+    if failures or state != "RESULT: green is live":
+        ctx["notes"].append(state or "No word from the E5 - check the router VMs on its console")
+        raise JobFailed("after the swap: " + ("; ".join(failures) or "not confirmed in time"))
+    ctx["notes"].append(f"router on {ver}; the old one is kept, switched off, until the next upgrade")
 
 
 KINDS = {"deploy": do_deploy, "images": do_images, "aps": do_aps, "router": do_router}
@@ -540,8 +545,8 @@ def supervised(device, reflash=False):
     head = sync_repo()
     log(f"supervised run: {device}, repo at {head[:10]}")
     job = next(j for j in CFG["jobs"] if j["kind"] == kind)
-    if reflash and kind != "aps":
-        sys.exit("reflash is for the access points only")
+    if reflash and kind == "images":
+        sys.exit("reflash is for the router and the access points")
     ctx = {"notes": [], "only": device, "reflash": reflash}
     try:
         KINDS[kind](job, ctx)

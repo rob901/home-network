@@ -130,14 +130,16 @@ fmt:
 validate:
 	$(TOFU) validate
 
+# The router's VM ID changes with each blue/green upgrade: look it up first.
+ROUTER_ID = $(if $(filter core,$(STACK)),id=$$(tools/router-adopt.sh) && TF_VAR_router_vm_id=$$id)
 plan:  ## extra args: make plan ARGS='-replace=...'
-	$(TOFU) plan -out=tfplan $(ARGS)
+	$(ROUTER_ID) $(TOFU) plan -out=tfplan $(ARGS)
 
 apply:
 	$(TOFU) apply tfplan
 
 router-rebuild-plan:  ## DESTROYS router VM config; re-run Ansible afterwards
-	$(TOFU) plan -out=tfplan \
+	$(ROUTER_ID) $(TOFU) plan -out=tfplan \
 	  -replace=proxmox_virtual_environment_file.openwrt_image \
 	  -replace=proxmox_virtual_environment_vm.router
 
@@ -169,9 +171,13 @@ router:
 
 # Blue/green (tools/router-green.sh): the same config, applied to the green
 # copy through the E5. Connection sharing is off so this can never reuse a
-# connection to the live router (both answer on 192.168.109.1).
+# connection to the live router (both answer on 192.168.109.1). Includes the
+# app's status/blocking commands (an upgrade wipes them), so green is complete
+# before it goes live.
+GREEN_ARGS = -e '{"ansible_ssh_args": "-o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes", "ansible_ssh_common_args": "-o ProxyCommand=\"ssh -i $(SSH_KEY) -o BatchMode=yes root@192.168.109.2 ip netns exec green nc %h %p\""}'
 router-green:
-	$(ANSIBLE) playbooks/router.yml --diff -e '{"ansible_ssh_args": "-o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes", "ansible_ssh_common_args": "-o ProxyCommand=\"ssh -i $(SSH_KEY) -o BatchMode=yes root@192.168.109.2 ip netns exec green nc %h %p\""}'
+	$(ANSIBLE) playbooks/router.yml --diff $(GREEN_ARGS)
+	$(ANSIBLE) playbooks/openwrt-status.yml --diff --limit router $(GREEN_ARGS)
 
 router-metrics:  ## only the router's stats parts (device names collector) - no network changes
 	$(ANSIBLE) playbooks/router.yml --diff --tags router-metrics
@@ -192,7 +198,7 @@ openwrt-status:  ## the app's status/blocking commands on the router + APs (an u
 # One firmware upgrade now, by the update runner, armed or not. DEVICE=images
 # builds the images first. It runs on admin-services on its own: Ctrl-C or a
 # lost connection only stops the log here (firmware-log picks it up again).
-# REFLASH=1: also when an AP is on that version already (to test an image).
+# REFLASH=1: also when the device is on that version already (to test an image or the process).
 # Address from private.yml (admin_services_vm), like Ansible: its host key is known by address.
 ADMIN_HOST ?= admin@$(shell awk '/^admin_services_vm:/{f=1;next} f&&$$1=="ip:"{print $$2;exit}' $(HOMENET_PRIVATE))
 DEVICE ?=
