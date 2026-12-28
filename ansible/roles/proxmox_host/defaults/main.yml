@@ -12,3 +12,8 @@ proxmox_repo_url: http://download.proxmox.com/debian
 proxmox_uplink: nic0
 proxmox_uplink_vids_file: /etc/network/interfaces.d/homenet-e5-only-vlans
 proxmox_vlan_rollback_seconds: 180
+
+# Bridges the E5 only switches for VMs and has no business on: the modem side
+# and server-network. No IPv4 there, and IPv6 off too, or the E5 gives itself
+# addresses on them and is reachable past the router's firewall.
+proxmox_no_ipv6_bridges: [vmbr1, vmbr2]

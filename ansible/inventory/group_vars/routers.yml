@@ -60,6 +60,13 @@ router_tripwire_networks: [guest, servers]
 # router hasn't heard on that network in 30 days raises an alert.
 router_unwatched_networks: [guest]
 
+# Internet traffic record (traffic.nft + homenet_traffic.lua; Internet security
+# dashboard): for these networks the router notes which device talked to which
+# internet address and port, and how much - not what was said. Counting only.
+# Infrastructure and servers; people's devices (guest, admin Wi-Fi) are left out.
+router_record_networks: [lan, servers, adminnet]
+router_record_max_entries: 4096   # per network and direction; when full, new addresses aren't recorded
+
 # Admin VPN (WireGuard on the router). Off unless private.yml has
 # `private_vpn` (subnet, port, endpoint, peers - see private.example.yml).
 # Keys: secrets.sops.yaml holds vpn_router_private_key and, per device,

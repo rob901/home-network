@@ -121,6 +121,34 @@
   ansible.builtin.command: systemctl stop {{ vlan_apply.stdout_lines[-1] }}.timer
   when: vlan_apply is changed
 
+# ---- no IPv6 for the E5 itself on the VM-only bridges ----
+# Linux gives every interface an IPv6 address by itself, so the web UI and SSH
+# answered on the modem side and on server-network, past the router. Only the
+# E5's own addresses go; the VMs' traffic through the bridges is untouched.
+# udev applies the file to each bridge as it appears (boot, ifreload).
+- name: No IPv6 addresses on the VM-only bridges
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-homenet-bridges.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/proxmox_host)
+      {% for b in proxmox_no_ipv6_bridges %}
+      net.ipv6.conf.{{ b }}.disable_ipv6 = 1
+      {% endfor %}
+  register: bridge_ipv6
+
+- name: Bridge IPv6 setting applied now
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-homenet-bridges.conf
+  when: bridge_ipv6 is changed and not ansible_check_mode
+
+- name: The E5 has no address on the VM-only bridges
+  ansible.builtin.command: "ip -o addr show dev {{ item }}"
+  loop: "{{ proxmox_no_ipv6_bridges }}"
+  register: bridge_addrs
+  changed_when: false
+  failed_when: bridge_addrs.stdout | trim | length > 0
+  when: not ansible_check_mode
+
 # ---- SSH: keys only ----
 # Root could log in with a password, so anyone who reached port 22 could
 # guess at it. Keys only now (Ansible, the update runner and your Mac all

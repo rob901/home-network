@@ -781,7 +781,66 @@ wan_use["options"]["legend"]["displayMode"] = "table"
 wan_use["options"]["legend"]["placement"] = "right"
 home["panels"].insert(0, link(wan_use, "homenet-line", "Internet line"))
 
+# ------------------------------------------------------------ Internet security
+# The router's homenet_traffic counters (homenet_traffic.lua): what knocks from
+# outside, whether anything got in, and where the servers connect to.
+pid[0] = 0
+SEC = "homenet_security_"
+PORTS = {"22": "SSH", "23": "Telnet", "25": "Mail", "53": "DNS", "80": "Web", "123": "Time", "443": "Web (HTTPS)", "445": "Windows sharing",
+         "853": "Encrypted DNS", "1433": "SQL Server", "3306": "MySQL", "3389": "Remote Desktop", "5060": "Internet phone (SIP)", "5432": "PostgreSQL",
+         "5900": "Screen sharing (VNC)", "6379": "Redis", "8006": "Proxmox", "8080": "Web (8080)", "8443": "Web (8443)"}
+port_names = by_name("Port", {"id": "mappings", "value": [
+    {"type": "value", "options": {k: {"text": f"{k}  {v}"} for k, v in PORTS.items()}}]})
+
+def sec_table(title, x, y, w, h, targets, desc, order, names, overrides, sort, empty):
+    return panel("table", title, x, y, w, h, [tq(t) for t in targets], desc,
+        {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": empty}, overrides,
+        {"showHeader": True, "cellHeight": "sm", "sortBy": [{"displayName": sort, "desc": True}]},
+        transformations=[{"id": "merge", "options": {}}, {"id": "organize", "options": {
+            "excludeByName": {"Time": True}, "indexByName": {k: i for i, k in enumerate(order)}, "renameByName": names}}])
+
+out_by = "name, network, dest, proto, port"
+# Entries expire on the router after a quiet day, so a total is "since it was
+# last quiet for a day". The down query is limited to the rows of the up one.
+out_up = f'topk(200, sum by ({out_by}) (max_over_time({SEC}out_bytes_total{{dir="up"}}[$__range])))'
+out_down = f'sum by ({out_by}) (max_over_time({SEC}out_bytes_total{{dir="down"}}[$__range])) and on ({out_by}) {out_up}'
+seen = f'max by (name, dest) (max_over_time({SEC}out_bytes_total{{dir="up"}}[1d]))'
+
+security = dashboard("homenet-security", "Internet security", "What the internet tries, whether anything got in, and where the servers connect to.", [
+    stat("Let in from the internet (24 h)", 0, 0, 6, 4, f"round(sum(increase({SEC}wan_let_in_packets_total[24h])))",
+         "New connections from outside that got past the firewall, other than the VPN port, DHCP and ping. Nothing is open, so this should always be 0; "
+         "anything else also sends an urgent alert.", unit="none", steps=[(None, GOOD), (1, CRIT)], decimals=0,
+         mappings=[{"type": "value", "options": {"0": {"text": "✓ None"}}},
+                   {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]),
+    stat("Refused (24 h)", 6, 0, 6, 4, f"round(increase({SEC}wan_refused_packets_total[24h]))",
+         "Connection attempts from the internet that the router refused. Mostly bots that scan every address on the internet: normal, not aimed at you.", decimals=0),
+    stat("Senders in the last hour", 12, 0, 6, 4, f"{SEC}wan_refused_sources", "Different internet addresses that were refused in the last hour.", decimals=0),
+    stat("Addresses the servers use (24 h)", 18, 0, 6, 4, f'count(count by (dest) (max_over_time({SEC}out_bytes_total{{dir="up"}}[1d]))) or vector(0)',
+         "Different internet addresses that management, server-network and admin-network devices connected to.", decimals=0),
+    ts("Refused attempts per minute", 0, 4, 24, 7, [{"expr": f"rate({SEC}wan_refused_packets_total[5m]) * 60", "legendFormat": "Refused"}],
+       "none", "5 min average. A steady trickle is normal; a tall spike is somebody scanning this address.", colors=[("Refused", BLUE)], minv=0, decimals=1),
+    sec_table("Ports they try", 0, 11, 12, 10, [f"topk(20, max by (proto, port) (max_over_time({SEC}wan_refused_port_packets_total[$__range])))"],
+              "What the bots look for, in the time range shown (the 40 busiest ports are recorded; each counts until nobody has tried it for a day). All refused.",
+              ["port", "proto", "Value"], {"port": "Port", "proto": "Type", "Value": "Attempts"}, [port_names], "Attempts", "Nothing yet"),
+    sec_table("Busiest senders", 12, 11, 12, 10, [f"topk(20, max by (addr) (max_over_time({SEC}wan_refused_source_packets_total[$__range])))"],
+              "Internet addresses with the most refused attempts in one go (counted until quiet for an hour).",
+              ["addr", "Value"], {"addr": "Address", "Value": "Attempts"}, [], "Attempts", "Nothing yet"),
+    ts("Addresses used per device (24 h)", 0, 21, 12, 8, [{"expr": f"count by (name) ({seen})", "legendFormat": "{{name}}"}], "none",
+       "How many different internet addresses each device connected to in the past day. A sudden jump is worth a look.", minv=0, decimals=0),
+    ts("Recording space used", 12, 21, 12, 8, [{"expr": f"max by (network) ({SEC}out_entries)", "legendFormat": "{{network}}"}], "none",
+       "The router keeps up to 4096 connections per network and direction. At the dashed line it is full and new ones are not recorded.", lines=[4096], minv=0, decimals=0),
+    sec_table("Where the servers connect to", 0, 29, 24, 16, [out_up, out_down],
+              "Which device talked to which internet address, and how much, in the time range shown (top 200 by data sent). Addresses only: "
+              "Pi-hole's query log has the site names. Phones, laptops on Wi-Fi and guests are not recorded.",
+              ["name", "network", "dest", "port", "proto", "Value #A", "Value #B"],
+              {"name": "Device", "network": "Network", "dest": "Internet address", "port": "Port", "proto": "Type", "Value #A": "Sent", "Value #B": "Received"},
+              [port_names, by_name("Sent", {"id": "unit", "value": "bytes"}), by_name("Received", {"id": "unit", "value": "bytes"})], "Sent", "Nothing recorded yet"),
+])
+for p_ in security["panels"]:  # one colour per line, whatever devices show up
+    if p_["title"] in ("Addresses used per device (24 h)", "Recording space used"):
+        p_["fieldConfig"]["defaults"]["color"] = {"mode": "palette-classic"}
+
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash)):
+for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash), ("internet-security.json", security)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

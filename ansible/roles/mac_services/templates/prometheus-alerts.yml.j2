@@ -156,6 +156,18 @@ groups:
         annotations:
           summary: "{% raw %}{{ $labels.network }}: {{ with $labels.name }}{{ . }} {{ end }}{{ $labels.addr }} tried {{ if eq $labels.target \"router\" }}the router's ports{{ else }}to reach another network{{ end }} ({{ $value | printf \"%.0f\" }} blocked in 5 min{{ if gt $value 50.0 }}, looks like a scan{{ end }}){% endraw %}"
 
+      # The internet got in: a new connection from outside passed the firewall
+      # on anything but the VPN port, DHCP or ping. Nothing is open, so this
+      # means a port was opened (by mistake or not).
+      - alert: LetIn
+        expr: sum by (target) (increase(homenet_security_wan_let_in_packets_total[5m])) > 0
+        labels:
+          host: Security
+          kind: event
+          priority: "5"
+        annotations:
+          summary: "{% raw %}a connection from the internet got past the firewall to {{ if eq $labels.target \"router\" }}the router{{ else }}a device inside{{ end }} (ports: Internet security dashboard){% endraw %}"
+
       # Failed logins (keys only on SSH, so none in normal use). Router: no
       # host label; it is named here.
       - alert: LoginFailures

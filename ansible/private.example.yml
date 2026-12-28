@@ -37,7 +37,7 @@ private_firewall_forwardings:
   - { src: admin, dest: servers }
   - { src: admin, dest: wan }
   - { src: admin, dest: adminnet }      # you -> dashboard, Pi-hole page
-  - { src: adminnet, dest: lan }        # dashboard + update runner -> APs, Proxmox
+  # adminnet -> lan: only admin-services, see Allow-management-admin-services below
   - { src: adminnet, dest: servers }    # ntfy, collectors, metrics push
   - { src: adminnet, dest: wan }        # updates, Pi-hole upstream DNS, modem
 
@@ -45,6 +45,7 @@ private_firewall_forwardings:
 # dest_port, target). No dest = to the router itself.
 private_firewall_rules:
   - { name: Allow-SSH-admin-services, src: adminnet, src_ip: 10.10.98.5, dest_port: 22 }   # dashboard + runner read the router
+  - { name: Allow-management-admin-services, src: adminnet, src_ip: 10.10.98.5, dest: lan, proto: all }   # dashboard + runner -> APs, Proxmox; Pi-hole has no way in
 
 # Wi-Fi network names for the public networks (passwords: <name>_wifi_password
 # in secrets.sops.yaml).

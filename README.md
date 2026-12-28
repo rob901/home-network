@@ -89,8 +89,12 @@ router: `aps: false` keeps it off the APs and the mesh, there is no SSID, and
 `dhcp: false` turns DHCP off. Keeping the VMs off the Wi-Fi VLAN means the
 router's firewall sits between your devices and them (devices on the same
 VLAN talk directly, past the router). Its zone takes DHCP/DNS/ping from the
-router plus single-port rules (`private_firewall_rules`), e.g. SSH from
-admin-services for the dashboard and update runner.
+router plus rules for one host (`private_firewall_rules`): SSH to the router
+and access to management, both for admin-services only (dashboard and update
+runner). Pi-hole can't open anything in management. The two VMs share a
+network, so the router can't separate them: admin-services itself refuses
+connections from its own network (`homenet-neighbours-firewall`,
+`roles/admin_services`), because the Homenet app's API has no login.
 
 **Telling a new session (or future you) about it:** "The admin network is
 defined in `~/.config/home-network/private.yml` (VLAN/subnet/firewall) with
@@ -533,6 +537,7 @@ receiver in `alertmanager.yml.j2`).
 | --- | --- | --- |
 | New device | the router hears a MAC on a network it hasn't seen there for 30 days. Every network except those in `router_unwatched_networks` (guest) | 5 on management / admin-network, 4 others |
 | Blocked connections (tripwire) | a device on a network in `router_tripwire_networks` (guest, servers) opens a connection the firewall refuses: to the router's own ports beyond DHCP/DNS/NTP/ping, or into another network inside. Nothing there does that in normal use | 4; 5 for 50+ in 5 min (a scan) |
+| Let in | a connection from the internet gets past the firewall (anything but the VPN port, DHCP, ping). Nothing is open, so a port was opened | 5 |
 | Failed logins | a failed SSH login on the router, an AP, the E5, a VM or the Mac mini (keys only, so never in normal use), or a failed E5 web UI login | 4 |
 | Lookalike network | an AP's hourly scan hears one of our Wi-Fi names (or a near copy: case, spaces, punctuation) from a radio that isn't ours (a fake "evil twin" network) | 5 admin, 4 guest |
 
@@ -542,6 +547,16 @@ the counting-only nft table `inet homenet_security`) and `homenet_logins.lua`
 on the Mac mini the unified log, `health-metrics.sh.j2`);
 on the APs `homenet-airscan` (cron, one AP at a time: :05, :20, :35, :50) and
 `homenet_wifi_lookalike.lua`. Network names are exported, never the SSIDs.
+
+**Internet security dashboard** (Grafana): what the internet tries (refused
+attempts, ports, senders), whether anything got in, and where the servers
+connect to. The router counts all of it in its own nftables table
+(`inet homenet_traffic`, `traffic.nft.j2` + `homenet_traffic.lua`,
+`make router-metrics`), which never blocks anything. Outgoing connections
+(device, internet address, port, bytes) are recorded for
+`router_record_networks` only: management, server-network and admin-network,
+not guest or the admin Wi-Fi. Kept 30 days in Prometheus. Site names are in
+Pi-hole's query log.
 
 **Silencing** (planned work):
 `docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093 silence add host=e5 --duration=1h --comment=...`

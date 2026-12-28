@@ -318,12 +318,77 @@
   when: not ansible_check_mode
   tags: [router-metrics]
 
-- name: Security collectors (tripwire, new devices, failed logins)
+# Internet traffic (router_record_networks in group_vars/routers.yml): attempts
+# from outside, anything let in, and where the servers connect to.
+- name: Recorded networks resolved to router devices
+  ansible.builtin.set_fact:
+    _record_networks: >-
+      {%- set out = [] -%}
+      {%- if mgmt.name in router_record_networks -%}
+      {%- set _ = out.append({'name': mgmt.name, 'dev': mgmt.device,
+            'label': (wired_network_labels | default({}))[mgmt.name] | default('management')}) -%}
+      {%- endif -%}
+      {%- for n in all_networks if n.name in router_record_networks -%}
+      {%- set dev = ('br-' ~ n.name) if (n.vlan is defined and n.device is defined)
+                    else (n.device if n.device is defined else mgmt.device ~ '.' ~ n.vlan) -%}
+      {%- set wired = (router_wired_networks | default([])) | selectattr('name', 'equalto', n.name) | map(attribute='label') | first | default(n.name) -%}
+      {%- set _ = out.append({'name': n.name, 'dev': dev, 'label': (wired_network_labels | default({}))[n.name] | default(wired)}) -%}
+      {%- endfor -%}
+      {{ out }}
+  tags: [router-metrics]
+
+- name: Recorded networks list
+  ansible.builtin.copy:
+    dest: /etc/homenet/record-networks
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/openwrt_router): <network> <label>
+      {% for n in _record_networks %}
+      {{ n.name }} {{ n.label }}
+      {% endfor %}
+  tags: [router-metrics]
+
+# The table names the VPN port (private.yml), so its diff is not shown.
+- name: Internet traffic counters (nft table)
+  ansible.builtin.template:
+    src: traffic.nft.j2
+    dest: /etc/homenet/traffic.nft
+    mode: "0600"
+  register: traffic_nft
+  diff: false
+  tags: [router-metrics]
+
+- name: Internet traffic counters loaded at boot
+  ansible.builtin.copy:
+    src: homenet-traffic.init
+    dest: /etc/init.d/homenet-traffic
+    mode: "0755"
+  tags: [router-metrics]
+
+- name: Internet traffic counters service enabled
+  ansible.builtin.service:
+    name: homenet-traffic
+    enabled: true
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+# Count-only, checked first; reloading resets the counters, so only on change.
+- name: Internet traffic counters loaded
+  ansible.builtin.shell: |
+    if [ "{{ traffic_nft is changed }}" = "True" ] || ! nft list table inet homenet_traffic >/dev/null 2>&1; then
+      nft -c -f /etc/homenet/traffic.nft && nft -f /etc/homenet/traffic.nft && echo loaded
+    fi
+  register: _traffic_load
+  changed_when: "'loaded' in _traffic_load.stdout"
+  when: not ansible_check_mode
+  tags: [router-metrics]
+
+- name: Security collectors (tripwire, new devices, failed logins, internet traffic)
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "/usr/lib/lua/prometheus-collectors/{{ item }}"
     mode: "0644"
-  loop: [homenet_security.lua, homenet_logins.lua, homenet_vpn.lua]
+  loop: [homenet_security.lua, homenet_logins.lua, homenet_vpn.lua, homenet_traffic.lua]
   register: security_collectors
   tags: [router-metrics]
 

@@ -30,6 +30,68 @@
     state: "{{ 'restarted' if iperf_unit.changed else 'started' }}"
     daemon_reload: "{{ iperf_unit.changed }}"
 
+# ---- nothing on its own network may connect to this VM ----
+# The app's API has no login: it trusts whoever the router lets in (the VPN).
+# Neighbours on the same network (Pi-hole) never pass the router, so this VM
+# refuses them itself: new connections from its own subnet, and new IPv6 TCP
+# (every client uses IPv4). Replies to connections this VM opens still work.
+# Its own table and unit: Debian's nftables.service flushes every table.
+- name: nftables
+  ansible.builtin.apt:
+    name: nftables
+
+- name: Neighbour firewall rules
+  ansible.builtin.copy:
+    dest: /etc/homenet-neighbours.nft
+    mode: "0600"
+    content: |
+      # Managed by Ansible (roles/admin_services) - local changes are overwritten
+      table inet neighbours
+      delete table inet neighbours
+      table inet neighbours {
+        chain input {
+          type filter hook input priority 0; policy accept;
+          iifname "lo" accept
+          ct state established,related accept
+          meta l4proto { tcp, udp } ip saddr {{ ansible_facts.default_ipv4.network }}/{{ ansible_facts.default_ipv4.prefix }} counter drop
+          meta nfproto ipv6 meta l4proto tcp counter drop
+          meta nfproto ipv6 udp dport 5201 counter drop
+        }
+      }
+    validate: nft -c -f %s
+  diff: false
+  register: neighbours_nft
+
+- name: Neighbour firewall service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homenet-neighbours-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Refuse connections from other VMs on admin-network
+      # Same ordering as homenet-collectors-firewall (roles/monitoring).
+      DefaultDependencies=no
+      After=local-fs.target
+      Before=network-pre.target shutdown.target
+      Wants=network-pre.target
+      Conflicts=shutdown.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/homenet-neighbours.nft
+      ExecStop=/usr/sbin/nft delete table inet neighbours
+      [Install]
+      WantedBy=multi-user.target
+  register: neighbours_unit
+
+- name: Neighbour firewall active
+  ansible.builtin.systemd_service:
+    name: homenet-neighbours-firewall
+    enabled: true
+    state: "{{ 'restarted' if (neighbours_nft is changed or neighbours_unit is changed) else 'started' }}"
+    daemon_reload: "{{ neighbours_unit is changed }}"
+  when: not ansible_check_mode
+
 # ---- Wi-Fi dashboard (tools/wifi-web) ----
 # Reads the router and APs over SSH with its own restricted key (key.yml);
 # recordings are kept in /var/lib/wifi-web.
