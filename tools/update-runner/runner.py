@@ -210,6 +210,9 @@ def run_health(job):
 
 
 # ---------- job kinds ----------
+BUILDER_REPO = "ghcr.io/openwrt/imagebuilder"
+
+
 def do_deploy(job, ctx):
     run(["make", job["target"]], timeout=job.get("timeout", 3600))
 
@@ -219,6 +222,21 @@ def do_images(job, ctx):
     build_image(["router"])
     for ap in CFG["aps"]:
         build_image(["ap", ap["name"]])
+    remove_old_builders({openwrt_conf(i)["OPENWRT_VERSION"] for i in ("router", "ap")})
+
+
+def remove_old_builders(versions):
+    """Each OpenWrt version brings its own Image Builder (~4 GB for both), and
+    old ones filled the disk (2026-12-27). Only that repository is touched; the
+    finished images in build/ stay. Never fails the job."""
+    try:
+        out = run(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}", BUILDER_REPO], check=False)[1]
+        old = [i for i in out.split() if i.startswith(BUILDER_REPO + ":") and not i.endswith(":<none>")
+               and not any(i.endswith(f"-v{v}") for v in versions)]
+        if old:
+            run(["docker", "image", "rm", *old], check=False)
+    except Exception as e:  # noqa: BLE001
+        log(f"old image builders not removed: {e}")
 
 
 def build_image(args, tries=3):

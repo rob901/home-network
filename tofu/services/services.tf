@@ -67,7 +67,7 @@ module "admin_services" {
   ssh_public_key = local.ssh_public_key
   cores          = 2
   memory_mb      = 4096 # router image build pads a 2 GB rootfs in RAM
-  disk_gb        = 16
+  disk_gb        = 32   # image builds: a toolkit per OpenWrt version + several GB while building (16 filled up 2026-12-27)
   startup_order  = 3
 }
 
