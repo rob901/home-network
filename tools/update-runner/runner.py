@@ -19,8 +19,8 @@ rollouts. Then health checks, and the result goes to ntfy. A failed job keeps
 its last good commit, so it is tried again in its next slot.
 
 A job's first run only records where the repo is (nothing deployed).
-Firmware jobs (APs, router) stay "not armed" until their first supervised
-run: they build and report, but flash nothing. That first run is `supervised`.
+Firmware jobs (APs, router) can be switched off (runner_firmware_armed): then
+they report, but flash nothing. `supervised` works either way.
 
 Health jobs (kind "health", e.g. the 05:45 morning check) watch no files and
 run on every slot run: their checks must pass, else one ntfy alert lists what
@@ -304,7 +304,7 @@ def do_aps(job, ctx):
     conf = openwrt_conf("ap")
     ver, profile = conf["OPENWRT_VERSION"], conf["PROFILE"]
     done = []
-    for ap in CFG["aps"]:     # leaves first: a failure stops before the wired AP
+    for ap in CFG["aps"]:     # in runner_ap_order: a failure stops the rollout
         if ctx.get("only") and ap["name"] != ctx["only"]:
             continue
         rc, cur = ssh(ap["host"], "cat /etc/openwrt_release", check=False, timeout=30)

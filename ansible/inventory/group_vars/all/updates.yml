@@ -83,12 +83,14 @@ runner_majors_slot: nightly         # where open Renovate PRs are checked
 # (renovate.json, auto-merge on 2026-12-17). "all" = alert on every open PR.
 runner_pr_alerts: major
 
-# Firmware rollouts flash nothing until armed (after their first supervised run).
-runner_firmware_armed: false
+# Router and AP upgrades run on their own (armed after the supervised runs of
+# 2026-12-27). false: build the images and report, but flash nothing.
+runner_firmware_armed: true
 
-# Access points, upgraded one at a time: mesh leaves first, the wired AP last,
-# so a failure stops the rollout before the AP the others depend on.
-runner_ap_order: [ap4, ap3, ap2, ap1]
+# Access points, upgraded one at a time; a failure stops the rollout. ap3 first:
+# it is the easiest to reach with a cable if an upgrade goes wrong. The wired
+# AP, which the others depend on, last.
+runner_ap_order: [ap3, ap2, ap4, ap1]
 
 runner_jobs:
   - name: mac
