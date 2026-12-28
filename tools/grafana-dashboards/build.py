@@ -226,6 +226,9 @@ HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", 
 # against every other colour (normal-vision ΔE >= 15, colour-blind >= 8)
 hcolors = [{"matcher": {"id": "byRegexp", "options": f"^{h}( .*)?$"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]} for h, c in HOST_COLORS.items()]
+# PCs that are off at times (always_on: false in monitored_hosts): off is
+# normal, so it is grey, not red, and never counts as a problem.
+OCCASIONAL = "windows-pc"
 H = 'host=~"$host"'
 LBL = "host, zone, os, role"
 
@@ -239,14 +242,20 @@ def tbl_q(expr, name):
 
 pct_cell = {"type": "color-text"}
 pct_steps = {"mode": "absolute", "steps": [{"color": "text", "value": None}, {"color": WARN, "value": 80}, {"color": CRIT, "value": 90}]}
-overview = panel("table", "All hosts", 0, 0, 24, 6, [
-    tbl_q(f"time() - max by ({LBL}) (max_over_time(host:last_report:timestamp[1d]))", "Status"),
+# Tall enough for every host without scrolling: 36 px per row plus the title and
+# header, in grid steps of 38 px. Everything below moves down by the same.
+TABLE_H = -(-(36 * len(HOST_COLORS) + 104) // 38)
+overview = panel("table", "All hosts", 0, 0, 24, TABLE_H, [
+    tbl_q(f'time() - max by ({LBL}) (max_over_time(host:last_report:timestamp{{host!~"{OCCASIONAL}"}}[1d])) '
+          f'or time() - max by ({LBL}) (max_over_time(host:last_report:timestamp{{host=~"{OCCASIONAL}"}}[30d])) <= 180 '
+          f'or max by ({LBL}) (max_over_time(host:last_report:timestamp{{host=~"{OCCASIONAL}"}}[30d])) * 0 - 1', "Status"),
     tbl_q(f"100 * host:cpu_used:ratio", "CPU"),
     tbl_q(f"100 * host:memory_used:ratio", "Memory"),
     tbl_q(f"100 * max by ({LBL}) (host:filesystem_used:ratio)", "Fullest disk"),
     tbl_q(f"100 * max by ({LBL}) (node_lvm_thin_data_used_ratio)", "VM disk pool"),
     tbl_q("host:uptime:seconds", "Uptime"),
-], "One row per monitored host. Status: when it last reported (a host that stops reporting stays listed for a day). "
+], "One row per monitored host. Click a host to show only that one in the graphs below; "
+   "the link in this panel's corner brings them all back. Status: when it last reported (a host that stops reporting stays listed for a day). Off: a PC that isn't always on. "
    "Percentages turn yellow at 80% and red at 90%. VM disk pool: Proxmox's thin pool (if it fills, VMs stop).",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
     [{"matcher": {"id": "byName", "options": n}, "properties": [
@@ -254,8 +263,11 @@ overview = panel("table", "All hosts", 0, 0, 24, 6, [
         {"id": "custom.cellOptions", "value": pct_cell}, {"id": "color", "value": {"mode": "thresholds"}}]}
      for n in ("CPU", "Memory", "Fullest disk", "VM disk pool")] +
     [{"matcher": {"id": "byName", "options": "Uptime"}, "properties": [{"id": "unit", "value": "dtdurations"}]},
+     {"matcher": {"id": "byName", "options": "Host"}, "properties": [{"id": "links", "value": [
+        {"title": "Show only ${__value.raw}", "url": "/d/homenet-hosts?var-host=${__value.raw}&${__url_time_range}"}]}]},
      {"matcher": {"id": "byName", "options": "Status"}, "properties": [
         {"id": "mappings", "value": [
+            {"type": "value", "options": {"-1": {"text": "○ Off", "color": GRAY}}},
             {"type": "range", "options": {"from": 0, "to": 180, "result": {"text": "✓ Reporting", "color": GOOD}}},
             {"type": "range", "options": {"from": 180, "to": 1e12, "result": {"text": "✗ No data", "color": CRIT}}}]},
         {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}],
@@ -270,31 +282,42 @@ overview = panel("table", "All hosts", 0, 0, 24, 6, [
                              "Value #B": "CPU", "Value #C": "Memory", "Value #D": "Fullest disk",
                              "Value #E": "VM disk pool", "Value #F": "Uptime"}}}])
 
-temps = ts("E5 temperatures", 12, 22, 12, 8,
-           [{"expr": 'node_hwmon_temp_celsius{host="e5"} * on (host, chip) group_left (chip_name) node_hwmon_chip_names{host="e5"}',
-             "legendFormat": "{{chip_name}}"}], "celsius",
-           "CPU (k10temp), NVMe drive, integrated GPU and the two network chips.",
-           colors=[("CPU", SERIES[0]), ("NVMe drive", SERIES[1]), ("GPU", SERIES[2]), ("Network chip 1", SERIES[3]), ("Network chip 2", "#e24d8b")])
-for raw, nice in (("k10temp", "CPU"), ("nvme", "NVMe drive"), ("amdgpu", "GPU"), ("r8169_0_100:00", "Network chip 1"), ("r8169_0_200:00", "Network chip 2")):
-    temps["fieldConfig"]["overrides"].append({"matcher": {"id": "byName", "options": raw}, "properties": [{"id": "displayName", "value": nice}]})
+overview["links"] = [{"title": "Show all hosts", "url": "/d/homenet-hosts?var-host=$__all&${__url_time_range}"}]
+
+temps = ts("Temperatures", 12, 22, 12, 8,
+           [{"expr": f'node_hwmon_temp_celsius{{host="e5", {H}}} * on (host, chip) group_left (chip_name) node_hwmon_chip_names{{host="e5"}}',
+             "legendFormat": "{{chip_name}}"},
+            {"expr": f'ap:temperature:celsius{{{H}}}', "legendFormat": "{{host}}"},
+            {"expr": f'max by (host) (nvidia_smi_temperature_gpu{{{H}}})', "legendFormat": "{{host}} graphics card"}], "celsius",
+           "Dashed: the E5's CPU, NVMe drive, integrated GPU and two network chips. Solid: each access point's CPU and the Windows PC's graphics card. "
+           "The Mac mini and the VMs don't report any.",
+           colors=[("E5 CPU", SERIES[0]), ("E5 NVMe drive", SERIES[1]), ("E5 GPU", SERIES[2]), ("E5 network chip 1", SERIES[3]), ("E5 network chip 2", "#e24d8b")])
+temps["fieldConfig"]["overrides"] += hcolors
+temps["fieldConfig"]["defaults"]["noValue"] = "This host reports no temperatures"
+for raw, nice in (("k10temp", "E5 CPU"), ("nvme", "E5 NVMe drive"), ("amdgpu", "E5 GPU"), ("r8169_0_100:00", "E5 network chip 1"), ("r8169_0_200:00", "E5 network chip 2")):
+    temps["fieldConfig"]["overrides"].append({"matcher": {"id": "byName", "options": raw}, "properties": [
+        {"id": "displayName", "value": nice}, {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}]})
 
 hosts = dashboard("homenet-hosts", "Hosts", "CPU, memory and storage for every monitored host (server-network: read directly; management: pushed by the host's own agent, which also reads the APs).", [
     overview,
     host_ts("CPU used", 0, 6, 12, 8, f'100 * host:cpu_used:ratio{{{H}}}', "percent", "All cores together, 5 min average.", maxv=100),
     host_ts("Memory used", 12, 6, 12, 8, f'100 * host:memory_used:ratio{{{H}}}', "percent",
-            "Linux: everything not available (dropped cache counts as free). macOS: as Activity Monitor's Memory Used.", maxv=100),
+            "Linux: everything not available (dropped cache counts as free). macOS: as Activity Monitor's Memory Used. Windows: everything not available.", maxv=100),
     host_ts("Storage used", 0, 14, 12, 8, f'100 * host:filesystem_used:ratio{{{H}}}', "percent",
             "Each real filesystem. Dashed: 90%.", legend="{{host}} {{mountpoint}}", lines=[90], maxv=100),
     host_ts("Storage free", 12, 14, 12, 8,
             f'host:filesystem_size:bytes{{{H}}} * (1 - host:filesystem_used:ratio{{{H}}})', "bytes",
             "Space left on each filesystem.", legend="{{host}} {{mountpoint}}"),
     ts("E5 VM disk pool (LVM-thin)", 0, 22, 12, 8,
-       [{"expr": '100 * node_lvm_thin_data_used_ratio{host="e5"}', "legendFormat": "Data"},
-        {"expr": '100 * node_lvm_thin_metadata_used_ratio{host="e5"}', "legendFormat": "Metadata"}], "percent",
+       [{"expr": f'100 * node_lvm_thin_data_used_ratio{{{H}}}', "legendFormat": "Data"},
+        {"expr": f'100 * node_lvm_thin_metadata_used_ratio{{{H}}}', "legendFormat": "Metadata"}], "percent",
        "Proxmox keeps the VMs' disks in this pool; disks only take space as they fill, so the pool can run out even though each VM disk looks fine. If data or metadata reaches 100%, VMs stop. Dashed: 80%.",
        colors=[("Data", BLUE), ("Metadata", BLUE_LIGHT)], lines=[80], minv=0, maxv=100),
     temps,
 ])
+for p_ in hosts["panels"][1:]:
+    p_["gridPos"]["y"] += TABLE_H - 6
+hosts["panels"][5]["fieldConfig"]["defaults"]["noValue"] = "Only the E5 has one"
 hosts["templating"] = {"list": [{
     "name": "host", "label": "Host", "type": "query", "datasource": DS,
     "query": {"query": "label_values(host:uptime:seconds, host)", "refId": "host"},
@@ -664,7 +687,9 @@ def ok_stat(title, x, y, expr, key, desc, ok_text, bad_text, warn_at=1, crit_at=
              mappings=[{"type": "value", "options": {"0": {"text": ok_text}}}], decimals=0)
     return to(p, key) if key else p
 
-NOT_AP = 'role!="ap"'
+NOT_AP = f'role!="ap", host!~"{OCCASIONAL}"'
+# A PC going off or on is news, not a problem (alerts HostOffline / HostOnline).
+PROBLEM = 'kind!="heartbeat", alertname!~"HostOffline|HostOnline"'
 since = lambda sel: f"(time() - max by (host) (max_over_time(host:last_report:timestamp{{{sel}}}[1d])))"
 # Modem signal checks, one bit each, so the tile can name what is wrong
 # (a plain count said "2 out of range" without saying which).
@@ -692,12 +717,12 @@ def signal_stat(x, y):
              steps=[(None, GOOD), (1, WARN)], mappings=[{"type": "value", "options": names}], decimals=0)
     return to(p, "modem")
 
-problems = ok_stat("Problems now", 0, 0, 'count(ALERTS{alertstate="firing", kind!="heartbeat"}) or vector(0)', None,
+problems = ok_stat("Problems now", 0, 0, f'count(ALERTS{{alertstate="firing", {PROBLEM}}}) or vector(0)', None,
     "Alerts firing now (the same ones that go to your phone). The list is below.",
     "✓ All clear", "firing", warn_at=1, crit_at=1)
 alerts_tbl = panel("table", "Alerts firing now", 0, 8, 8, 9,
-    [tq('max by (alertname, host, priority) (ALERTS_FOR_STATE{kind!="heartbeat"}) * 1000 and on (alertname, host) '
-        'max by (alertname, host) (ALERTS{alertstate="firing", kind!="heartbeat"})')],
+    [tq(f'max by (alertname, host, priority) (ALERTS_FOR_STATE{{{PROBLEM}}}) * 1000 and on (alertname, host) '
+        f'max by (alertname, host) (ALERTS{{alertstate="firing", {PROBLEM}}})')],
     "Every alert firing now, newest first. Empty = nothing wrong. They also go to your phone (ntfy).",
     {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": "✓ Nothing wrong right now"},
     [by_name("Since", {"id": "unit", "value": "dateTimeFromNow"})],
@@ -740,7 +765,7 @@ home = dashboard("homenet-home", "Home", "Is everything OK? One tile per area; c
     signal_stat(20, 0),
     # row 2: the house
     ok_stat("Hosts", 0, 4, f"count({since(NOT_AP)} > 300) or vector(0)", "hosts",
-            "Servers and VMs that stopped reporting (5 min or more).", "✓ All reporting", "not reporting", crit_at=1),
+            "Servers and VMs that stopped reporting (5 min or more). PCs that aren't always on don't count.", "✓ All reporting", "not reporting", crit_at=1),
     to(stat("Fullest disk", 4, 4, 4, 4, "100 * max(host:filesystem_used:ratio)",
             "The fullest disk on any host. Yellow at 80%, red at 90%.",
             unit="percent", steps=[(None, GOOD), (80, WARN), (90, CRIT)], decimals=0), "hosts"),
@@ -840,7 +865,104 @@ for p_ in security["panels"]:  # one colour per line, whatever devices show up
     if p_["title"] in ("Addresses used per device (24 h)", "Recording space used"):
         p_["fieldConfig"]["defaults"]["color"] = {"mode": "palette-classic"}
 
+# ------------------------------------------------------------ Local AI
+# The Windows PC while it runs AI models: the graphics card (nvidia_gpu_exporter)
+# next to the PC's CPU and memory, and which model was loaded at the time. The
+# model stats are written by the home-ai project as a text file that
+# windows_exporter reads. What it has to write, one line per model it knows:
+#   localai_model_loaded{model="..."}                    1 loaded, 0 not
+#   localai_tokens_generated_total{model="..."}          counters: tokens and
+#   localai_generate_seconds_total{model="..."}          seconds spent on them,
+#   localai_prompt_tokens_total{model="..."}             for the answer and for
+#   localai_prompt_seconds_total{model="..."}            reading the question
+pid[0] = 0
+PC = 'host="windows-pc"'
+G = "nvidia_smi_"
+WAIT = "Waiting for the model stats (home-ai project)"
+hot = [(None, GOOD), (80, WARN), (88, CRIT)]
+
+def ai_ts(title, x, y, w, h, series, unit, desc, colors, **kw):
+    p = ts(title, x, y, w, h, [{"expr": e, "legendFormat": n} for n, e in series], unit, desc, colors=list(zip([n for n, _ in series], colors)), **kw)
+    p["fieldConfig"]["defaults"]["custom"]["spanNulls"] = 120000   # off = a gap, not a line
+    p["options"]["legend"].update({"displayMode": "table", "calcs": ["lastNotNull", "mean", "max"]})
+    return p
+
+# one card reading, averaged over the time each model was loaded
+def while_loaded(expr):
+    return tq(f"avg_over_time((max by (host) ({expr}) * on (host) group_right () (max by (host, model) (localai_model_loaded{{{PC}}}) == 1))[$__range:15s])")
+
+def speed(what, secs):
+    return f"sum by (model) (rate(localai_{what}_total{{{PC}}}[1m])) / (sum by (model) (rate(localai_{secs}_total{{{PC}}}[1m])) > 0)"
+
+model_line = panel("state-timeline", "Model loaded", 0, 4, 24, 4,
+    [{"expr": f"max by (model) (localai_model_loaded{{{PC}}}) == 1", "legendFormat": "{{model}}"}],
+    "Which model was in memory, on the same time axis as the graphs below. The PC unloads a model after 10 minutes without a question.",
+    {"custom": {"fillOpacity": 80, "lineWidth": 0, "spanNulls": False}, "color": {"mode": "fixed", "fixedColor": BLUE}, "noValue": WAIT,
+     "mappings": [{"type": "value", "options": {"1": {"text": "loaded"}}}]}, (),
+    {"showValue": "never", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single"}})
+tokens = ts("Speed (tokens per second)", 0, 24, 12, 8,
+    [{"expr": speed("tokens_generated", "generate_seconds"), "legendFormat": "{{model}} answering"},
+     {"expr": speed("prompt_tokens", "prompt_seconds"), "legendFormat": "{{model}} reading"}],
+    "none", "How fast each model writes its answer, and how fast it reads the question first (usually much faster).", minv=0, decimals=0)
+tokens["fieldConfig"]["defaults"].update({"color": {"mode": "palette-classic"}, "noValue": WAIT})
+per_model = panel("table", "The card while each model was loaded (average)", 12, 24, 12, 8, [
+    while_loaded(f"100 * {G}utilization_gpu_ratio{{{PC}}}"),
+    while_loaded(f"{G}memory_used_bytes{{{PC}}}"),
+    while_loaded(f"{G}power_draw_watts{{{PC}}}"),
+    while_loaded(f"{G}temperature_gpu{{{PC}}}"),
+    while_loaded(f"100 * host:memory_used:ratio{{{PC}}}"),
+], "Averages over the time each model was in memory, in the time range shown. That includes the minutes it sat loaded without a question.",
+    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": WAIT, "decimals": 0},
+    [by_name("Load", {"id": "unit", "value": "percent"}), by_name("Card memory", {"id": "unit", "value": "bytes"}, {"id": "decimals", "value": 1}),
+     by_name("Power", {"id": "unit", "value": "watt"}), by_name("Temperature", {"id": "unit", "value": "celsius"}), by_name("PC memory", {"id": "unit", "value": "percent"})],
+    {"showHeader": True, "cellHeight": "sm"},
+    transformations=[{"id": "merge", "options": {}}, {"id": "organize", "options": {
+        "excludeByName": {"Time": True, "host": True}, "indexByName": {"model": 0},
+        "renameByName": {"model": "Model", "Value #A": "Load", "Value #B": "Card memory", "Value #C": "Power", "Value #D": "Temperature", "Value #E": "PC memory"}}}])
+
+def ai_stat(title, x, expr, desc, unit, steps=None):
+    p = stat(title, x, 0, 4, 4, expr, desc, unit=unit, steps=steps, decimals=0)
+    p["fieldConfig"]["defaults"]["noValue"] = "Off"
+    return p
+
+local_ai = dashboard("homenet-local-ai", "Local AI", "The Windows PC's graphics card and hardware, next to the AI model that was loaded at the time.", [
+    ai_stat("Card load", 0, f"100 * {G}utilization_gpu_ratio{{{PC}}}", "How busy the graphics card is now.", "percent"),
+    ai_stat("Card memory", 4, f"100 * {G}memory_used_bytes{{{PC}}} / {G}memory_total_bytes{{{PC}}}",
+            "How full the card's own memory is. Nearly full is normal with a model loaded: what doesn't fit runs from the PC's memory, which is slower.", "percent"),
+    ai_stat("Card temperature", 8, f"{G}temperature_gpu{{{PC}}}", "The card slows itself down at 95 °C. Yellow from 80, red from 88.", "celsius", hot),
+    ai_stat("Card power", 12, f"{G}power_draw_watts{{{PC}}}", "Its limit is the dashed line in the Power graph.", "watt"),
+    ai_stat("CPU", 16, f"100 * host:cpu_used:ratio{{{PC}}}", "All cores together, 5 min average.", "percent"),
+    ai_stat("PC memory", 20, f"100 * host:memory_used:ratio{{{PC}}}", "The PC's own memory in use.", "percent"),
+    model_line,
+    ai_ts("Load", 0, 8, 12, 8, [("Card", f"100 * {G}utilization_gpu_ratio{{{PC}}}"), ("Card memory traffic", f"100 * {G}utilization_memory_ratio{{{PC}}}"),
+          ("CPU", f"100 * host:cpu_used:ratio{{{PC}}}")], "percent",
+          "Card: share of the time it was working. Memory traffic: share of the time its memory was being read or written. "
+          "High CPU with a half-busy card means part of the model runs on the CPU.", SERIES, minv=0, maxv=100, decimals=0),
+    ai_ts("Memory", 12, 8, 12, 8, [("Card", f"{G}memory_used_bytes{{{PC}}}"), ("Card total", f"{G}memory_total_bytes{{{PC}}}"),
+          ("PC", f"host:memory_used:ratio{{{PC}}} * host:memory_total:bytes{{{PC}}}")], "bytes",
+          "In use on the card (it has 10 GB) and in the PC. A model bigger than the card takes both.", [SERIES[0], GRAY, SERIES[2]], minv=0),
+    ai_ts("Power", 0, 16, 12, 8, [("Card", f"{G}power_draw_watts{{{PC}}}"), ("Limit", f"{G}enforced_power_limit_watts{{{PC}}}")], "watt",
+          "What the graphics card draws, and the most it is allowed to.", [SERIES[0], GRAY], minv=0, decimals=0),
+    ai_ts("Temperature and fan", 12, 16, 12, 8, [("Temperature (left)", f"{G}temperature_gpu{{{PC}}}"), ("Fan (right)", f"100 * {G}fan_speed_ratio{{{PC}}}")], "celsius",
+          "The card's temperature in °C, and its fan speed as a share of full speed.", [SERIES[1], SERIES[0]], minv=0, decimals=0),
+    tokens,
+    per_model,
+    ai_ts("Card clock speed", 0, 32, 12, 7, [("Core", f"{G}clocks_current_graphics_clock_hz{{{PC}}}"), ("Memory", f"{G}clocks_current_memory_clock_hz{{{PC}}}")], "hertz",
+          "It drops when the card is idle. A drop under load means it is held back by heat or its power limit.", SERIES, minv=0),
+    ai_ts("Drives (space used)", 12, 32, 12, 7, [(d, f'100 * host:filesystem_used:ratio{{{PC}, mountpoint="{d}"}}') for d in ("C:", "D:", "E:")], "percent",
+          "The models are on E:. Dashed: 90%.", SERIES, minv=0, maxv=100, lines=[90], decimals=0),
+])
+for p_ in local_ai["panels"]:
+    p_["interval"] = "15s"   # the PC is read every 15 s (the others every minute)
+    for name in ("Card total", "Limit"):
+        if p_["title"] in ("Memory", "Power"):
+            p_["fieldConfig"]["overrides"].append(by_name(name, {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}))
+    if p_["title"] == "Temperature and fan":
+        p_["fieldConfig"]["overrides"].append(by_name("Fan (right)", {"id": "unit", "value": "percent"}, {"id": "custom.axisPlacement", "value": "right"}, {"id": "custom.axisSoftMax", "value": 100}))
+local_ai["time"] = {"from": "now-3h", "to": "now"}
+local_ai["refresh"] = "30s"
+
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash), ("internet-security.json", security)):
+for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash), ("local-ai.json", local_ai), ("internet-security.json", security)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

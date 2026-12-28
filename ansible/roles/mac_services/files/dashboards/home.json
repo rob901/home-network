@@ -181,7 +181,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "count(ALERTS{alertstate=\"firing\", kind!=\"heartbeat\"}) or vector(0)",
+          "expr": "count(ALERTS{alertstate=\"firing\", kind!=\"heartbeat\", alertname!~\"HostOffline|HostOnline\"}) or vector(0)",
           "instant": true
         }
       ],
@@ -916,7 +916,7 @@
       "id": 9,
       "type": "stat",
       "title": "Hosts",
-      "description": "Servers and VMs that stopped reporting (5 min or more).",
+      "description": "Servers and VMs that stopped reporting (5 min or more). PCs that aren't always on don't count.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -934,7 +934,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "count((time() - max by (host) (max_over_time(host:last_report:timestamp{role!=\"ap\"}[1d]))) > 300) or vector(0)",
+          "expr": "count((time() - max by (host) (max_over_time(host:last_report:timestamp{role!=\"ap\", host!~\"windows-pc\"}[1d]))) > 300) or vector(0)",
           "instant": true
         }
       ],
@@ -1418,7 +1418,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (alertname, host, priority) (ALERTS_FOR_STATE{kind!=\"heartbeat\"}) * 1000 and on (alertname, host) max by (alertname, host) (ALERTS{alertstate=\"firing\", kind!=\"heartbeat\"})",
+          "expr": "max by (alertname, host, priority) (ALERTS_FOR_STATE{kind!=\"heartbeat\", alertname!~\"HostOffline|HostOnline\"}) * 1000 and on (alertname, host) max by (alertname, host) (ALERTS{alertstate=\"firing\", kind!=\"heartbeat\", alertname!~\"HostOffline|HostOnline\"})",
           "instant": true,
           "format": "table"
         }

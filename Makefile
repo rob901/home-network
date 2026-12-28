@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics openwrt-status firmware-supervised firmware-log services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics openwrt-status firmware-supervised firmware-log services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin windows ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -72,6 +72,7 @@ help:
 	@echo "Automatic updates (runner on admin-services; slots in group_vars/all/updates.yml)"
 	@echo "  runner-check     dry run for the update runner"
 	@echo "  runner           apply the update runner (also refreshes its copy of the secrets)"
+	@echo "  windows          install/update the stats exporters on the Windows PC"
 	@echo "  mac-check        dry run for the Mac mini (Docker/Colima, Prometheus, Grafana)"
 	@echo "  mac              apply Mac mini configuration"
 	@echo "  mac-admin        one-time Mac admin setup (power, start Colima at boot); asks for the Mac password"
@@ -225,6 +226,15 @@ mac:
 
 mac-admin:
 	$(ANSIBLE) playbooks/mac-admin.yml --diff --ask-become-pass
+
+# Stats exporters on the Windows PC: installs or updates them (nothing to do
+# when they are current). WINPC = its name in ~/.ssh/config.
+WINPC   ?= winpc
+MONVAR   = $$(awk '/^$(1):/{print $$2}' ansible/inventory/group_vars/all/monitoring.yml)
+windows:
+	@scp -q tools/windows-exporters/install.ps1 $(WINPC):homenet-exporters.ps1
+	@ssh $(WINPC) "powershell -NoProfile -ExecutionPolicy Bypass -File homenet-exporters.ps1 -WindowsExporter $(call MONVAR,windows_exporter_version) -GpuExporter $(call MONVAR,gpu_exporter_version) -Reader $(call MONVAR,monitoring_host_ip) -WindowsPort $(call MONVAR,windows_exporter_port) -GpuPort $(call MONVAR,gpu_exporter_port)"; \
+	  r=$$?; ssh $(WINPC) "del homenet-exporters.ps1"; exit $$r
 
 ssh-keys-check:
 	$(ANSIBLE) playbooks/ssh-keys.yml --check --diff $(if $(LIMIT),--limit $(LIMIT))

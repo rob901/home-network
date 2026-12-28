@@ -40,6 +40,16 @@ tracked_software:
     kind: binary
     current: "{{ prometheus_agent_version }}"
     source: github:prometheus/prometheus
+  - component: windows_exporter
+    runs_on: windows-pc
+    kind: binary
+    current: "{{ windows_exporter_version }}"
+    source: github:prometheus-community/windows_exporter
+  - component: nvidia_gpu_exporter
+    runs_on: windows-pc
+    kind: binary
+    current: "{{ gpu_exporter_version }}"
+    source: github:utkuozdemir/nvidia_gpu_exporter
   - component: smokeping_prober
     runs_on: server-services
     kind: container
@@ -194,7 +204,7 @@ runner_jobs:
         ssh: "{{ mac_user | default('') }}@mac-mini.home.arpa"
         cmd: >-
           r=$(curl -sfG http://localhost:9090/api/v1/query
-          --data-urlencode 'query=up == 0 or (time() - max_over_time(host:last_report:timestamp[24h]) > 300)')
+          --data-urlencode 'query=up{host!~"{{ occasional_hosts }}"} == 0 or (time() - max_over_time(host:last_report:timestamp{host!~"{{ occasional_hosts }}"}[24h]) > 300)')
           || { echo 'Prometheus is not answering'; exit 1; };
           d=$(printf '%s' "$r" | grep -oE '"(host|job|instance)":"[^"]*"' | tr -d '"' | paste -sd' ' -);
           [ -z "$d" ] || { echo "down: $d"; exit 1; }

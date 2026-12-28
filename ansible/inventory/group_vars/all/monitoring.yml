@@ -52,6 +52,10 @@ ntfy_control_topic: homenet-control
 #   via:    read by another host's push agent in the same network (scrape =
 #           the address that agent reads) - for devices that can't run an
 #           agent themselves, like the OpenWrt APs. `make pve` after a change.
+#   interval: how often Prometheus reads it (default 60s)
+#   always_on: false = a PC that is off at times. No "down" alert: one message
+#           when it goes offline, one when it is back (prometheus-alerts), and
+#           being off counts as normal on the dashboards and in the morning check.
 #   alert_priority: ntfy priority of its "down" alert (default 4; 5 = the
 #           whole house is affected)
 # Adding a host: add it here, set up its exporter (roles/host_agent for Linux
@@ -60,12 +64,16 @@ monitored_hosts:
   - { host: mac-mini, zone: servers,    os: macos, role: server,     scrape: "host.docker.internal:9100" }
   - { host: e5,       zone: management, os: linux, role: hypervisor, push: true, alert_priority: 5 }
   - { host: server-services, zone: servers, os: linux, role: server, scrape: "{{ server_services_ip }}:{{ node_exporter_port }}" }
+  - { host: windows-pc, zone: servers, os: windows, role: workstation, scrape: "{{ windows_pc_ip }}:{{ windows_exporter_port }}", interval: 15s, always_on: false }
   - { host: admin-services, zone: admin, os: linux, role: server, push: true }
   - { host: pihole,   zone: admin,      os: linux, role: dns,        push: true, alert_priority: 5 }   # the house's DNS filter
   - { host: ap1, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap1'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap2, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap2'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap3, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap3'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap4, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap4'].ansible_host }}:{{ node_exporter_port }}" }
+
+# Hosts that may be off, as a regex (never matches when there are none).
+occasional_hosts: "{{ monitored_hosts | selectattr('always_on', 'defined') | rejectattr('always_on') | map(attribute='host') | join('|') | default('none', true) }}"
 
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100
@@ -74,3 +82,15 @@ node_exporter_port: 9100
 # the download is checked against the sha256sums.txt published with the release.
 # renovate: github-releases prometheus/prometheus
 prometheus_agent_version: 3.17.0
+
+# Windows PC (local AI models): two exporters, installed or updated by hand with
+# `make windows` (tools/windows-exporters/install.ps1). Its firewall lets only
+# the Mac mini read them. The model stats come from the home-ai project, as a
+# text file windows_exporter reads (localai_* metrics).
+windows_pc_ip: 10.10.10.20
+windows_exporter_port: 9182
+gpu_exporter_port: 9835
+# renovate: github-releases prometheus-community/windows_exporter
+windows_exporter_version: 0.32.2
+# renovate: github-releases utkuozdemir/nvidia_gpu_exporter
+gpu_exporter_version: 2.2.0

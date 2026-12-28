@@ -29,7 +29,7 @@
       "id": 1,
       "type": "table",
       "title": "All hosts",
-      "description": "One row per monitored host. Status: when it last reported (a host that stops reporting stays listed for a day). Percentages turn yellow at 80% and red at 90%. VM disk pool: Proxmox's thin pool (if it fills, VMs stop).",
+      "description": "One row per monitored host. Click a host to show only that one in the graphs below; the link in this panel's corner brings them all back. Status: when it last reported (a host that stops reporting stays listed for a day). Off: a PC that isn't always on. Percentages turn yellow at 80% and red at 90%. VM disk pool: Proxmox's thin pool (if it fills, VMs stop).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -38,7 +38,7 @@
         "x": 0,
         "y": 0,
         "w": 24,
-        "h": 6
+        "h": 13
       },
       "targets": [
         {
@@ -47,7 +47,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "time() - max by (host, zone, os, role) (max_over_time(host:last_report:timestamp[1d]))",
+          "expr": "time() - max by (host, zone, os, role) (max_over_time(host:last_report:timestamp{host!~\"windows-pc\"}[1d])) or time() - max by (host, zone, os, role) (max_over_time(host:last_report:timestamp{host=~\"windows-pc\"}[30d])) <= 180 or max by (host, zone, os, role) (max_over_time(host:last_report:timestamp{host=~\"windows-pc\"}[30d])) * 0 - 1",
           "instant": true,
           "format": "table",
           "legendFormat": "Status"
@@ -325,12 +325,38 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Host"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show only ${__value.raw}",
+                    "url": "/d/homenet-hosts?var-host=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Status"
             },
             "properties": [
               {
                 "id": "mappings",
                 "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-1": {
+                        "text": "○ Off",
+                        "color": "#9c9c9c"
+                      }
+                    }
+                  },
                   {
                     "type": "range",
                     "options": {
@@ -412,6 +438,12 @@
             }
           }
         }
+      ],
+      "links": [
+        {
+          "title": "Show all hosts",
+          "url": "/d/homenet-hosts?var-host=$__all&${__url_time_range}"
+        }
       ]
     },
     {
@@ -425,7 +457,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -626,14 +658,14 @@
       "id": 4,
       "type": "timeseries",
       "title": "Memory used",
-      "description": "Linux: everything not available (dropped cache counts as free). macOS: as Activity Monitor's Memory Used.",
+      "description": "Linux: everything not available (dropped cache counts as free). macOS: as Activity Monitor's Memory Used. Windows: everything not available.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 6,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -841,7 +873,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -1065,7 +1097,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 14,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -1272,7 +1304,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -1283,7 +1315,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * node_lvm_thin_data_used_ratio{host=\"e5\"}",
+          "expr": "100 * node_lvm_thin_data_used_ratio{host=~\"$host\"}",
           "legendFormat": "Data"
         },
         {
@@ -1292,7 +1324,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "100 * node_lvm_thin_metadata_used_ratio{host=\"e5\"}",
+          "expr": "100 * node_lvm_thin_metadata_used_ratio{host=~\"$host\"}",
           "legendFormat": "Metadata"
         }
       ],
@@ -1327,7 +1359,8 @@
                 "value": 80
               }
             ]
-          }
+          },
+          "noValue": "Only the E5 has one"
         },
         "overrides": [
           {
@@ -1377,15 +1410,15 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "E5 temperatures",
-      "description": "CPU (k10temp), NVMe drive, integrated GPU and the two network chips.",
+      "title": "Temperatures",
+      "description": "Dashed: the E5's CPU, NVMe drive, integrated GPU and two network chips. Solid: each access point's CPU and the Windows PC's graphics card. The Mac mini and the VMs don't report any.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 22,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -1396,8 +1429,26 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "node_hwmon_temp_celsius{host=\"e5\"} * on (host, chip) group_left (chip_name) node_hwmon_chip_names{host=\"e5\"}",
+          "expr": "node_hwmon_temp_celsius{host=\"e5\", host=~\"$host\"} * on (host, chip) group_left (chip_name) node_hwmon_chip_names{host=\"e5\"}",
           "legendFormat": "{{chip_name}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "ap:temperature:celsius{host=~\"$host\"}",
+          "legendFormat": "{{host}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max by (host) (nvidia_smi_temperature_gpu{host=~\"$host\"})",
+          "legendFormat": "{{host}} graphics card"
         }
       ],
       "fieldConfig": {
@@ -1413,13 +1464,14 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "#338ced"
-          }
+          },
+          "noValue": "This host reports no temperatures"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "CPU"
+              "options": "E5 CPU"
             },
             "properties": [
               {
@@ -1434,7 +1486,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "NVMe drive"
+              "options": "E5 NVMe drive"
             },
             "properties": [
               {
@@ -1449,7 +1501,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "GPU"
+              "options": "E5 GPU"
             },
             "properties": [
               {
@@ -1464,7 +1516,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Network chip 1"
+              "options": "E5 network chip 1"
             },
             "properties": [
               {
@@ -1479,7 +1531,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Network chip 2"
+              "options": "E5 network chip 2"
             },
             "properties": [
               {
@@ -1493,13 +1545,173 @@
           },
           {
             "matcher": {
+              "id": "byRegexp",
+              "options": "^mac-mini( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^e5( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^windows-pc( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^server-services( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap1( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap2( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap3( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7d9a2f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ap4( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#117555"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^admin-services( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7b2cbf"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^pihole( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byName",
               "options": "k10temp"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "CPU"
+                "value": "E5 CPU"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
               }
             ]
           },
@@ -1511,7 +1723,17 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "NVMe drive"
+                "value": "E5 NVMe drive"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
               }
             ]
           },
@@ -1523,7 +1745,17 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "GPU"
+                "value": "E5 GPU"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
               }
             ]
           },
@@ -1535,7 +1767,17 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Network chip 1"
+                "value": "E5 network chip 1"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
               }
             ]
           },
@@ -1547,7 +1789,17 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Network chip 2"
+                "value": "E5 network chip 2"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
               }
             ]
           }

@@ -12,7 +12,7 @@ groups:
     rules:
       # Read directly: the exporter stops answering. Pushed or relayed: nothing
       # has arrived for 2 min (absent_over_time) - then the 3-min wait.
-{% for h in monitored_hosts %}
+{% for h in monitored_hosts if h.always_on | default(true) %}
       - alert: HostDown
         expr: (max by (host) (up{host="{{ h.host }}"}) == 0) or absent_over_time(up{host="{{ h.host }}"}[2m])
         for: 3m
@@ -38,6 +38,32 @@ groups:
         labels: { host: router, priority: "5" }
         annotations:
           summary: "Router not answering (the router VM, or the whole E5)"
+
+  # PCs that are off at times (always_on: false): one message when it goes
+  # offline and one when it is back, however long it stays off. Both compare
+  # with the recent past instead of firing for as long as it is off: offline =
+  # nothing for 5 min after answering in the last 20; online = answers after
+  # being offline in the last 15. A quick restart sends nothing. The count
+  # (4 min of readings) keeps a gap in Prometheus itself from looking like the
+  # PC going off.
+  - name: occasional-hosts
+    rules:
+{% for h in monitored_hosts if not (h.always_on | default(true)) %}
+{% set up = 'up{job="hosts", host="' ~ h.host ~ '"}' %}
+{% set min_count = 240 // (h.interval | default('60s') | replace('s', '') | int) %}
+      - record: host:offline:bool
+        expr: (max by (host) (max_over_time({{ up }}[5m])) == bool 0) and max by (host) (count_over_time({{ up }}[5m])) >= {{ min_count }}
+      - alert: HostOffline
+        expr: (host:offline:bool{host="{{ h.host }}"} == 1) and on (host) (max by (host) (max_over_time({{ up }}[20m])) == 1)
+        labels: { kind: event, priority: "2" }
+        annotations:
+          summary: "offline"
+      - alert: HostOnline
+        expr: (max by (host) ({{ up }}) == 1) and on (host) (max_over_time(host:offline:bool{host="{{ h.host }}"}[15m]) == 1)
+        labels: { kind: event, priority: "2" }
+        annotations:
+          summary: "back online"
+{% endfor %}
 
   - name: health
     rules:

@@ -56,8 +56,20 @@ scrape_configs:
     static_configs:
 {% for h in monitored_hosts if h.scrape is defined and h.via is not defined %}
       - targets: ["{{ h.scrape }}"]
-        labels: { host: {{ h.host }}, zone: {{ h.zone }}, os: {{ h.os }}, role: {{ h.role }} }
+        labels: { host: {{ h.host }}, zone: {{ h.zone }}, os: {{ h.os }}, role: {{ h.role }}{% if h.interval is defined %}, __scrape_interval__: {{ h.interval }}{% endif %} }
 {% endfor %}
+
+  # The Windows PC's graphics card (nvidia_gpu_exporter). Read often: an AI
+  # answer can take less than a minute. Only what the Local AI dashboard shows.
+  - job_name: gpu
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["{{ windows_pc_ip }}:{{ gpu_exporter_port }}"]
+        labels: { host: windows-pc }
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'nvidia_smi_(gpu_info|utilization_gpu_ratio|utilization_memory_ratio|memory_(used|total)_bytes|temperature_gpu|power_draw_watts|enforced_power_limit_watts|fan_speed_ratio|clocks_current_(graphics|memory)_clock_hz)|nvidia_gpu_exporter_build_info'
+        action: keep
 
   - job_name: prometheus
     static_configs:

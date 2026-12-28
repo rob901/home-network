@@ -462,7 +462,8 @@ stay in their own pages.
 
 CPU, memory and storage for every monitored host, on one Grafana dashboard
 (**Hosts**): an overview table (status, CPU, memory, fullest disk, VM disk
-pool, uptime), then charts per host, the E5's thin pool and temperatures.
+pool, uptime), then charts per host, the E5's thin pool and temperatures. Click
+a host in the table to show only that one.
 
 Hosts are listed once, in `monitored_hosts` (`group_vars/all/monitoring.yml`),
 each with the same four labels: `host`, `zone`, `os`, `role`. Prometheus rules
@@ -488,6 +489,22 @@ How a host's stats reach Prometheus depends on its network:
 - **Devices that can't run an agent (the OpenWrt APs): read by one that does.**
   `via: e5` in `monitored_hosts`: the E5's agent reads them over management and
   pushes their stats with its own (`make pve` after a change).
+
+- **The Windows PC (`windows-pc`): read directly**, every 15 s. Two exporters run
+  on it as Windows services, installed or updated by hand with `make windows`
+  (`tools/windows-exporters/install.ps1`, over SSH; versions in
+  `group_vars/all/monitoring.yml`): `windows_exporter` and, for the graphics
+  card, `nvidia_gpu_exporter`. Its firewall lets only the Mac mini reach them.
+
+**PCs that aren't always on** (`always_on: false`): no Host down alert. One FYI
+message when the PC has been offline for 5 min, one when it is back, and nothing
+in between. The dashboards show it as "Off", and the morning check skips it.
+
+**Local AI dashboard:** the Windows PC's graphics card (load, memory, power,
+temperature, fan) next to its CPU and memory, and which AI model was loaded at
+the time. The model stats come from the home-ai project (its own repo) as a
+text file in `C:\ProgramData\homenet\textfile`; the format is in
+`tools/grafana-dashboards/build.py`.
 
 Adding a host: add it to `monitored_hosts` (and a colour in
 `tools/grafana-dashboards/build.py`), set up its exporter, then `make mac`.
@@ -711,6 +728,9 @@ merge on their own** (auto-merge on since 2026-12-17); **major** updates
 (label `major`) wait for you to merge, and the runner sends an ntfy alert for
 each open one (`runner_pr_alerts: major`). Pi-hole merges every update, majors
 included. A `0.x` tool gets its own rule (smokeping_prober: minors automatic).
+The **Android app's** libraries, build plugins and Gradle come as one pull
+request on the 1st of each month (majors in a separate one) and never merge on
+their own: merge it, then `make android-install` with the phone plugged in.
 To go back to pull requests only, see the description in `renovate.json`.
 
 **The update runner** (`tools/update-runner/runner.py`, `roles/update_runner`,
@@ -891,7 +911,8 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] server-services VM (collectors only) + Prometheus/Grafana on the Mac mini
 - [x] Device blocking / timed pauses from the dashboard
 - [x] Grafana dashboards (internet line, cable modem)
-- [x] Host monitoring: Mac mini + E5 (Hosts dashboard); Windows next
+- [x] Host monitoring: Mac mini, E5, Windows PC (Hosts, Local AI dashboards)
+- [ ] AI model stats on the Local AI dashboard (written by the home-ai project)
 - [x] Access points dashboard (clients, signal, mesh links, radio, temperature)
 - [x] Update status (Updates dashboard)
 - [x] Automatic updates: Renovate + update runner, VM security updates, E5 self-update (first E5 batch by hand; router/AP rollouts armed 2026-12-27)

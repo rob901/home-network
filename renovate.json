@@ -5,6 +5,7 @@
     "Auto-merge is ON (2026-12-17): minor and patch updates merge on their own once the wait is over;",
     "Pi-hole merges every update (majors too); smokeping_prober minors merge on their own.",
     "To go back to pull requests only: set automerge to false at the top and in those two rules.",
+    "The Android app's libraries: one pull request on the 1st of the month, never merged on its own.",
     "Majors always wait for a human (label 'major'). The update runner on admin-services sends an",
     "ntfy alert per open Renovate PR and deploys what is merged, in its slot (group_vars/all/updates.yml).",
     "0.x tools: a minor bump there can be breaking - decide per tool with its own rule below."
@@ -14,7 +15,9 @@
   ],
   "timezone": "America/New_York",
   "enabledManagers": [
-    "custom.regex"
+    "custom.regex",
+    "gradle",
+    "gradle-wrapper"
   ],
   "dependencyDashboard": {
     "enabled": true
@@ -100,6 +103,18 @@
         "patch"
       ],
       "automerge": true
+    },
+    {
+      "description": "Homenet Android app (libraries, build plugins, Gradle): one PR on the 1st of the month (majors in their own PR); nothing tests the build, so a human merges, then make android-install",
+      "matchManagers": [
+        "gradle",
+        "gradle-wrapper"
+      ],
+      "groupName": "Android app",
+      "schedule": [
+        "* * 1 * *"
+      ],
+      "automerge": false
     }
   ]
 }
