@@ -912,7 +912,7 @@ Current leases: LuCI → Status → Overview → Active DHCP Leases (view only �
 - [x] Device blocking / timed pauses from the dashboard
 - [x] Grafana dashboards (internet line, cable modem)
 - [x] Host monitoring: Mac mini, E5, Windows PC (Hosts, Local AI dashboards)
-- [ ] AI model stats on the Local AI dashboard (written by the home-ai project)
+- [x] AI model stats on the Local AI dashboard (written by the home-ai project)
 - [x] Access points dashboard (clients, signal, mesh links, radio, temperature)
 - [x] Update status (Updates dashboard)
 - [x] Automatic updates: Renovate + update runner, VM security updates, E5 self-update (first E5 batch by hand; router/AP rollouts armed 2026-12-27)
