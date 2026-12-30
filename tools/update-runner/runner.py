@@ -575,10 +575,17 @@ def announce(slot):
     save_state(st)
 
 
+# Renovate label -> how to install it: updates the runner can't deploy itself
+BY_HAND = {
+    "android-app": "run make android-install with the phone plugged in",
+    "windows-pc": "run make windows",
+}
+
+
 def check_majors(st):
     """One ntfy alert per open Renovate pull request waiting for you (public
     API, no login). pr_alerts "all": every Renovate PR (while auto-merge is
-    off); "major": only those labelled 'major'."""
+    off); "major": only those labelled 'major' or with a BY_HAND label."""
     url = f"https://api.github.com/repos/{CFG['github_repo']}/pulls?state=open&per_page=100"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"}),
@@ -587,17 +594,19 @@ def check_majors(st):
     except (OSError, ValueError) as e:
         log(f"GitHub check failed: {e}")
         return
+    def labels(p):
+        return {lb["name"] for lb in p.get("labels", [])}
     def wanted(p):
-        major = any(lb["name"] == "major" for lb in p.get("labels", []))
         renovate = p.get("user", {}).get("login", "").startswith("renovate")
-        return major or (CFG.get("pr_alerts", "major") == "all" and renovate)
+        return "major" in labels(p) or labels(p) & BY_HAND.keys() or (CFG.get("pr_alerts", "major") == "all" and renovate)
     waiting = {p["number"]: p for p in prs if wanted(p)}
     seen = set(st.get("majors_notified", []))
     for num, p in waiting.items():
         if num not in seen:
-            major = any(lb["name"] == "major" for lb in p.get("labels", []))
-            ntfy.publish("Major update waiting for you" if major else "Update waiting for you",
-                         f"{p['title']}\nReview and merge it on GitHub when ready; it is deployed in its slot after that.",
+            by_hand = [how for lb, how in BY_HAND.items() if lb in labels(p)]
+            after = f"then {by_hand[0]}." if by_hand else "it is deployed in its slot after that."
+            ntfy.publish("Major update waiting for you" if "major" in labels(p) else "Update waiting for you",
+                         f"{p['title']}\nReview and merge it on GitHub when ready; {after}",
                          priority=3, tags=["arrow_up"], click=p["html_url"])
     st["majors_notified"] = sorted(waiting)   # forget closed ones
     save_state(st)

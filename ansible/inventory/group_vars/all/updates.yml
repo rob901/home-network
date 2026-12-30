@@ -90,7 +90,8 @@ runner_announce:                    # evening-before notice (with Postpone)
   router:  "Wed *-*-* 20:00"
 runner_majors_slot: nightly         # where open Renovate PRs are checked
 # ntfy per open Renovate PR: "major" now that minor/patch merge on their own
-# (renovate.json, auto-merge on 2026-12-17). "all" = alert on every open PR.
+# (renovate.json, auto-merge on 2026-12-17), plus the updates installed by hand
+# (Android app, Windows PC stats). "all" = alert on every open PR.
 runner_pr_alerts: major
 
 # Router and AP upgrades run on their own (armed after the supervised runs of

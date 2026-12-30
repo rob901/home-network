@@ -731,6 +731,8 @@ included. A `0.x` tool gets its own rule (smokeping_prober: minors automatic).
 The **Android app's** libraries, build plugins and Gradle come as one pull
 request on the 1st of each month (majors in a separate one) and never merge on
 their own: merge it, then `make android-install` with the phone plugged in.
+The **Windows PC's** two stats services also wait for you: merge, then
+`make windows`. The runner sends an ntfy alert for both kinds, with the command.
 To go back to pull requests only, see the description in `renovate.json`.
 
 **The update runner** (`tools/update-runner/runner.py`, `roles/update_runner`,
@@ -740,7 +742,7 @@ the job last deployed, it runs in its slot: the same `make` target as by hand
 (`mac`, `services`, `pve`, `dns`), image builds, or the OpenWrt rollouts.
 Then health checks, and the result goes to ntfy. A failed job keeps its last
 good commit and is tried again in its next slot. Nightly, it also sends one
-ntfy alert per open Renovate pull request (majors only). Jobs and slots:
+ntfy alert per open Renovate pull request that waits for you. Jobs and slots:
 `runner_jobs` / `runner_slots` in `group_vars/all/updates.yml`.
 
 **Morning check (05:45 daily)**, after the VMs' own restart times: each VM

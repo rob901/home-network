@@ -6,6 +6,8 @@
     "Pi-hole merges every update (majors too); smokeping_prober minors merge on their own.",
     "To go back to pull requests only: set automerge to false at the top and in those two rules.",
     "The Android app's libraries: one pull request on the 1st of the month, never merged on its own.",
+    "The Windows PC's two stats services: never merged on their own either. The runner alerts on both",
+    "(labels 'android-app' and 'windows-pc'; the install command for each is in runner.py, BY_HAND).",
     "Majors always wait for a human (label 'major'). The update runner on admin-services sends an",
     "ntfy alert per open Renovate PR and deploys what is merged, in its slot (group_vars/all/updates.yml).",
     "0.x tools: a minor bump there can be breaking - decide per tool with its own rule below."
@@ -114,7 +116,22 @@
       "schedule": [
         "* * 1 * *"
       ],
-      "automerge": false
+      "automerge": false,
+      "addLabels": [
+        "android-app"
+      ]
+    },
+    {
+      "description": "Windows PC stats services: installed by hand with make windows, so a human merges",
+      "matchPackageNames": [
+        "prometheus-community/windows_exporter",
+        "utkuozdemir/nvidia_gpu_exporter"
+      ],
+      "groupName": "Windows PC stats",
+      "automerge": false,
+      "addLabels": [
+        "windows-pc"
+      ]
     }
   ]
 }
