@@ -32,11 +32,28 @@ route:
     - matchers: [alertname="Heartbeat"]
       receiver: none
 {% endif %}
+    # Restarts: one message for all machines that restarted together (the E5
+    # takes its VMs along). None during the update hours, when restarts are
+    # planned; the 05:45 morning check lists those.
+    - matchers: [alertname="HostRestarted"]
+      receiver: ntfy-events
+      group_by: [alertname]
+      group_wait: 2m
+      mute_time_intervals: [planned-restarts]
     # Security events (prometheus-alerts.yml, kind=event): one message per
     # event, no "back to normal" afterwards.
     - matchers: [kind="event"]
       receiver: ntfy-events
       group_by: [alertname, host]
+    # Everything else. Needed although it repeats the top: once a route above
+    # matched (the relay ones, with continue), the top receiver is not used.
+    - receiver: ntfy
+
+time_intervals:
+  - name: planned-restarts
+    time_intervals:
+      - times: [{ start_time: "{{ planned_restarts_from }}", end_time: "{{ planned_restarts_to }}" }]
+        location: America/New_York
 
 receivers:
   - name: ntfy

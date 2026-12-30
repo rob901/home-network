@@ -524,6 +524,7 @@ included. Alertmanager has its own ntfy login (write-only on alerts).
 | Alert | Fires when | Wait | Priority |
 | --- | --- | --- | --- |
 | Host down | a host stops answering, or a pushed/relayed one sends nothing (every host in `monitored_hosts`, plus the router) | 5 min | 5 for the E5, router and Pi-hole; 4 others |
+| Host restarted | an always-on machine (every one above) started less than 15 min ago, even if it was back too fast for "Host down". One message for machines that restart together, no "back to normal". Not 02:00-06:00, the update hours (`planned_restarts_*`): the morning check lists those | 2 min | 3 |
 | Container down | an expected container isn't running | 3 min | 5 Pi-hole, 4 others |
 | Service down | an expected systemd service isn't active | 3 min | 4 |
 | Failed unit | anything systemd marks failed (catch-all, e.g. a nightly job that errored) | 5 min | 3 |
@@ -750,7 +751,7 @@ finished starting with no failed services, the ping monitor container and
 Pi-hole answer, the Wi-Fi dashboard and modem watchdog run, and nothing
 Prometheus watches is down (targets, or a host that stopped reporting).
 Silent when all is well; otherwise one ntfy alert with what failed and which
-machines restarted overnight. Run it by hand on admin-services with
+machines restarted overnight (E5, VMs, router, APs, Mac mini). Run it by hand on admin-services with
 `homenet-runner check morning`. It can't report admin-services itself not
 coming back, since the runner lives there.
 

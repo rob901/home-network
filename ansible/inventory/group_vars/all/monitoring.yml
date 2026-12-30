@@ -75,6 +75,11 @@ monitored_hosts:
 # Hosts that may be off, as a regex (never matches when there are none).
 occasional_hosts: "{{ monitored_hosts | selectattr('always_on', 'defined') | rejectattr('always_on') | map(attribute='host') | join('|') | default('none', true) }}"
 
+# Update hours (Eastern): restarts then are planned, so no "restarted" message
+# (HostRestarted in prometheus-alerts); the morning check lists them instead.
+planned_restarts_from: "02:00"
+planned_restarts_to: "06:00"
+
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100
 

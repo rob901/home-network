@@ -39,6 +39,18 @@ groups:
         annotations:
           summary: "Router not answering (the router VM, or the whole E5)"
 
+      # An always-on machine restarted: one message (kind=event), also when it
+      # came back too fast for HostDown. "Running for under 15 min", not "start
+      # time changed": the APs have no battery clock, so right after booting
+      # they report a wrong (old) start time until they have synced. Not sent
+      # {{ planned_restarts_from }}-{{ planned_restarts_to }} (alertmanager.yml): the morning check lists those.
+      - alert: HostRestarted
+        expr: >-
+          (time() - max by (host) (label_replace(node_boot_time_seconds{host!~"{{ occasional_hosts }}"}, "host", "router", "job", "router"))) >= 0 < 900
+        labels: { kind: event, priority: "3" }
+        annotations:
+          summary: "{% raw %}{{ $labels.host }} restarted {{ $value | humanizeDuration }} ago{% endraw %}"
+
   # PCs that are off at times (always_on: false): one message when it goes
   # offline and one when it is back, however long it stays off. Both compare
   # with the recent past instead of firing for as long as it is off: offline =

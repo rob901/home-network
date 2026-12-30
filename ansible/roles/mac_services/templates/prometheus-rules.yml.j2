@@ -63,7 +63,7 @@ groups:
 
       - record: host:uptime:seconds
         expr: >-
-          time() - (max by (host, zone, os, role) (node_boot_time_seconds)
+          time() - (max by (host, zone, os, role) (node_boot_time_seconds{job!="router"})
             or max by (host, zone, os, role) (windows_system_boot_time_timestamp))
 
       # The host's own clock at its last report: "last seen", for scraped and

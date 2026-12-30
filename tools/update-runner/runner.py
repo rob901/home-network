@@ -178,14 +178,17 @@ def one_check(c):
 
 # ---------- health jobs ----------
 def recent_boots(hosts, hours=12):
-    """Machines (from `hosts`) that started within `hours`, e.g. "server-services 03:00"."""
+    """Machines (from `hosts`) that started within `hours`, e.g. "server-services 03:00".
+    A host's own `cmd` prints its start time in seconds instead of `uptime -s`."""
     out = []
     for h in hosts:
-        cmd = "uptime -s"
+        cmd = h.get("cmd", "uptime -s")
         try:
             rc, up = (ssh(h["ssh"], cmd, timeout=30, check=False) if "ssh" in h
                       else run(["sh", "-c", cmd], timeout=30, check=False, quiet=True))
-            since = datetime.strptime(up.strip().splitlines()[-1], "%Y-%m-%d %H:%M:%S")
+            last = up.strip().splitlines()[-1]
+            since = (datetime.fromtimestamp(int(last)) if last.isdigit()
+                     else datetime.strptime(last, "%Y-%m-%d %H:%M:%S"))
         except Exception:  # noqa: BLE001 - unreachable is reported by the checks
             continue
         if (datetime.now() - since).total_seconds() < hours * 3600:

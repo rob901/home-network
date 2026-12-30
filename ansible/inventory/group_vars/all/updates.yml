@@ -215,6 +215,13 @@ runner_jobs:
       - { name: server-services, ssh: "admin@{{ hostvars['server-services'].ansible_host }}" }
       - { name: pihole, ssh: "admin@{{ pihole_vm.ip | default('') }}" }
       - { name: admin-services }
+      # No `uptime -s` on OpenWrt and macOS: the start time in seconds instead
+      - { name: router, ssh: "root@{{ hostvars['router'].ansible_host }}", cmd: &openwrt_boot "awk '/^btime/{print $2}' /proc/stat" }
+      - { name: ap1, ssh: "root@{{ hostvars['ap1'].ansible_host }}", cmd: *openwrt_boot }
+      - { name: ap2, ssh: "root@{{ hostvars['ap2'].ansible_host }}", cmd: *openwrt_boot }
+      - { name: ap3, ssh: "root@{{ hostvars['ap3'].ansible_host }}", cmd: *openwrt_boot }
+      - { name: ap4, ssh: "root@{{ hostvars['ap4'].ansible_host }}", cmd: *openwrt_boot }
+      - { name: Mac mini, ssh: "{{ mac_user | default('') }}@mac-mini.home.arpa", cmd: "sysctl -n kern.boottime | awk '{print $4+0}'" }
 
 runner_router_checks:
   - { name: internet, ping: 1.1.1.1 }
