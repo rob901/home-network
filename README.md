@@ -138,9 +138,14 @@ pick up `SSH_KEY` automatically.
 **Keys only, everywhere.** No device accepts an SSH password: the router and
 APs (dropbear), the VMs, the E5 (`make pve`, `roles/proxmox_host`) and the Mac
 mini (`make mac-admin`, `roles/mac_admin`). The key is in `make backup`. Ways
-in without it: the E5 web UI (root password; its Shell button) or its own
-keyboard and screen; the Mac mini's keyboard and screen or Screen Sharing; an
+in without it: the E5 web UI (root password + one-time code; its Shell button)
+or its own keyboard and screen (password only); the Mac mini's keyboard and screen or Screen Sharing; an
 AP's break-glass port. A failed SSH login anywhere sends an alert (below).
+
+The E5 web UI's one-time code was set up by hand (Datacenter -> Permissions ->
+Two Factor), with recovery keys. Lost both: over SSH, `pveum user tfa list
+root@pam`, then `pveum user tfa delete root@pam --id <id>`. SSH, the update
+runner and OpenTofu (its own API token) don't use it.
 
 Rotating: create the new key, list both in `ssh_key_files` in `private.yml`,
 `make ssh-keys`, switch `SSH_KEY` in `.env`, run the `make *-check` targets,
@@ -242,11 +247,14 @@ AP1 is wired to the E5 (its `wan` port is the trunk). AP2 and AP3 reach it over
 an encrypted 802.11s mesh on the 5 GHz channel, with **batman-adv** on top so
 every network crosses the mesh. Every AP has the same wired ports:
 
-| Port | AP1 | AP2 / AP3 |
-| --- | --- | --- |
-| `wan` | uplink to the E5 (trunk) | servers |
-| `lan1` | management | management |
-| `lan2`–`lan4` | servers | servers |
+| Port | AP1 | AP2 / AP3 | AP4 (garage) |
+| --- | --- | --- | --- |
+| `wan` | uplink to the E5 (trunk) | servers | off |
+| `lan3` | management | management | management |
+| `lan1`, `lan2`, `lan4` | servers | servers | off |
+
+A device plugged into a servers port raises the "new device" alert the first
+time, like one on management (security alerts, below).
 
 Each VLAN crosses the mesh as its own `bat0.<vlan>` device, bridged untagged
 into that VLAN (`bat0` itself is not a bridge port: batman-adv only carries
@@ -302,17 +310,17 @@ one by forgetting the network, which ends the block; admin-network approvals
 
 Wired ports can be turned off per AP for places where anyone could plug in:
 `ap_ports_disabled` in `hosts.yml`, and a port's network changed with
-`ap_port_overrides`. AP3 (garage): only `lan3` is on, as management for
+`ap_port_overrides`. AP4 (garage): only `lan3` is on, as management for
 recovery; the other four are off. Disabled ports belong to no network and stay
 down.
 
-Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan1`
+Adding or rebuilding a mesh AP: flash it, wire a laptop to its `lan3`
 (`192.168.109.10`, no router), uncomment it in `ansible/inventory/hosts.yml`,
 `make aps LIMIT=apN`. It needs the cable only for this first run. Allow a minute
 or two after a node joins for the mesh to learn where everything is.
 
 Changes to how **management** crosses the mesh must be applied from the AP1
-side first (laptop on AP1 `lan1`): a node configured differently from AP1 is
+side first (laptop on AP1 `lan3`): a node configured differently from AP1 is
 unreachable over the mesh.
 
 ## Admin services VM

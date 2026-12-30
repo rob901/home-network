@@ -184,3 +184,23 @@
   delegate_to: localhost
   changed_when: false
   when: sshd_keys_only is changed and not ansible_check_mode
+
+# ---- rpcbind off ----
+# The helper for NFS file sharing: installed by default, listening on every
+# address (port 111). The E5 has no NFS storage. Masked, so an update can't
+# start it again. For NFS storage later: remove this, then
+# `systemctl unmask --now rpcbind.socket rpcbind.service`.
+- name: rpcbind (NFS helper) off
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: [rpcbind.socket, rpcbind.service]
+
+- name: Nothing listens on port 111
+  ansible.builtin.command: ss -tulnH sport = :111
+  register: rpcbind_ports
+  changed_when: false
+  failed_when: rpcbind_ports.stdout | trim | length > 0
+  when: not ansible_check_mode

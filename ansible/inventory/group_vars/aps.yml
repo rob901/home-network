@@ -7,15 +7,15 @@
 # Untagged network for each wired port ("lan" = management). An AP's uplink
 # port, if it has one, is excluded automatically.
 ap_port_network:
-  lan1: lan        # management: admin laptop / recovery
+  lan1: servers
   lan2: servers
-  lan3: servers
+  lan3: lan        # management on every AP: admin laptop / recovery
   lan4: servers
   wan: servers     # on mesh nodes, wan is just another servers port
 
-# Per AP (hosts.yml): `ap_port_overrides: {lan3: lan}` changes a port's network;
+# Per AP (hosts.yml): `ap_port_overrides: {lan2: guest}` changes a port's network;
 # Per AP (hosts.yml): `ap_ports_disabled: [lan1, ...]` turns wired ports off -
-# for APs in places where anyone could plug in. Recovery without lan1: OpenWrt
+# for APs in places where anyone could plug in. Recovery without lan3: OpenWrt
 # failsafe (hold reset while it boots) or re-enable over the mesh with Ansible.
 
 wifi_country: US
