@@ -1,7 +1,7 @@
 {
   "uid": "homenet-local-ai",
   "title": "Local AI",
-  "description": "The Windows PC's graphics card and hardware, next to the AI model that was loaded at the time.",
+  "description": "What each AI model uses on the Windows PC: graphics card, memory, power and speed, over time and compared.",
   "tags": [
     "homenet"
   ],
@@ -26,7 +26,7 @@
   ],
   "panels": [
     {
-      "id": 4,
+      "id": 2,
       "type": "stat",
       "title": "Card load",
       "description": "How busy the graphics card is now.",
@@ -48,7 +48,8 @@
           },
           "refId": "A",
           "expr": "100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}",
-          "instant": true
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -81,7 +82,7 @@
       "interval": "15s"
     },
     {
-      "id": 5,
+      "id": 3,
       "type": "stat",
       "title": "Card memory",
       "description": "How full the card's own memory is. Nearly full is normal with a model loaded: what doesn't fit runs from the PC's memory, which is slower.",
@@ -103,7 +104,8 @@
           },
           "refId": "A",
           "expr": "100 * nvidia_smi_memory_used_bytes{host=\"windows-pc\"} / nvidia_smi_memory_total_bytes{host=\"windows-pc\"}",
-          "instant": true
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -136,7 +138,7 @@
       "interval": "15s"
     },
     {
-      "id": 6,
+      "id": 4,
       "type": "stat",
       "title": "Card temperature",
       "description": "The card slows itself down at 95 °C. Yellow from 80, red from 88.",
@@ -158,7 +160,8 @@
           },
           "refId": "A",
           "expr": "nvidia_smi_temperature_gpu{host=\"windows-pc\"}",
-          "instant": true
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -207,10 +210,10 @@
       "interval": "15s"
     },
     {
-      "id": 7,
+      "id": 5,
       "type": "stat",
       "title": "Card power",
-      "description": "Its limit is the dashed line in the Power graph.",
+      "description": "Its limit is the dashed line in the Card power graph.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -229,7 +232,8 @@
           },
           "refId": "A",
           "expr": "nvidia_smi_power_draw_watts{host=\"windows-pc\"}",
-          "instant": true
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -262,10 +266,10 @@
       "interval": "15s"
     },
     {
-      "id": 8,
+      "id": 6,
       "type": "stat",
       "title": "CPU",
-      "description": "All cores together, 5 min average.",
+      "description": "All cores together, over the last minute.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -283,8 +287,9 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * host:cpu_used:ratio{host=\"windows-pc\"}",
-          "instant": true
+          "expr": "100 * (1 - sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=\"idle\"}[1m])) / sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=~\"idle|user|privileged\"}[1m])))",
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -317,7 +322,7 @@
       "interval": "15s"
     },
     {
-      "id": 9,
+      "id": 7,
       "type": "stat",
       "title": "PC memory",
       "description": "The PC's own memory in use.",
@@ -339,7 +344,8 @@
           },
           "refId": "A",
           "expr": "100 * host:memory_used:ratio{host=\"windows-pc\"}",
-          "instant": true
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -374,8 +380,8 @@
     {
       "id": 1,
       "type": "state-timeline",
-      "title": "Model loaded",
-      "description": "Which model was in memory, on the same time axis as the graphs below. The PC unloads a model after 10 minutes without a question.",
+      "title": "Models",
+      "description": "Which model was in memory, and when it was working, on the same time axis as the graphs below. The PC unloads a model after 10 minutes without a question.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -384,7 +390,7 @@
         "x": 0,
         "y": 4,
         "w": 24,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -393,14 +399,15 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (model) (localai_model_loaded{host=\"windows-pc\"}) == 1",
-          "legendFormat": "{{model}}"
+          "expr": "max_over_time((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) * on (host) group_left () (1 + (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > bool 0.1)))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "fillOpacity": 80,
+            "fillOpacity": 90,
             "lineWidth": 0,
             "spanNulls": false
           },
@@ -408,13 +415,24 @@
             "mode": "fixed",
             "fixedColor": "#338ced"
           },
-          "noValue": "Waiting for the model stats (home-ai project)",
           "mappings": [
             {
               "type": "value",
               "options": {
+                "0": {
+                  "text": "Not loaded",
+                  "color": "transparent",
+                  "index": 2
+                },
                 "1": {
-                  "text": "loaded"
+                  "text": "Loaded, waiting",
+                  "color": "#2f4a6b",
+                  "index": 1
+                },
+                "2": {
+                  "text": "Working",
+                  "color": "#338ced",
+                  "index": 0
                 }
               }
             }
@@ -427,7 +445,7 @@
         "mergeValues": true,
         "rowHeight": 0.8,
         "legend": {
-          "showLegend": false,
+          "showLegend": true,
           "displayMode": "list",
           "placement": "bottom"
         },
@@ -438,17 +456,30 @@
       "interval": "15s"
     },
     {
-      "id": 10,
+      "id": 8,
+      "type": "row",
+      "title": "Usage over time, coloured by model",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
       "type": "timeseries",
-      "title": "Load",
-      "description": "Card: share of the time it was working. Memory traffic: share of the time its memory was being read or written. High CPU with a half-busy card means part of the model runs on the CPU.",
+      "title": "Card load",
+      "description": "Share of the time the graphics card was working. A half-busy card can mean part of the model runs from the PC's memory.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -459,8 +490,9 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}",
-          "legendFormat": "Card"
+          "expr": "avg_over_time((max by (host) (100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
         },
         {
           "datasource": {
@@ -468,17 +500,9 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "100 * nvidia_smi_utilization_memory_ratio{host=\"windows-pc\"}",
-          "legendFormat": "Card memory traffic"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "C",
-          "expr": "100 * host:cpu_used:ratio{host=\"windows-pc\"}",
-          "legendFormat": "CPU"
+          "expr": "avg_over_time((max by (host) (100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
@@ -486,562 +510,44 @@
           "unit": "percent",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 0,
+            "fillOpacity": 25,
             "showPoints": "never",
-            "spanNulls": 120000,
+            "spanNulls": 60000,
             "lineInterpolation": "linear",
             "axisSoftMin": 0,
             "axisSoftMax": 100
           },
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          },
-          "decimals": 0
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card memory traffic"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "CPU"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#00a888"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "interval": "15s"
-    },
-    {
-      "id": 11,
-      "type": "timeseries",
-      "title": "Memory",
-      "description": "In use on the card (it has 10 GB) and in the PC. A model bigger than the card takes both.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 8,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "nvidia_smi_memory_used_bytes{host=\"windows-pc\"}",
-          "legendFormat": "Card"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "nvidia_smi_memory_total_bytes{host=\"windows-pc\"}",
-          "legendFormat": "Card total"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "C",
-          "expr": "host:memory_used:ratio{host=\"windows-pc\"} * host:memory_total:bytes{host=\"windows-pc\"}",
-          "legendFormat": "PC"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": 120000,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card total"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#9c9c9c"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "PC"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#00a888"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card total"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    6
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Limit"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    6
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "interval": "15s"
-    },
-    {
-      "id": 12,
-      "type": "timeseries",
-      "title": "Power",
-      "description": "What the graphics card draws, and the most it is allowed to.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "nvidia_smi_power_draw_watts{host=\"windows-pc\"}",
-          "legendFormat": "Card"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "nvidia_smi_enforced_power_limit_watts{host=\"windows-pc\"}",
-          "legendFormat": "Limit"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "watt",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": 120000,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          },
-          "decimals": 0
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Limit"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#9c9c9c"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card total"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    6
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Limit"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    6
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "interval": "15s"
-    },
-    {
-      "id": 13,
-      "type": "timeseries",
-      "title": "Temperature and fan",
-      "description": "The card's temperature in °C, and its fan speed as a share of full speed.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "nvidia_smi_temperature_gpu{host=\"windows-pc\"}",
-          "legendFormat": "Temperature (left)"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "100 * nvidia_smi_fan_speed_ratio{host=\"windows-pc\"}",
-          "legendFormat": "Fan (right)"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "celsius",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": 120000,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          },
-          "decimals": 0
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Temperature (left)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Fan (right)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Fan (right)"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisSoftMax",
-                "value": 100
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "interval": "15s"
-    },
-    {
-      "id": 2,
-      "type": "timeseries",
-      "title": "Speed (tokens per second)",
-      "description": "How fast each model writes its answer, and how fast it reads the question first (usually much faster).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 24,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (model) (rate(localai_tokens_generated_total{host=\"windows-pc\"}[1m])) / (sum by (model) (rate(localai_generate_seconds_total{host=\"windows-pc\"}[1m])) > 0)",
-          "legendFormat": "{{model}} answering"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "sum by (model) (rate(localai_prompt_tokens_total{host=\"windows-pc\"}[1m])) / (sum by (model) (rate(localai_prompt_seconds_total{host=\"windows-pc\"}[1m])) > 0)",
-          "legendFormat": "{{model}} reading"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           },
           "decimals": 0,
-          "noValue": "Waiting for the model stats (home-ai project)"
+          "noValue": "No model worked in this time range"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1057,17 +563,17 @@
       "interval": "15s"
     },
     {
-      "id": 3,
-      "type": "table",
-      "title": "The card while each model was loaded (average)",
-      "description": "Averages over the time each model was in memory, in the time range shown. That includes the minutes it sat loaded without a question.",
+      "id": 10,
+      "type": "timeseries",
+      "title": "Card power",
+      "description": "What the graphics card draws. Dashed: the most it is allowed to.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -1078,9 +584,9 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "avg_over_time((max by (host) (100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s])",
-          "instant": true,
-          "format": "table"
+          "expr": "avg_over_time((max by (host) (nvidia_smi_power_draw_watts{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
         },
         {
           "datasource": {
@@ -1088,9 +594,9 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "avg_over_time((max by (host) (nvidia_smi_memory_used_bytes{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s])",
-          "instant": true,
-          "format": "table"
+          "expr": "avg_over_time((max by (host) (nvidia_smi_power_draw_watts{host=\"windows-pc\"}) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
         },
         {
           "datasource": {
@@ -1098,67 +604,48 @@
             "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "avg_over_time((max by (host) (nvidia_smi_power_draw_watts{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s])",
-          "instant": true,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "D",
-          "expr": "avg_over_time((max by (host) (nvidia_smi_temperature_gpu{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s])",
-          "instant": true,
-          "format": "table"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "E",
-          "expr": "avg_over_time((max by (host) (100 * host:memory_used:ratio{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s])",
-          "instant": true,
-          "format": "table"
+          "expr": "max(nvidia_smi_enforced_power_limit_watts{host=\"windows-pc\"})",
+          "legendFormat": "Limit",
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "watt",
           "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            }
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
           },
-          "noValue": "Waiting for the model stats (home-ai project)",
-          "decimals": 0
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0,
+          "noValue": "No model worked in this time range"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Load"
+              "options": "No model, or loading one"
             },
             "properties": [
               {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Card memory"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "bytes"
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
               },
               {
-                "id": "decimals",
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
                 "value": 1
               }
             ]
@@ -1166,151 +653,32 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Power"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "watt"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Temperature"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "celsius"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "PC memory"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percent"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "host": true
-            },
-            "indexByName": {
-              "model": 0
-            },
-            "renameByName": {
-              "model": "Model",
-              "Value #A": "Load",
-              "Value #B": "Card memory",
-              "Value #C": "Power",
-              "Value #D": "Temperature",
-              "Value #E": "PC memory"
-            }
-          }
-        }
-      ],
-      "interval": "15s"
-    },
-    {
-      "id": 14,
-      "type": "timeseries",
-      "title": "Card clock speed",
-      "description": "It drops when the card is idle. A drop under load means it is held back by heat or its power limit.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 32,
-        "w": 12,
-        "h": 7
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "nvidia_smi_clocks_current_graphics_clock_hz{host=\"windows-pc\"}",
-          "legendFormat": "Core"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "nvidia_smi_clocks_current_memory_clock_hz{host=\"windows-pc\"}",
-          "legendFormat": "Memory"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "hertz",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": 120000,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Core"
+              "options": "Limit"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#338ced"
+                  "fixedColor": "#9c9c9c"
                 }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Memory"
-            },
-            "properties": [
+              },
               {
-                "id": "color",
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.lineStyle",
                 "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
                 }
               }
             ]
@@ -1319,14 +687,466 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
+          "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Card memory",
+      "description": "In use on the graphics card. Dashed: all it has. A model bigger than that also takes PC memory.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "avg_over_time((max by (host) (nvidia_smi_memory_used_bytes{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "avg_over_time((max by (host) (nvidia_smi_memory_used_bytes{host=\"windows-pc\"}) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max(nvidia_smi_memory_total_bytes{host=\"windows-pc\"})",
+          "legendFormat": "Card total",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Card total"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "PC memory",
+      "description": "In use in the PC, Windows and other programs included. Dashed: all it has.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "avg_over_time((max by (host) (windows_memory_physical_total_bytes{host=\"windows-pc\"} - windows_memory_available_bytes{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "avg_over_time((max by (host) (windows_memory_physical_total_bytes{host=\"windows-pc\"} - windows_memory_available_bytes{host=\"windows-pc\"}) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "max(windows_memory_physical_total_bytes{host=\"windows-pc\"})",
+          "legendFormat": "PC total",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PC total"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Card temperature",
+      "description": "The card slows itself down at 95 °C.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "avg_over_time((max by (host) (nvidia_smi_temperature_gpu{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "avg_over_time((max by (host) (nvidia_smi_temperature_gpu{host=\"windows-pc\"}) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0,
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "CPU",
+      "description": "All cores together, other programs included.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "avg_over_time((max by (host) (100 * (1 - sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=\"idle\"}[1m])) / sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=~\"idle|user|privileged\"}[1m])))) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "avg_over_time((max by (host) (100 * (1 - sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=\"idle\"}[1m])) / sum by (host) (rate(windows_cpu_time_seconds_total{host=\"windows-pc\", mode=~\"idle|user|privileged\"}[1m])))) unless on (host) (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__interval:15s])",
+          "legendFormat": "No model, or loading one",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0,
+            "axisSoftMax": 100
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0,
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
         },
         "tooltip": {
           "mode": "multi",
@@ -1338,16 +1158,195 @@
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Drives (space used)",
-      "description": "The models are on E:. Dashed: 90%.",
+      "title": "Answering speed (tokens per second)",
+      "description": "How fast each model writes its answer.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (model) (increase(localai_tokens_generated_total{host=\"windows-pc\"}[$__rate_interval])) / (sum by (model) (increase(localai_generate_seconds_total{host=\"windows-pc\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0,
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Reading speed (tokens per second)",
+      "description": "How fast each model reads the question first; usually much faster than answering.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 35,
         "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (model) (increase(localai_prompt_tokens_total{host=\"windows-pc\"}[$__rate_interval])) / (sum by (model) (increase(localai_prompt_seconds_total{host=\"windows-pc\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{model}}",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "lineInterpolation": "linear",
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0,
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No model, or loading one"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "15s"
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "Compare models (time range shown)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 18,
+      "type": "bargauge",
+      "title": "Time working",
+      "description": "How long the card was busy with each model. Loaded but waiting doesn't count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 6,
         "h": 7
       },
       "targets": [
@@ -1357,127 +1356,1010 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"C:\"}",
-          "legendFormat": "C:"
+          "expr": "sort_desc(max by (model) (count_over_time(((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1) and on (host) (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > 0.1))[$__range:15s]) * 15))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
         },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 19,
+      "type": "bargauge",
+      "title": "Card load",
+      "description": "Average while the model was working.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 44,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
-          "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"D:\"}",
-          "legendFormat": "D:"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "C",
-          "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"E:\"}",
-          "legendFormat": "E:"
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (avg_over_time((max by (host) (100 * nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}) * on (host) group_right () ((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1) and on (host) (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > 0.1)))[$__range:15s])))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": 120000,
-            "lineInterpolation": "linear",
-            "axisSoftMin": 0,
-            "axisSoftMax": 100,
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          },
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          },
           "decimals": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "transparent",
-                "value": null
-              },
-              {
-                "color": "#9c9c9c",
-                "value": 90
-              }
-            ]
-          }
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "C:"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "D:"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "E:"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#00a888"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
           "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ]
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
         }
       },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
       "interval": "15s"
+    },
+    {
+      "id": 20,
+      "type": "bargauge",
+      "title": "Card power",
+      "description": "Average while the model was working.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 44,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (avg_over_time((max by (host) (nvidia_smi_power_draw_watts{host=\"windows-pc\"}) * on (host) group_right () ((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1) and on (host) (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > 0.1)))[$__range:15s])))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Card energy",
+      "description": "What the graphics card used in total with each model loaded, waiting included. The rest of the PC isn't measured.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 44,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (sum_over_time((max by (host) (nvidia_smi_power_draw_watts{host=\"windows-pc\"}) * on (host) group_right () (max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1))[$__range:15s]) * 15 / 3600))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watth",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 22,
+      "type": "bargauge",
+      "title": "Answering speed (tokens per second)",
+      "description": "Average over all answers.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (sum by (model) (increase(localai_tokens_generated_total{host=\"windows-pc\"}[$__range])) / (sum by (model) (increase(localai_generate_seconds_total{host=\"windows-pc\"}[$__range])) > 0)))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 23,
+      "type": "bargauge",
+      "title": "Reading speed (tokens per second)",
+      "description": "Average over all questions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 51,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (sum by (model) (increase(localai_prompt_tokens_total{host=\"windows-pc\"}[$__range])) / (sum by (model) (increase(localai_prompt_seconds_total{host=\"windows-pc\"}[$__range])) > 0)))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 24,
+      "type": "bargauge",
+      "title": "Card memory",
+      "description": "Average while the model was working.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 51,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (avg_over_time((max by (host) (nvidia_smi_memory_used_bytes{host=\"windows-pc\"}) * on (host) group_right () ((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1) and on (host) (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > 0.1)))[$__range:15s])))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 25,
+      "type": "bargauge",
+      "title": "PC memory",
+      "description": "Average while the model was working, Windows and other programs included.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 51,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sort_desc(max by (model) (avg_over_time((max by (host) (windows_memory_physical_total_bytes{host=\"windows-pc\"} - windows_memory_available_bytes{host=\"windows-pc\"}) * on (host) group_right () ((max by (host, model) (localai_model_loaded{host=\"windows-pc\"}) == 1) and on (host) (max by (host) (max_over_time(nvidia_smi_utilization_gpu_ratio{host=\"windows-pc\"}[1m])) > 0.1)))[$__range:15s])))",
+          "format": "table",
+          "instant": true,
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "No model worked in this time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": false,
+        "namePlacement": "top",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "model",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              }
+            ]
+          }
+        }
+      ],
+      "interval": "15s"
+    },
+    {
+      "id": 29,
+      "type": "row",
+      "title": "Clock speed, fan and drives",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 26,
+          "type": "timeseries",
+          "title": "Card clock speed",
+          "description": "It drops when the card is idle. A drop under load means it is held back by heat or its power limit.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 59,
+            "w": 8,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "nvidia_smi_clocks_current_graphics_clock_hz{host=\"windows-pc\"}",
+              "legendFormat": "Core",
+              "interval": "15s"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "B",
+              "expr": "nvidia_smi_clocks_current_memory_clock_hz{host=\"windows-pc\"}",
+              "legendFormat": "Memory",
+              "interval": "15s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "hertz",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": 120000,
+                "lineInterpolation": "linear",
+                "axisSoftMin": 0
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#338ced"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Core"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Memory"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "15s"
+        },
+        {
+          "id": 27,
+          "type": "timeseries",
+          "title": "Card fan",
+          "description": "Share of full speed.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 59,
+            "w": 8,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "100 * nvidia_smi_fan_speed_ratio{host=\"windows-pc\"}",
+              "legendFormat": "Fan",
+              "interval": "15s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": 120000,
+                "lineInterpolation": "linear",
+                "axisSoftMin": 0,
+                "axisSoftMax": 100
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#338ced"
+              },
+              "decimals": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "15s"
+        },
+        {
+          "id": 28,
+          "type": "timeseries",
+          "title": "Drives (space used)",
+          "description": "The models are on E:. Dashed: 90%.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 59,
+            "w": 8,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"C:\"}",
+              "legendFormat": "C:",
+              "interval": "15s"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "B",
+              "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"D:\"}",
+              "legendFormat": "D:",
+              "interval": "15s"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "C",
+              "expr": "100 * host:filesystem_used:ratio{host=\"windows-pc\", mountpoint=\"E:\"}",
+              "legendFormat": "E:",
+              "interval": "15s"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": 120000,
+                "lineInterpolation": "linear",
+                "axisSoftMin": 0,
+                "axisSoftMax": 100,
+                "thresholdsStyle": {
+                  "mode": "dashed"
+                }
+              },
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#338ced"
+              },
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  },
+                  {
+                    "color": "#9c9c9c",
+                    "value": 90
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "C:"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#338ced"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "D:"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#e76624"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "E:"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#00a888"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "interval": "15s"
+        }
+      ]
     }
   ]
 }

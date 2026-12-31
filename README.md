@@ -509,9 +509,10 @@ How a host's stats reach Prometheus depends on its network:
 message when the PC has been offline for 5 min, one when it is back, and nothing
 in between. The dashboards show it as "Off", and the morning check skips it.
 
-**Local AI dashboard:** the Windows PC's graphics card (load, memory, power,
-temperature, fan) next to its CPU and memory, and which AI model was loaded at
-the time. The model stats come from the home-ai project (its own repo) as a
+**Local AI dashboard:** what each AI model uses on the Windows PC. Graphs over
+time (card load, power, memory, temperature, CPU, PC memory, speed) are coloured
+by the model that was loaded, and bars compare the models over the time range
+shown, counting only the time the card was busy. The model stats come from the home-ai project (its own repo) as a
 text file in `C:\ProgramData\homenet\textfile`; the format is in
 `tools/grafana-dashboards/build.py`.
 

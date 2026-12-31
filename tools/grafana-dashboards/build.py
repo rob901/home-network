@@ -907,87 +907,125 @@ ids_dash = dashboard("homenet-ids", "Intrusion detection", "What Suricata found 
 pid[0] = 0
 PC = 'host="windows-pc"'
 G = "nvidia_smi_"
-WAIT = "Waiting for the model stats (home-ai project)"
 hot = [(None, GOOD), (80, WARN), (88, CRIT)]
 
-def ai_ts(title, x, y, w, h, series, unit, desc, colors, **kw):
-    p = ts(title, x, y, w, h, [{"expr": e, "legendFormat": n} for n, e in series], unit, desc, colors=list(zip([n for n, _ in series], colors)), **kw)
-    p["fieldConfig"]["defaults"]["custom"]["spanNulls"] = 120000   # off = a gap, not a line
-    p["options"]["legend"].update({"displayMode": "table", "calcs": ["lastNotNull", "mean", "max"]})
+# One model is loaded at a time, so a reading of the PC belongs to that model.
+# LOADED: 1 per loaded model. WORKING: the same, only while the card was busy
+# in the last minute (it stays loaded for 10 min after the last question).
+LOADED = f"(max by (host, model) (localai_model_loaded{{{PC}}}) == 1)"
+BUSY = f"max by (host) (max_over_time({G}utilization_gpu_ratio{{{PC}}}[1m]))"
+WORKING = f"({LOADED} and on (host) ({BUSY} > 0.1))"
+CARD_LOAD = f"100 * {G}utilization_gpu_ratio{{{PC}}}"
+CARD_MEM = f"{G}memory_used_bytes{{{PC}}}"
+CARD_POWER = f"{G}power_draw_watts{{{PC}}}"
+CARD_TEMP = f"{G}temperature_gpu{{{PC}}}"
+PC_MEM = f"windows_memory_physical_total_bytes{{{PC}}} - windows_memory_available_bytes{{{PC}}}"
+CPU = (f'100 * (1 - sum by (host) (rate(windows_cpu_time_seconds_total{{{PC}, mode="idle"}}[1m]))'
+       f' / sum by (host) (rate(windows_cpu_time_seconds_total{{{PC}, mode=~"idle|user|privileged"}}[1m])))')
+
+def of_model(expr, during=LOADED):
+    return f"(max by (host) ({expr}) * on (host) group_right () {during})"
+
+# Colours go by the model's name (Grafana picks them): the same model has the
+# same colour in every panel, and a new model needs no change here.
+BY_NAME = {"mode": "palette-classic-by-name"}
+NONE = "No model, or loading one"
+
+def model_ts(title, x, y, expr, unit, desc, limit=None, idle=True, **kw):
+    """A reading over time, coloured by the model that was loaded."""
+    # averaged over each step, so a long time range doesn't skip short runs
+    t = [{"expr": f"avg_over_time({of_model(expr)}[$__interval:15s])" if idle else expr, "legendFormat": "{{model}}"}]
+    if idle:
+        t.append({"expr": f"avg_over_time((max by (host) ({expr}) unless on (host) {LOADED})[$__interval:15s])", "legendFormat": NONE})
+    if limit:
+        t.append({"expr": f"max({limit[1]})", "legendFormat": limit[0]})
+    p = ts(title, x, y, 12, 8, t, unit, desc, minv=0, **kw)
+    d = p["fieldConfig"]["defaults"]
+    d.update({"color": BY_NAME, "noValue": "No model worked in this time range"})
+    d["custom"].update({"fillOpacity": 25, "spanNulls": 60000})   # another model, or off = a gap
+    p["fieldConfig"]["overrides"] = [by_name(NONE, {"id": "color", "value": {"mode": "fixed", "fixedColor": GRAY}}, {"id": "custom.fillOpacity", "value": 0}, {"id": "custom.lineWidth", "value": 1})]
+    if limit:
+        p["fieldConfig"]["overrides"].append(by_name(limit[0], {"id": "color", "value": {"mode": "fixed", "fixedColor": GRAY}}, {"id": "custom.fillOpacity", "value": 0},
+                                                     {"id": "custom.lineWidth", "value": 1}, {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}))
     return p
 
-# one card reading, averaged over the time each model was loaded
-def while_loaded(expr):
-    return tq(f"avg_over_time((max by (host) ({expr}) * on (host) group_right () (max by (host, model) (localai_model_loaded{{{PC}}}) == 1))[$__range:15s])")
+def speed(what, secs, window):
+    return f"sum by (model) (increase(localai_{what}_total{{{PC}}}[{window}])) / (sum by (model) (increase(localai_{secs}_total{{{PC}}}[{window}])) > 0)"
 
-def speed(what, secs):
-    return f"sum by (model) (rate(localai_{what}_total{{{PC}}}[1m])) / (sum by (model) (rate(localai_{secs}_total{{{PC}}}[1m])) > 0)"
+def model_bars(title, x, y, expr, unit, desc, decimals=0):
+    """One bar per model for the whole time range, longest first."""
+    return panel("bargauge", title, x, y, 6, 7, [{"expr": f"sort_desc(max by (model) ({expr}))", "format": "table", "instant": True}], desc,
+        {"unit": unit, "decimals": decimals, "min": 0, "color": BY_NAME, "noValue": "No model worked in this time range"}, (),
+        {"orientation": "horizontal", "displayMode": "basic", "valueMode": "text", "showUnfilled": False, "namePlacement": "top", "sizing": "auto",
+         "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}},
+        # a field named after each model: only then the colour is the model's
+        transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True}}},
+                         {"id": "rowsToFields", "options": {"mappings": [{"fieldName": "model", "handlerKey": "field.name"}, {"fieldName": "Value", "handlerKey": "field.value"}]}}])
 
-model_line = panel("state-timeline", "Model loaded", 0, 4, 24, 4,
-    [{"expr": f"max by (model) (localai_model_loaded{{{PC}}}) == 1", "legendFormat": "{{model}}"}],
-    "Which model was in memory, on the same time axis as the graphs below. The PC unloads a model after 10 minutes without a question.",
-    {"custom": {"fillOpacity": 80, "lineWidth": 0, "spanNulls": False}, "color": {"mode": "fixed", "fixedColor": BLUE}, "noValue": WAIT,
-     "mappings": [{"type": "value", "options": {"1": {"text": "loaded"}}}]}, (),
-    {"showValue": "never", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single"}})
-tokens = ts("Speed (tokens per second)", 0, 24, 12, 8,
-    [{"expr": speed("tokens_generated", "generate_seconds"), "legendFormat": "{{model}} answering"},
-     {"expr": speed("prompt_tokens", "prompt_seconds"), "legendFormat": "{{model}} reading"}],
-    "none", "How fast each model writes its answer, and how fast it reads the question first (usually much faster).", minv=0, decimals=0)
-tokens["fieldConfig"]["defaults"].update({"color": {"mode": "palette-classic"}, "noValue": WAIT})
-per_model = panel("table", "The card while each model was loaded (average)", 12, 24, 12, 8, [
-    while_loaded(f"100 * {G}utilization_gpu_ratio{{{PC}}}"),
-    while_loaded(f"{G}memory_used_bytes{{{PC}}}"),
-    while_loaded(f"{G}power_draw_watts{{{PC}}}"),
-    while_loaded(f"{G}temperature_gpu{{{PC}}}"),
-    while_loaded(f"100 * host:memory_used:ratio{{{PC}}}"),
-], "Averages over the time each model was in memory, in the time range shown. That includes the minutes it sat loaded without a question.",
-    {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}, "noValue": WAIT, "decimals": 0},
-    [by_name("Load", {"id": "unit", "value": "percent"}), by_name("Card memory", {"id": "unit", "value": "bytes"}, {"id": "decimals", "value": 1}),
-     by_name("Power", {"id": "unit", "value": "watt"}), by_name("Temperature", {"id": "unit", "value": "celsius"}), by_name("PC memory", {"id": "unit", "value": "percent"})],
-    {"showHeader": True, "cellHeight": "sm"},
-    transformations=[{"id": "merge", "options": {}}, {"id": "organize", "options": {
-        "excludeByName": {"Time": True, "host": True}, "indexByName": {"model": 0},
-        "renameByName": {"model": "Model", "Value #A": "Load", "Value #B": "Card memory", "Value #C": "Power", "Value #D": "Temperature", "Value #E": "PC memory"}}}])
+def while_working(expr):
+    return f"avg_over_time({of_model(expr, WORKING)}[$__range:15s])"
+
+def row(title, y, panels=None):
+    pid[0] += 1
+    return {"id": pid[0], "type": "row", "title": title, "collapsed": panels is not None, "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "panels": panels or []}
+
+model_line = panel("state-timeline", "Models", 0, 4, 24, 6,
+    [{"expr": f"max_over_time((max by (host, model) (localai_model_loaded{{{PC}}}) * on (host) group_left () (1 + ({BUSY} > bool 0.1)))[$__interval:15s])", "legendFormat": "{{model}}"}],
+    "Which model was in memory, and when it was working, on the same time axis as the graphs below. The PC unloads a model after 10 minutes without a question.",
+    {"custom": {"fillOpacity": 90, "lineWidth": 0, "spanNulls": False}, "color": {"mode": "fixed", "fixedColor": BLUE},
+     "mappings": [{"type": "value", "options": {"0": {"text": "Not loaded", "color": "transparent", "index": 2}, "1": {"text": "Loaded, waiting", "color": "#2f4a6b", "index": 1}, "2": {"text": "Working", "color": BLUE, "index": 0}}}]}, (),
+    {"showValue": "never", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single"}})
 
 def ai_stat(title, x, expr, desc, unit, steps=None):
     p = stat(title, x, 0, 4, 4, expr, desc, unit=unit, steps=steps, decimals=0)
     p["fieldConfig"]["defaults"]["noValue"] = "Off"
     return p
 
-local_ai = dashboard("homenet-local-ai", "Local AI", "The Windows PC's graphics card and hardware, next to the AI model that was loaded at the time.", [
-    ai_stat("Card load", 0, f"100 * {G}utilization_gpu_ratio{{{PC}}}", "How busy the graphics card is now.", "percent"),
+def ai_ts(title, x, y, w, h, series, unit, desc, colors, **kw):
+    p = ts(title, x, y, w, h, [{"expr": e, "legendFormat": n} for n, e in series], unit, desc, colors=list(zip([n for n, _ in series], colors)), **kw)
+    p["fieldConfig"]["defaults"]["custom"]["spanNulls"] = 120000   # off = a gap, not a line
+    return p
+
+local_ai = dashboard("homenet-local-ai", "Local AI", "What each AI model uses on the Windows PC: graphics card, memory, power and speed, over time and compared.", [
+    ai_stat("Card load", 0, CARD_LOAD, "How busy the graphics card is now.", "percent"),
     ai_stat("Card memory", 4, f"100 * {G}memory_used_bytes{{{PC}}} / {G}memory_total_bytes{{{PC}}}",
             "How full the card's own memory is. Nearly full is normal with a model loaded: what doesn't fit runs from the PC's memory, which is slower.", "percent"),
-    ai_stat("Card temperature", 8, f"{G}temperature_gpu{{{PC}}}", "The card slows itself down at 95 °C. Yellow from 80, red from 88.", "celsius", hot),
-    ai_stat("Card power", 12, f"{G}power_draw_watts{{{PC}}}", "Its limit is the dashed line in the Power graph.", "watt"),
-    ai_stat("CPU", 16, f"100 * host:cpu_used:ratio{{{PC}}}", "All cores together, 5 min average.", "percent"),
+    ai_stat("Card temperature", 8, CARD_TEMP, "The card slows itself down at 95 °C. Yellow from 80, red from 88.", "celsius", hot),
+    ai_stat("Card power", 12, CARD_POWER, "Its limit is the dashed line in the Card power graph.", "watt"),
+    ai_stat("CPU", 16, CPU, "All cores together, over the last minute.", "percent"),
     ai_stat("PC memory", 20, f"100 * host:memory_used:ratio{{{PC}}}", "The PC's own memory in use.", "percent"),
     model_line,
-    ai_ts("Load", 0, 8, 12, 8, [("Card", f"100 * {G}utilization_gpu_ratio{{{PC}}}"), ("Card memory traffic", f"100 * {G}utilization_memory_ratio{{{PC}}}"),
-          ("CPU", f"100 * host:cpu_used:ratio{{{PC}}}")], "percent",
-          "Card: share of the time it was working. Memory traffic: share of the time its memory was being read or written. "
-          "High CPU with a half-busy card means part of the model runs on the CPU.", SERIES, minv=0, maxv=100, decimals=0),
-    ai_ts("Memory", 12, 8, 12, 8, [("Card", f"{G}memory_used_bytes{{{PC}}}"), ("Card total", f"{G}memory_total_bytes{{{PC}}}"),
-          ("PC", f"host:memory_used:ratio{{{PC}}} * host:memory_total:bytes{{{PC}}}")], "bytes",
-          "In use on the card (it has 10 GB) and in the PC. A model bigger than the card takes both.", [SERIES[0], GRAY, SERIES[2]], minv=0),
-    ai_ts("Power", 0, 16, 12, 8, [("Card", f"{G}power_draw_watts{{{PC}}}"), ("Limit", f"{G}enforced_power_limit_watts{{{PC}}}")], "watt",
-          "What the graphics card draws, and the most it is allowed to.", [SERIES[0], GRAY], minv=0, decimals=0),
-    ai_ts("Temperature and fan", 12, 16, 12, 8, [("Temperature (left)", f"{G}temperature_gpu{{{PC}}}"), ("Fan (right)", f"100 * {G}fan_speed_ratio{{{PC}}}")], "celsius",
-          "The card's temperature in °C, and its fan speed as a share of full speed.", [SERIES[1], SERIES[0]], minv=0, decimals=0),
-    tokens,
-    per_model,
-    ai_ts("Card clock speed", 0, 32, 12, 7, [("Core", f"{G}clocks_current_graphics_clock_hz{{{PC}}}"), ("Memory", f"{G}clocks_current_memory_clock_hz{{{PC}}}")], "hertz",
-          "It drops when the card is idle. A drop under load means it is held back by heat or its power limit.", SERIES, minv=0),
-    ai_ts("Drives (space used)", 12, 32, 12, 7, [(d, f'100 * host:filesystem_used:ratio{{{PC}, mountpoint="{d}"}}') for d in ("C:", "D:", "E:")], "percent",
-          "The models are on E:. Dashed: 90%.", SERIES, minv=0, maxv=100, lines=[90], decimals=0),
+    row("Usage over time, coloured by model", 10),
+    model_ts("Card load", 0, 11, CARD_LOAD, "percent", "Share of the time the graphics card was working. A half-busy card can mean part of the model runs from the PC's memory.", maxv=100, decimals=0),
+    model_ts("Card power", 12, 11, CARD_POWER, "watt", "What the graphics card draws. Dashed: the most it is allowed to.", limit=("Limit", f"{G}enforced_power_limit_watts{{{PC}}}"), decimals=0),
+    model_ts("Card memory", 0, 19, CARD_MEM, "bytes", "In use on the graphics card. Dashed: all it has. A model bigger than that also takes PC memory.", limit=("Card total", f"{G}memory_total_bytes{{{PC}}}")),
+    model_ts("PC memory", 12, 19, PC_MEM, "bytes", "In use in the PC, Windows and other programs included. Dashed: all it has.", limit=("PC total", f"windows_memory_physical_total_bytes{{{PC}}}")),
+    model_ts("Card temperature", 0, 27, CARD_TEMP, "celsius", "The card slows itself down at 95 °C.", decimals=0),
+    model_ts("CPU", 12, 27, CPU, "percent", "All cores together, other programs included.", maxv=100, decimals=0),
+    model_ts("Answering speed (tokens per second)", 0, 35, speed("tokens_generated", "generate_seconds", "$__rate_interval"), "none", "How fast each model writes its answer.", idle=False, decimals=0),
+    model_ts("Reading speed (tokens per second)", 12, 35, speed("prompt_tokens", "prompt_seconds", "$__rate_interval"), "none", "How fast each model reads the question first; usually much faster than answering.", idle=False, decimals=0),
+    row("Compare models (time range shown)", 43),
+    model_bars("Time working", 0, 44, f"count_over_time({WORKING}[$__range:15s]) * 15", "s", "How long the card was busy with each model. Loaded but waiting doesn't count.", decimals=1),
+    model_bars("Card load", 6, 44, while_working(CARD_LOAD), "percent", "Average while the model was working."),
+    model_bars("Card power", 12, 44, while_working(CARD_POWER), "watt", "Average while the model was working."),
+    model_bars("Card energy", 18, 44, f"sum_over_time({of_model(CARD_POWER)}[$__range:15s]) * 15 / 3600", "watth", "What the graphics card used in total with each model loaded, waiting included. The rest of the PC isn't measured."),
+    model_bars("Answering speed (tokens per second)", 0, 51, speed("tokens_generated", "generate_seconds", "$__range"), "none", "Average over all answers."),
+    model_bars("Reading speed (tokens per second)", 6, 51, speed("prompt_tokens", "prompt_seconds", "$__range"), "none", "Average over all questions."),
+    model_bars("Card memory", 12, 51, while_working(CARD_MEM), "bytes", "Average while the model was working.", decimals=1),
+    model_bars("PC memory", 18, 51, while_working(PC_MEM), "bytes", "Average while the model was working, Windows and other programs included.", decimals=1),
+    row("Clock speed, fan and drives", 58, [
+        ai_ts("Card clock speed", 0, 59, 8, 7, [("Core", f"{G}clocks_current_graphics_clock_hz{{{PC}}}"), ("Memory", f"{G}clocks_current_memory_clock_hz{{{PC}}}")], "hertz",
+              "It drops when the card is idle. A drop under load means it is held back by heat or its power limit.", SERIES, minv=0),
+        ai_ts("Card fan", 8, 59, 8, 7, [("Fan", f"100 * {G}fan_speed_ratio{{{PC}}}")], "percent", "Share of full speed.", SERIES, minv=0, maxv=100, decimals=0),
+        ai_ts("Drives (space used)", 16, 59, 8, 7, [(d, f'100 * host:filesystem_used:ratio{{{PC}, mountpoint="{d}"}}') for d in ("C:", "D:", "E:")], "percent",
+              "The models are on E:. Dashed: 90%.", SERIES, minv=0, maxv=100, lines=[90], decimals=0),
+    ]),
 ])
-for p_ in local_ai["panels"]:
-    p_["interval"] = "15s"   # the PC is read every 15 s (the others every minute)
-    for name in ("Card total", "Limit"):
-        if p_["title"] in ("Memory", "Power"):
-            p_["fieldConfig"]["overrides"].append(by_name(name, {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}}))
-    if p_["title"] == "Temperature and fan":
-        p_["fieldConfig"]["overrides"].append(by_name("Fan (right)", {"id": "unit", "value": "percent"}, {"id": "custom.axisPlacement", "value": "right"}, {"id": "custom.axisSoftMax", "value": 100}))
+for p_ in local_ai["panels"] + local_ai["panels"][-1]["panels"]:
+    if p_["type"] != "row":
+        p_["interval"] = "15s"   # the PC is read every 15 s (the others every minute)
+        for t_ in p_["targets"]:
+            t_["interval"] = "15s"   # $__rate_interval goes by the query's own setting
 local_ai["time"] = {"from": "now-3h", "to": "now"}
 local_ai["refresh"] = "30s"
 
