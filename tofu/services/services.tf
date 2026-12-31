@@ -5,6 +5,8 @@
 #             own VM: DNS is infrastructure and must not restart with app updates.
 #   admin-services  admin-network  Wi-Fi dashboard, modem watchdog, iperf3,
 #             update runner (make admin-services, make runner).
+#   suricata  admin-network  Intrusion detection: reads a copy of the router's
+#             inside traffic, never in its path (make suricata, make pve).
 #   server-services  10.10.10.5 (servers)  line monitoring collectors, read
 #             only by Prometheus on the Mac mini (make services).
 
@@ -25,6 +27,7 @@ locals {
   private           = yamldecode(file(pathexpand(var.private_file)))
   pihole_vm         = local.private.pihole_vm
   admin_services_vm = local.private.admin_services_vm
+  suricata_vm       = local.private.suricata_vm
 }
 
 # Pi-hole on admin-network (wired-only VLAN, E5 VMs only): the router forwards every lookup to
@@ -85,7 +88,39 @@ module "server_services" {
   ip             = var.server_services_ip
   ssh_public_key = local.ssh_public_key
   cores          = 1
-  memory_mb      = 2048
+  memory_mb      = 1024 # uses ~0.4 GB
   disk_gb        = 16
   startup_order  = 3
+}
+
+# A switch with nothing on it but Suricata's listening port: the E5 copies the
+# router's inside traffic straight to that port (roles/proxmox_host, ids-copy).
+# No physical port and no address, so the copy can't get back into the network.
+resource "proxmox_network_linux_bridge" "listen" {
+  node_name = var.node_name
+  name      = "vmbr3"
+  comment   = "Suricata's listening port only (copied traffic), no host IP"
+  autostart = true
+}
+
+# Intrusion detection (make suricata). Alert only: if it stops, the internet
+# keeps working.
+module "suricata" {
+  source         = "../modules/debian-vm"
+  node_name      = var.node_name
+  name           = "suricata"
+  vm_id          = var.suricata_vm_id
+  description    = "Intrusion detection on a copy of the router's inside traffic. Managed by OpenTofu (tofu/services) + Ansible (make suricata)."
+  tags           = ["admin", "security", "debian"]
+  image_id       = proxmox_download_file.debian.id
+  bridge         = "vmbr0"
+  vlan_id        = local.suricata_vm.vlan
+  ip             = local.suricata_vm.ip
+  gateway        = local.suricata_vm.gateway
+  listen_bridge  = proxmox_network_linux_bridge.listen.name
+  ssh_public_key = local.ssh_public_key
+  cores          = 2
+  memory_mb      = 2048 # the rules take ~0.6 GB, twice that for a moment while new ones are tested
+  disk_gb        = 16
+  startup_order  = 4
 }

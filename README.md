@@ -42,7 +42,7 @@ Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is
 | server-network (`servers`) | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
 | Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
 | *Private admin network* | *private* | *private* | yes | yes (WPA3 only) | management — see below |
-| *admin-network* (`adminnet`) | *private* | *private* | no (static) | none — E5 VMs only, not on the APs | admin VMs: Pi-hole, admin-services |
+| *admin-network* (`adminnet`) | *private* | *private* | no (static) | none — E5 VMs only, not on the APs | admin VMs: Pi-hole, admin-services, suricata |
 
 Fixed management addresses: router `.1`, Proxmox `.2`, setup laptop `.10`, APs `.11`–`.13`.
 
@@ -159,7 +159,7 @@ bootstrap/        one-time setup: Proxmox API token, secrets store
 image/            OpenWrt Image Builder: router/ (Proxmox VM) and ap/ (Cudy WR3000S), each
                   an image.conf + first-boot defaults; built by image/build.sh
 tofu/core/        OpenTofu "core" stack: Proxmox bridges + OpenWrt router VM
-tofu/services/    OpenTofu stack: pihole + admin-services (admin-network) and server-services (servers) VMs
+tofu/services/    OpenTofu stack: pihole + admin-services + suricata (admin-network) and server-services (servers) VMs
 tofu/modules/     shared OpenTofu modules (debian-vm)
 tools/            Wi-Fi status script and the Homenet app's API server (tools/wifi-web)
 ansible/          inventory (network design as data), roles, playbooks
@@ -200,6 +200,7 @@ make plan STACK=services && make apply STACK=services
 make services-check       # dry run
 make services             # Docker + line monitoring collectors
 make admin-services-check / make admin-services   # admin-services VM (from admin)
+make suricata-check / make suricata   # intrusion detection VM (from admin)
 make dns-check / make dns # Pi-hole VM (from admin)
 
 # Mac mini (server-network): Docker via Colima
@@ -592,6 +593,42 @@ Not covered yet: the Mac mini itself, Alertmanager or ntfy dying (nothing is
 left to send) - a "home stopped checking in" check from outside, later. Disk,
 temperature and the like: later (the Android app now exists, see below).
 
+## Intrusion detection (Suricata)
+
+`suricata` (VM 122, admin-network) compares a **copy** of the traffic through
+the router with about 49,000 published rules (ET Open), each describing
+something known to be bad: contact with a malware server, a known attack, a
+scan. It only reports. Nothing passes through it, so if it stops, the internet
+keeps working.
+
+- **The copy** is made on the E5 (`homenet-ids-copy`, `roles/proxmox_host`):
+  both directions of the live router's `net0` (management and every VLAN) and
+  `net2` (server-network's VMs), sent to the VM's second network card, which
+  has no address. It is checked every minute, so it follows the router when an
+  upgrade swaps VM 100 and 101. Off at once: `homenet-ids-copy off` and
+  `systemctl disable --now homenet-ids-copy.timer` on the E5.
+- **It sees** every network, guest included, as long as the traffic passes the
+  router. Not: two devices on the same network talking to each other, or what
+  is inside encrypted connections.
+- **It keeps** findings only, 30 days, on the VM: no log of connections, sites
+  or lookups. A finding does include the address or site it is about.
+- **Findings** are on the *Intrusion detection* dashboard, and in a recap on
+  the phone every six hours while it is being tuned. On the VM:
+  `sudo homenet-ids show 24`.
+- **Tuning:** a false alarm's rule number goes in `suricata_disabled_rules`
+  (`roles/suricata/defaults/main.yml`), then `make suricata`. When it has
+  settled: `suricata_recap_times: []`, and `suricata_alert_serious: true`
+  (`group_vars/all/monitoring.yml`) for an alert as soon as something serious
+  is found.
+- **Updates:** Suricata with the VM's nightly Debian updates, rules every night
+  at 04:20. Alerts when it gets no traffic, misses over 5% of it, or has had no
+  new rules for 3 days.
+
+First install: `suricata_vm` in `private.yml` (see `ansible/private.example.yml`),
+`make suricata-init` (its logins), `make init STACK=services`, `make plan` / `make apply
+STACK=services`, `make ssh-keys`, `make mac`, `make suricata`, `make pve`,
+`make runner`.
+
 ## Android app (Homenet)
 
 `android/` is the phone app for the home network: it takes over home alerts
@@ -721,7 +758,7 @@ so the Homenet app takes them out of "Needs you" once the update has started.
 | What | Done by | When | Notes |
 | --- | --- | --- | --- |
 | Grafana, Prometheus, Caddy, ntfy (Mac mini); smokeping (server-services); E5 stats agent | Renovate → runner | nightly 02:00 | 3 days after release |
-| VM operating systems (server-services, admin-services, Pi-hole) | each VM (Debian `unattended-upgrades`) | 02:30; restart only if needed: 03:00 / 05:15 / 03:20 | security updates |
+| VM operating systems (server-services, admin-services, Pi-hole, suricata) | each VM (Debian `unattended-upgrades`) | 02:30; restart only if needed: 03:00 / 05:15 / 03:20 / 03:40 | security updates; Suricata's rules at 04:20 |
 | Pi-hole | Renovate → runner | Tue 03:00 | 7 days after release; DNS checked afterwards |
 | Access points | Renovate → runner builds the images | Wed 03:00, one AP at a time (ap3 first: easiest to reach; then ap2, ap4, ap1), stops at a failure | OpenWrt releases, 7 days after release |
 | Router | Renovate → runner builds the image | Thu 03:15 warning, ~03:30 upgrade | ntfy Wed 20:00; blue/green: a copy is upgraded and tested, then swapped in (~1 min offline) |

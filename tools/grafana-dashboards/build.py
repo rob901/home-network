@@ -220,7 +220,7 @@ modem["panels"][:0] = [
 pid[0] = 0
 HOST_COLORS = {"mac-mini": "#338ced", "e5": "#e76624", "windows-pc": "#00a888", "server-services": "#d28e05",
                "ap1": "#9887ef", "ap2": "#e24d8b", "ap3": "#7d9a2f", "ap4": "#117555",
-               "admin-services": "#7b2cbf", "pihole": "#c1121f"}
+               "admin-services": "#7b2cbf", "pihole": "#c1121f", "suricata": "#588157"}
 # checked: adjacent pairs + the 4 APs together (ap4 also against every non-AP
 # host colour); admin-services and pihole
 # against every other colour (normal-vision ΔE >= 15, colour-blind >= 8)
@@ -865,6 +865,35 @@ for p_ in security["panels"]:  # one colour per line, whatever devices show up
     if p_["title"] in ("Addresses used per device (24 h)", "Recording space used"):
         p_["fieldConfig"]["defaults"]["color"] = {"mode": "palette-classic"}
 
+# ------------------------------------------------------------ Intrusion detection
+# Suricata's findings (homenet-ids on the suricata VM). Gauges, so the graph is
+# "findings in the last hour" at each moment and the table the busiest 24 h.
+pid[0] = 0
+IDS = "homenet_ids_"
+SEV = [("serious", CRIT), ("medium", WARN), ("low", GRAY)]
+none_text = [{"type": "value", "options": {"0": {"text": "✓ None"}}}, {"type": "special", "options": {"match": "null", "result": {"text": "? No reading"}}}]
+found_24h = lambda s: f'sum({IDS}findings_24h{{severity="{s}"}}) or 0 * sum({IDS}findings_1h)'
+ids_dash = dashboard("homenet-ids", "Intrusion detection", "What Suricata found in a copy of the traffic passing through the router. It only reports; it blocks nothing.", [
+    stat("Serious (24 h)", 0, 0, 5, 4, found_24h("serious"), "Findings that usually mean something bad, such as contact with a known malware server. Look at each one.",
+         steps=[(None, GOOD), (1, CRIT)], decimals=0, mappings=none_text),
+    stat("Medium (24 h)", 5, 0, 5, 4, found_24h("medium"), "Possibly bad. Many are false alarms until the rules are tuned.", decimals=0, mappings=none_text),
+    stat("Low (24 h)", 10, 0, 5, 4, found_24h("low"), "Unusual, rarely a problem.", decimals=0, mappings=none_text),
+    stat("Traffic missed (1 h)", 15, 0, 4, 4, f"100 * increase({IDS}missed_packets_total[1h]) / increase({IDS}packets_total[1h])",
+         "Part of the copied traffic Suricata had no time for. It can't find anything in what it missed.", unit="percent",
+         steps=[(None, GOOD), (1, WARN), (5, CRIT)], decimals=1),
+    stat("Rules updated", 19, 0, 5, 4, f"time() - {IDS}rules_updated_timestamp_seconds", "Time since the last new rules (every night).", unit="dtdurations",
+         steps=[(None, GOOD), (2 * 86400, WARN), (3 * 86400, CRIT)]),
+    ts("Findings per hour", 0, 4, 24, 7, [{"expr": f'sum by (severity) ({IDS}findings_1h)', "legendFormat": "{{severity}}"}], "none",
+       "Findings in the hour before each point.", colors=SEV, minv=0, decimals=0),
+    sec_table("What was found", 0, 11, 24, 16, [f"max by (severity, rule, what, device, network, other) (max_over_time({IDS}findings_24h[$__range]))"],
+              "Each kind of finding per device, in the time range shown (the count is its busiest 24 hours). To switch off a false alarm, add the rule number to suricata_disabled_rules.",
+              ["severity", "device", "network", "other", "what", "rule", "Value"],
+              {"severity": "How bad", "device": "Device", "network": "Network", "other": "With", "what": "What", "rule": "Rule", "Value": "Times"},
+              [by_name("What", {"id": "custom.width", "value": 620})], "Times", "Nothing found"),
+    ts("Traffic watched", 0, 27, 24, 7, [{"expr": f"rate({IDS}copied_packets_total[5m])", "legendFormat": "Packets per second"}], "pps",
+       "Packets the E5 copies to Suricata. At 0 it is blind (there is an alert for that).", minv=0, decimals=0),
+])
+
 # ------------------------------------------------------------ Local AI
 # The Windows PC while it runs AI models: the graphics card (nvidia_gpu_exporter)
 # next to the PC's CPU and memory, and which model was loaded at the time. The
@@ -963,6 +992,6 @@ local_ai["time"] = {"from": "now-3h", "to": "now"}
 local_ai["refresh"] = "30s"
 
 OUT.mkdir(parents=True, exist_ok=True)
-for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash), ("local-ai.json", local_ai), ("internet-security.json", security)):
+for name, d in (("home.json", home), ("internet-line.json", line), ("cable-modem.json", modem), ("hosts.json", hosts), ("updates.json", updates), ("access-points.json", aps_dash), ("local-ai.json", local_ai), ("internet-security.json", security), ("intrusion-detection.json", ids_dash)):
     (OUT / name).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     print(name, len(d["panels"]), "panels")

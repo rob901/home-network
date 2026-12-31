@@ -1,0 +1,284 @@
+# Suricata from Debian (updated with the VM's nightly updates), our settings on
+# top (homenet.yaml), findings to Grafana and the phone (homenet-ids).
+- name: Suricata and its rule updater
+  ansible.builtin.apt:
+    name: [suricata, suricata-update, ethtool]
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Its own account (it starts as root, then switches)
+  ansible.builtin.user:
+    name: suricata
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Folder for the findings
+  ansible.builtin.file:
+    path: "{{ suricata_log_dir }}"
+    state: directory
+    owner: suricata
+    group: suricata
+    mode: "0750"
+
+- name: Findings kept {{ suricata_keep_days }} days
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/homenet-ids
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/suricata)
+      {{ suricata_log_dir }}/*.json {
+          daily
+          rotate {{ suricata_keep_days }}
+          maxsize 200M
+          missingok
+          notifempty
+          compress
+          copytruncate
+      }
+
+# ---- the listening port: the VM's second network card, no address ----
+- name: Which port listens
+  ansible.builtin.set_fact:
+    suricata_interface: "{{ _other | first }}"
+  vars:
+    _other: "{{ ansible_facts.interfaces | difference(['lo', ansible_facts.default_ipv4.interface]) | sort }}"
+  failed_when: _other | length != 1
+
+# It never sends anything. Large packets are split up again (offloads off), so
+# Suricata sees them as they were on the wire.
+- name: Listening port set up at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homenet-ids-port.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Suricata's listening port (no address, never answers)
+      Before=suricata.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/sysctl -qw net.ipv6.conf.{{ suricata_interface }}.disable_ipv6=1
+      ExecStart=/usr/sbin/ip link set {{ suricata_interface }} arp off multicast off promisc on up
+      ExecStart=-/usr/sbin/ethtool -K {{ suricata_interface }} gro off
+      ExecStart=-/usr/sbin/ethtool -K {{ suricata_interface }} lro off
+      ExecStart=-/usr/sbin/ethtool -K {{ suricata_interface }} rx-gro-hw off
+      [Install]
+      WantedBy=multi-user.target
+  register: port_unit
+
+- name: Listening port on
+  ansible.builtin.systemd_service:
+    name: homenet-ids-port
+    enabled: true
+    state: "{{ 'restarted' if port_unit is changed else 'started' }}"
+    daemon_reload: "{{ port_unit is changed }}"
+  when: not ansible_check_mode
+
+# ---- rules ----
+- name: Rules that are switched off
+  ansible.builtin.copy:
+    dest: /etc/suricata/disable.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/suricata, suricata_disabled_rules)
+      {% for r in suricata_disabled_rules %}
+      {{ r }}
+      {% endfor %}
+  register: disabled_rules
+
+# suricata-update tries the new rules first and keeps the old ones if they
+# don't load. The stamp file is the "last updated" on the dashboard.
+- name: Rule update service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/homenet-ids-rules.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=New Suricata rules, then a restart to use them
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/bin/suricata-update --no-reload
+        ExecStart=/usr/bin/touch /var/lib/suricata/homenet-updated
+        ExecStart=/usr/bin/systemctl --no-block restart suricata.service
+    - ext: timer
+      content: |
+        [Unit]
+        Description=New Suricata rules every night
+        [Timer]
+        OnCalendar={{ suricata_rules_time }}
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.ext }}" }
+  register: rules_units
+
+# ---- Suricata ----
+- name: Settings on top of Debian's
+  ansible.builtin.template:
+    src: homenet.yaml.j2
+    dest: /etc/suricata/homenet.yaml
+    mode: "0644"
+  register: suricata_conf
+
+- name: Drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/suricata.service.d
+    state: directory
+    mode: "0755"
+
+- name: Service starts with our settings
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/suricata.service.d/homenet.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/suricata)
+      [Unit]
+      After=homenet-ids-port.service
+      Wants=homenet-ids-port.service
+      [Service]
+      Type=simple
+      PIDFile=
+      ExecStart=
+      ExecStart=/usr/bin/suricata --af-packet -c /etc/suricata/suricata.yaml --include /etc/suricata/homenet.yaml -l {{ suricata_log_dir }}
+      ExecReload=
+      ExecStop=
+      Restart=always
+      RestartSec=10
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+  register: suricata_unit
+
+- name: systemd reads the units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: (rules_units is changed or suricata_unit is changed) and not ansible_check_mode
+
+- name: Rules now (first install, or the switched-off list changed)
+  ansible.builtin.systemd_service:
+    name: homenet-ids-rules.service
+    state: started
+  when: (rules_units is changed or disabled_rules is changed) and not ansible_check_mode
+
+- name: Nightly rule updates on
+  ansible.builtin.systemd_service:
+    name: homenet-ids-rules.timer
+    enabled: true
+    state: "{{ 'restarted' if rules_units is changed else 'started' }}"
+  when: not ansible_check_mode
+
+- name: Suricata running
+  ansible.builtin.systemd_service:
+    name: suricata
+    enabled: true
+    state: "{{ 'restarted' if (suricata_conf is changed or suricata_unit is changed or port_unit is changed) else 'started' }}"
+  when: not ansible_check_mode
+
+# ---- findings -> Grafana and the phone ----
+- name: Report script
+  ansible.builtin.copy:
+    src: homenet-ids.py
+    dest: /usr/local/bin/homenet-ids
+    mode: "0755"
+
+- name: Report settings
+  ansible.builtin.copy:
+    dest: /etc/homenet-ids.json
+    mode: "0644"
+    content: "{{ _cfg | to_nice_json }}\n"
+  vars:
+    _nets: >-
+      {%- set d = {(mgmt.ipaddr ~ '/24'): 'management'} -%}
+      {%- for n in all_networks -%}
+      {%- set _ = d.update({(n.subnet ~ '.0/24'): _labels[n.name] | default(n.name)}) -%}
+      {%- endfor -%}
+      {%- if private_vpn is defined -%}{%- set _ = d.update({_vpn: 'VPN'}) -%}{%- endif -%}
+      {{ d }}
+    _vpn: "{{ private_vpn.subnet if '/' in (private_vpn.subnet | string) else private_vpn.subnet ~ '.0/24' }}"
+    _labels: { servers: server-network, adminnet: admin-network, admin: admin Wi-Fi, guest: guest }
+    _cfg:
+      log_dir: "{{ suricata_log_dir }}"
+      interface: "{{ suricata_interface }}"
+      networks: "{{ dict(_nets.keys() | map('regex_replace', '^(\\d+\\.\\d+\\.\\d+)\\.\\d+/24$', '\\1.0/24') | zip(_nets.values())) }}"
+      textfile_dir: /var/lib/prometheus/node-exporter
+      rules_stamp: /var/lib/suricata/homenet-updated
+      recap_hours: "{{ (24 / ([suricata_recap_times | length, 1] | max)) | round | int }}"
+      dashboard: http://grafana.home.arpa/d/homenet-ids
+      ntfy: { url: "{{ ntfy_url }}", topic: "{{ ntfy_alert_topic }}", user: suricata, password_file: "$CREDENTIALS_DIRECTORY/ntfy-password" }
+
+- name: ntfy login
+  ansible.builtin.copy:
+    dest: /etc/homenet-ids-ntfy-password
+    content: "{{ ntfy_suricata_password }}"
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Report services + timers
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: homenet-ids-metrics.service
+      content: |
+        [Unit]
+        Description=Suricata's findings for node_exporter
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/homenet-ids metrics
+    - name: homenet-ids-metrics.timer
+      content: |
+        [Unit]
+        Description=Suricata's findings for node_exporter, every minute
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+        [Install]
+        WantedBy=timers.target
+    - name: homenet-ids-recap.service
+      content: |
+        [Unit]
+        Description=Recap of Suricata's findings to the phone
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        Type=oneshot
+        DynamicUser=yes
+        SupplementaryGroups=suricata
+        LoadCredential=ntfy-password:/etc/homenet-ids-ntfy-password
+        ExecStart=/usr/local/bin/homenet-ids recap
+    - name: homenet-ids-recap.timer
+      content: |
+        [Unit]
+        Description=Recap of Suricata's findings to the phone
+        [Timer]
+        {% for t in suricata_recap_times %}
+        OnCalendar=*-*-* {{ t }}
+        {% endfor %}
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.name }}" }
+  register: report_units
+
+- name: Findings every minute
+  ansible.builtin.systemd_service:
+    name: homenet-ids-metrics.timer
+    enabled: true
+    state: "{{ 'restarted' if report_units is changed else 'started' }}"
+    daemon_reload: "{{ report_units is changed }}"
+  when: not ansible_check_mode
+
+- name: Recaps {{ 'at ' ~ (suricata_recap_times | join(', ')) if suricata_recap_times else 'off' }}
+  ansible.builtin.systemd_service:
+    name: homenet-ids-recap.timer
+    enabled: "{{ suricata_recap_times | length > 0 }}"
+    state: "{{ 'stopped' if not suricata_recap_times else 'restarted' if report_units is changed else 'started' }}"
+  when: not ansible_check_mode

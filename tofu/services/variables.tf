@@ -24,7 +24,7 @@ variable "server_services_ip" {
 }
 
 variable "private_file" {
-  description = "Private network config outside the repo (HOMENET_PRIVATE). Holds the admin-network VMs' addresses (pihole_vm, admin_services_vm: ip, gateway, vlan)."
+  description = "Private network config outside the repo (HOMENET_PRIVATE). Holds the admin-network VMs' addresses (pihole_vm, admin_services_vm, suricata_vm: ip, gateway, vlan)."
   type        = string
 }
 
@@ -36,6 +36,12 @@ variable "admin_services_vm_id" {
 variable "pihole_vm_id" {
   type    = number
   default = 121
+}
+
+# Also proxmox_suricata_vm_id in ansible/roles/proxmox_host/defaults/main.yml.
+variable "suricata_vm_id" {
+  type    = number
+  default = 122
 }
 
 variable "server_services_vm_id" {

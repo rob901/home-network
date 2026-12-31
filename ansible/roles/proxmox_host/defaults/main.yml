@@ -16,4 +16,9 @@ proxmox_vlan_rollback_seconds: 180
 # Bridges the E5 only switches for VMs and has no business on: the modem side
 # and server-network. No IPv4 there, and IPv6 off too, or the E5 gives itself
 # addresses on them and is reachable past the router's firewall.
-proxmox_no_ipv6_bridges: [vmbr1, vmbr2]
+proxmox_no_ipv6_bridges: [vmbr1, vmbr2, vmbr3]   # vmbr3: Suricata's listening port
+
+# Intrusion detection: the router's VM (blue/green, one of these is live) and
+# the VM that gets a copy of its inside traffic (tofu/services suricata_vm_id).
+proxmox_router_vm_ids: [100, 101]
+proxmox_suricata_vm_id: 122

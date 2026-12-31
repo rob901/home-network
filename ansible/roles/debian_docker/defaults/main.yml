@@ -4,3 +4,4 @@
 vm_upgrade_download_time: "*-*-* 02:00"
 vm_upgrade_time: "*-*-* 02:30"
 vm_reboot_time: "03:00"
+debian_docker_engine: true   # false: the base only, for a VM without containers

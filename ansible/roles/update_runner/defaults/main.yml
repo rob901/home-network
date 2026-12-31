@@ -8,7 +8,7 @@ runner_router_vpn_check:
     ip link show vpn up | grep -q . && [ "$n" -eq {{ private_vpn.peers | default([]) | length }} ]
   show_output: true
 # Devices the runner logs in to; their host keys are copied from the laptop.
-runner_ssh_hosts: "{{ ['router', 'pve', 'ap1', 'ap2', 'ap3', 'ap4', 'server-services', 'pihole', 'mac-mini']
+runner_ssh_hosts: "{{ ['router', 'pve', 'ap1', 'ap2', 'ap3', 'ap4', 'server-services', 'pihole', 'suricata', 'mac-mini']
                       | map('extract', hostvars, 'ansible_host') | list }}"
 
 # Slots with an evening notice and a weekday ("Thu *-*-* 03:15") get Postpone

@@ -718,6 +718,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -923,6 +938,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]
@@ -1163,6 +1193,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]
@@ -1790,6 +1835,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -2199,6 +2259,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -2406,6 +2481,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -2609,6 +2699,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]
@@ -2833,6 +2938,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]
@@ -3061,6 +3181,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]

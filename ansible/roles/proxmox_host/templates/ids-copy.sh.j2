@@ -1,0 +1,37 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Copies the live router's inside traffic to Suricata's listening port:
+#   net0 (management and every VLAN) and net2 (server-network's VMs).
+# A copy only: the real packets go on as before, whatever happens to Suricata.
+# Runs every minute because the router's VM number changes with each upgrade
+# (blue/green, {{ proxmox_router_vm_ids | join('/') }}) and a VM restart makes new ports.
+#   homenet-ids-copy          set it up (does nothing when it is already right)
+#   homenet-ids-copy off      remove it
+#   homenet-ids-copy status   show it
+to=tap{{ proxmox_suricata_vm_id }}i1
+sources="{% for v in proxmox_router_vm_ids %}tap{{ v }}i0:vmbr0 tap{{ v }}i2:vmbr2 {% endfor %}"
+pref=49000   # ours alone
+
+copied() { tc filter show dev "$1" "$2" pref $pref 2>/dev/null | grep -q "Mirror to device $to)"; }
+for s in $sources; do
+  port=${s%%:*} bridge=${s##*:}
+  [ -e "/sys/class/net/$port" ] || continue
+  if [ "$1" = status ]; then
+    for d in ingress egress; do copied "$port" $d && echo "$port $d: copied to $to" || echo "$port $d: not copied"; done
+    continue
+  fi
+  # Only a router port on its live bridge: a copy under test is on vmbr9.
+  on=$(basename "$(readlink "/sys/class/net/$port/master")")
+  if [ "$1" != off ] && [ "$on" = "$bridge" ] && [ -e "/sys/class/net/$to" ]; then
+    copied "$port" ingress && copied "$port" egress && continue
+    tc qdisc show dev "$port" | grep -q clsact || tc qdisc add dev "$port" clsact
+    for d in ingress egress; do
+      tc filter del dev "$port" $d pref $pref 2>/dev/null
+      tc filter add dev "$port" $d pref $pref protocol all matchall action mirred egress mirror dev "$to" || exit 1
+    done
+    echo "copying $port to $to"
+  else
+    for d in ingress egress; do tc filter del dev "$port" $d pref $pref 2>/dev/null; done
+  fi
+done
+exit 0

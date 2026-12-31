@@ -1,0 +1,12 @@
+# Intrusion detection VM (tofu/services) on the private admin network.
+# Its address is private (suricata_vm in private.yml), read straight from the
+# file because it is needed to connect, before load-config runs.
+ansible_host: "{{ (lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'HOMENET_PRIVATE', default='~/.config/home-network/private.yml') | expanduser) | from_yaml).suricata_vm.ip }}"
+debian_docker_engine: false   # no containers here
+
+# Host stats + health + the findings (roles/host_agent): pushed out to the Mac
+# mini - nothing connects into the admin network.
+host_agent_services: [suricata]
+
+# Restart after security updates (only if needed): not watching ~1 min.
+vm_reboot_time: "03:40"

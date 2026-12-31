@@ -14,11 +14,9 @@
 
 - name: Base packages
   ansible.builtin.apt:
-    name:
-      - qemu-guest-agent        # lets Proxmox see the IP and shut down cleanly
-      - unattended-upgrades     # Debian security updates
-      - docker.io
-      - docker-compose
+    name: "{{ ['qemu-guest-agent', 'unattended-upgrades'] + (['docker.io', 'docker-compose'] if debian_docker_engine else []) }}"
+    # qemu-guest-agent: lets Proxmox see the IP and shut down cleanly
+    # unattended-upgrades: Debian security updates
     update_cache: true
     cache_valid_time: 3600
 
@@ -27,7 +25,7 @@
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [qemu-guest-agent, docker, unattended-upgrades]
+  loop: "{{ ['qemu-guest-agent', 'unattended-upgrades'] + (['docker'] if debian_docker_engine else []) }}"
 
 # ---- security updates: in the night window, restart only when needed ----
 - name: Automatic security updates restart the VM if needed, at a set time
@@ -101,6 +99,7 @@
     content: |
       {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}
   register: docker_daemon
+  when: debian_docker_engine
 
 - name: Docker picks up the log limits
   ansible.builtin.systemd_service:

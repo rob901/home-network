@@ -64,6 +64,12 @@ admin_services_vm:
   gateway: 10.10.98.1
   vlan: 98
 
+# Intrusion detection VM (Suricata) on admin-network.
+suricata_vm:
+  ip: 10.10.98.6
+  gateway: 10.10.98.1
+  vlan: 98
+
 # DHCP reservations: fixed IP + DNS name (<name>.home.arpa) per device.
 # Use an address OUTSIDE the network's automatic pool (.100-.249), i.e. .2-.99.
 # Find MACs in LuCI: Status -> Overview -> Active DHCP Leases.

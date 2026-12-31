@@ -22,6 +22,8 @@ auth-users:
   - "mac:{{ ntfy_mac_hash }}:user"
   # Alertmanager (Mac mini): host / container / service / data alerts
   - "alertmanager:{{ ntfy_alertmanager_hash }}:user"
+  # intrusion detection: recaps of what it found
+  - "suricata:{{ ntfy_suricata_hash }}:user"
 auth-access:
   # the phone reads alerts and may only post commands (cancel / reboot now)
   - "phone:{{ ntfy_alert_topic }}:ro"
@@ -43,6 +45,7 @@ auth-access:
   - "mac:{{ ntfy_info_topic }}:wo"
   - "mac:{{ ntfy_control_topic }}:ro"
   - "alertmanager:{{ ntfy_alert_topic }}:wo"
+  - "suricata:{{ ntfy_alert_topic }}:wo"
 
 enable-signup: false
 attachment-cache-dir: ""

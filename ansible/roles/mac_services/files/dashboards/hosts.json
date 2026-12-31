@@ -38,7 +38,7 @@
         "x": 0,
         "y": 0,
         "w": 24,
-        "h": 13
+        "h": 14
       },
       "targets": [
         {
@@ -457,7 +457,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -639,6 +639,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -665,7 +680,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 13,
+        "y": 14,
         "w": 12,
         "h": 8
       },
@@ -847,6 +862,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -873,7 +903,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -1071,6 +1101,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -1097,7 +1142,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 22,
         "w": 12,
         "h": 8
       },
@@ -1278,6 +1323,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
+                }
+              }
+            ]
           }
         ]
       },
@@ -1304,7 +1364,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -1418,7 +1478,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 29,
+        "y": 30,
         "w": 12,
         "h": 8
       },
@@ -1689,6 +1749,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#c1121f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^suricata( .*)?$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#588157"
                 }
               }
             ]

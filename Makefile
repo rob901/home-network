@@ -25,7 +25,7 @@ export TF_VAR_private_file := $(HOMENET_PRIVATE)
 ANSIBLE  := cd ansible && ansible-playbook
 
 .PHONY: help bootstrap-token secrets-init secrets-edit wifi-passwords init fmt validate plan apply \
-        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics openwrt-status firmware-supervised firmware-log services-check services admin-services-check admin-services dns-check dns pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin windows ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
+        image image-convert ap-image ap-images ap-flash router-rebuild-plan ansible-deps router-check router router-green router-metrics aps-check aps ap-metrics openwrt-status firmware-supervised firmware-log services-check services admin-services-check admin-services dns-check dns suricata-init suricata-check suricata pve-check pve runner-init runner-key runner-check runner e5-update-check e5-update-now mac-update-check mac-update-now mac-check mac mac-admin windows ssh-keys-check ssh-keys speedtest-now line-evidence wifi-status wifi-channels ntfy-phone android-key android android-install android-setup vpn-init vpn-client backup scan
 
 help:
 	@echo "Setup (one-time)"
@@ -69,6 +69,8 @@ help:
 	@echo "  e5-update-now    install the E5's updates now, restarting if needed (asks first)"
 	@echo "  mac-update-check what the Mac's weekly update would upgrade (Homebrew + Colima VM; changes nothing)"
 	@echo "  mac-update-now   upgrade the Mac now, then restart it (asks first)"
+	@echo "  suricata-check   dry run: intrusion detection VM"
+	@echo "  suricata         apply: Suricata + its recaps (the traffic copy is part of make pve)"
 	@echo "Automatic updates (runner on admin-services; slots in group_vars/all/updates.yml)"
 	@echo "  runner-check     dry run for the update runner"
 	@echo "  runner           apply the update runner (also refreshes its copy of the secrets)"
@@ -262,6 +264,16 @@ admin-services-check:
 
 admin-services:
 	$(ANSIBLE) playbooks/admin-services.yml --diff
+
+# Intrusion detection VM (Suricata). suricata-init: its logins, once.
+suricata-init:
+	@bootstrap/suricata-init.sh
+
+suricata-check:
+	$(ANSIBLE) playbooks/suricata.yml --check --diff
+
+suricata:
+	$(ANSIBLE) playbooks/suricata.yml --diff
 
 dns-check:
 	$(ANSIBLE) playbooks/dns.yml --check --diff

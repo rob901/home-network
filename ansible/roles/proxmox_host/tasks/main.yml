@@ -204,3 +204,6 @@
   changed_when: false
   failed_when: rpcbind_ports.stdout | trim | length > 0
   when: not ansible_check_mode
+
+- name: Traffic copy for intrusion detection
+  ansible.builtin.import_tasks: ids-copy.yml

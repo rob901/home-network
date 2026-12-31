@@ -1,0 +1,17 @@
+# Configure the suricata VM (admin-network): Debian + Suricata, its findings
+# and host stats pushed to the Mac mini. The traffic copy it reads is made on
+# the E5 (make pve).
+#   make suricata-check   # dry run with diff
+#   make suricata         # apply
+- name: Configure suricata VM
+  hosts: ids_vms
+
+  pre_tasks:
+    - name: Load config
+      ansible.builtin.import_tasks: tasks/load-config.yml
+      tags: always
+
+  roles:
+    - debian_docker
+    - host_agent
+    - suricata

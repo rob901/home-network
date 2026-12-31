@@ -1,0 +1,42 @@
+# ---- copy of the router's inside traffic for intrusion detection ----
+# (roles/suricata). Stop it at once: homenet-ids-copy off, and
+# systemctl disable --now homenet-ids-copy.timer
+- name: Traffic copy script
+  ansible.builtin.template:
+    src: ids-copy.sh.j2
+    dest: /usr/local/sbin/homenet-ids-copy
+    mode: "0755"
+
+- name: Traffic copy service + timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/homenet-ids-copy.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=Copy the live router's inside traffic to Suricata
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homenet-ids-copy
+    - ext: timer
+      content: |
+        [Unit]
+        Description=Copy the live router's inside traffic to Suricata (follows the live router)
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+        [Install]
+        WantedBy=timers.target
+  loop_control: { label: "{{ item.ext }}" }
+  register: ids_copy_units
+
+- name: Traffic copy on
+  ansible.builtin.systemd_service:
+    name: homenet-ids-copy.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ ids_copy_units is changed }}"
+  when: not ansible_check_mode

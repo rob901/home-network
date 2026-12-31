@@ -257,3 +257,37 @@ groups:
         labels: { priority: "3" }
         annotations:
           summary: "hourly Wi-Fi scan (fake-network check) not run for 3 h"
+
+  # Intrusion detection (roles/suricata). A stopped VM or service has its own
+  # alert above (HostDown, ServiceDown); these catch it running but blind.
+  - name: intrusion-detection
+    rules:
+      - alert: IdsNoTraffic
+        expr: rate(homenet_ids_copied_packets_total[5m]) == 0
+        for: 10m
+        labels: { priority: "3" }
+        annotations:
+          summary: "intrusion detection gets no traffic (homenet-ids-copy on the E5)"
+
+      - alert: IdsMissesTraffic
+        expr: rate(homenet_ids_missed_packets_total[30m]) / rate(homenet_ids_packets_total[30m]) > 0.05
+        for: 30m
+        labels: { priority: "3" }
+        annotations:
+          summary: "{% raw %}intrusion detection misses {{ $value | humanizePercentage }} of the traffic{% endraw %}"
+
+      - alert: IdsRulesOld
+        expr: time() - homenet_ids_rules_updated_timestamp_seconds > 3 * 86400
+        for: 1h
+        labels: { priority: "3" }
+        annotations:
+          summary: "intrusion detection has had no new rules for 3 days (homenet-ids-rules)"
+{% if suricata_alert_serious %}
+
+      # An event: one message per hour at most, no "back to normal".
+      - alert: IdsSerious
+        expr: homenet_ids_findings_1h{severity="serious"} > 0
+        labels: { host: Security, kind: event, priority: "4" }
+        annotations:
+          summary: "{% raw %}intrusion detection: {{ $value }} serious finding(s) in the last hour (Intrusion detection dashboard){% endraw %}"
+{% endif %}

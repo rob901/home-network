@@ -37,6 +37,11 @@ variable "vlan_id" {
   type        = number
   default     = null
 }
+variable "listen_bridge" {
+  description = "Second NIC on this bridge, without an address: only listens (Suricata). null = none"
+  type        = string
+  default     = null
+}
 variable "ssh_public_key" { type = string }
 variable "cores" {
   type    = number
@@ -108,6 +113,15 @@ resource "proxmox_virtual_environment_vm" "this" {
     vlan_id  = var.vlan_id
     model    = "virtio"
     firewall = false
+  }
+
+  dynamic "network_device" {
+    for_each = var.listen_bridge == null ? [] : [var.listen_bridge]
+    content {
+      bridge   = network_device.value
+      model    = "virtio"
+      firewall = false
+    }
   }
 
   serial_device {}

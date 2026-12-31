@@ -154,6 +154,14 @@ runner_jobs:
     paths: [ansible/inventory/group_vars/dns_vms.yml, ansible/roles/pihole/*]
     checks:
       - { name: Pi-hole answers, dns: "{{ pihole_vm.ip | default('') }}" }
+  - name: suricata
+    title: Intrusion detection
+    slot: nightly
+    kind: deploy
+    target: suricata
+    impact: Not watching for about a minute; the internet is not affected.
+    paths: [ansible/inventory/group_vars/ids_vms.yml, ansible/inventory/group_vars/all/monitoring.yml,
+            ansible/roles/suricata/*, ansible/roles/host_agent/*]
   - name: aps
     title: Access points (OpenWrt)
     slot: aps
@@ -171,7 +179,7 @@ runner_jobs:
     paths: [image/router/*]
 
   # Every morning, after the VMs' own restart times (vm_reboot_time: 03:00,
-  # 03:20, 05:15): each VM finished starting with no failed services, and
+  # 03:20, 03:40, 05:15): each VM finished starting with no failed services, and
   # nothing Prometheus watches is down. Silent when all is well; otherwise one
   # ntfy alert with what failed and which machines restarted overnight.
   # Not covered: admin-services itself not coming back (the runner lives there).
@@ -195,6 +203,10 @@ runner_jobs:
         cmd: *vm_started
         show_output: true
       - { name: Pi-hole answers, dns: "{{ pihole_vm.ip | default('') }}" }
+      - name: suricata started cleanly
+        ssh: "admin@{{ hostvars['suricata'].ansible_host }}"
+        cmd: *vm_started
+        show_output: true
       - name: admin-services started cleanly
         cmd: *vm_started
         show_output: true
@@ -214,6 +226,7 @@ runner_jobs:
       - { name: E5, ssh: "root@{{ hostvars['pve'].ansible_host }}" }
       - { name: server-services, ssh: "admin@{{ hostvars['server-services'].ansible_host }}" }
       - { name: pihole, ssh: "admin@{{ pihole_vm.ip | default('') }}" }
+      - { name: suricata, ssh: "admin@{{ hostvars['suricata'].ansible_host }}" }
       - { name: admin-services }
       # No `uptime -s` on OpenWrt and macOS: the start time in seconds instead
       - { name: router, ssh: "root@{{ hostvars['router'].ansible_host }}", cmd: &openwrt_boot "awk '/^btime/{print $2}' /proc/stat" }

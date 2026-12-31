@@ -1,0 +1,62 @@
+%YAML 1.1
+---
+# {{ ansible_managed }}
+# Added on top of Debian's suricata.yaml (--include): what is here replaces the
+# section of the same name there.
+
+# After opening the network port: its own account instead of root.
+run-as:
+  user: suricata
+  group: suricata
+
+af-packet:
+  - interface: {{ suricata_interface }}
+    threads: {{ suricata_threads }}
+    cluster-id: 99
+    cluster-type: cluster_flow
+    defrag: yes
+    use-mmap: yes
+    tpacket-v3: yes
+    block-size: 131072      # room for a large packet handed over in one piece
+    ring-size: 20000
+    checksum-checks: no     # copied before the network card fills them in
+
+stats:
+  enabled: yes
+  interval: 60
+
+# Findings, and Suricata's own counters. Nothing else is written: no
+# connections, DNS lookups, site names or packet contents.
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: findings.json
+      types:
+        - alert:
+            payload: no
+            payload-printable: no
+            packet: no
+            http-body: no
+            http-body-printable: no
+            tagged-packets: no
+            metadata: yes      # the site name of a finding, when there is one
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: stats.json
+      types:
+        - stats:
+            totals: yes
+            threads: no
+            deltas: no
+
+# The control socket needs root; restarts do the same job here.
+unix-command:
+  enabled: no
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: yes

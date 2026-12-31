@@ -67,6 +67,7 @@ monitored_hosts:
   - { host: windows-pc, zone: servers, os: windows, role: workstation, scrape: "{{ windows_pc_ip }}:{{ windows_exporter_port }}", interval: 15s, always_on: false }
   - { host: admin-services, zone: admin, os: linux, role: server, push: true }
   - { host: pihole,   zone: admin,      os: linux, role: dns,        push: true, alert_priority: 5 }   # the house's DNS filter
+  - { host: suricata, zone: admin,      os: linux, role: security,   push: true, alert_priority: 3 }   # only watches; nothing depends on it
   - { host: ap1, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap1'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap2, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap2'].ansible_host }}:{{ node_exporter_port }}" }
   - { host: ap3, zone: management, os: openwrt, role: ap, via: e5, scrape: "{{ hostvars['ap3'].ansible_host }}:{{ node_exporter_port }}" }
@@ -79,6 +80,10 @@ occasional_hosts: "{{ monitored_hosts | selectattr('always_on', 'defined') | rej
 # (HostRestarted in prometheus-alerts); the morning check lists them instead.
 planned_restarts_from: "02:00"
 planned_restarts_to: "06:00"
+
+# Intrusion detection (roles/suricata). false while tuning: only the recaps
+# reach the phone. true: a serious finding is an alert of its own, at once.
+suricata_alert_serious: false
 
 metrics_push_url: http://metrics.home.arpa/api/v1/write
 node_exporter_port: 9100
