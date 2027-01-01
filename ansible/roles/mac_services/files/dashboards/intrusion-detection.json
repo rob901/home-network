@@ -391,7 +391,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Findings per hour",
-      "description": "Findings in the hour before each point.",
+      "description": "Findings in the hour before each point, without the expected ones.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -409,7 +409,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (severity) (homenet_ids_findings_1h)",
+          "expr": "sum by (severity) (homenet_ids_findings_1h{severity!=\"expected\"})",
           "legendFormat": "{{severity}}"
         }
       ],
@@ -494,7 +494,7 @@
       "id": 7,
       "type": "table",
       "title": "What was found",
-      "description": "Each kind of finding per device, in the time range shown (the count is its busiest 24 hours). To switch off a false alarm, add the rule number to suricata_disabled_rules.",
+      "description": "Each kind of finding per device, in the time range shown (the count is its busiest 24 hours). Expected: known traffic that sets off a rule by mistake (suricata_expected).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

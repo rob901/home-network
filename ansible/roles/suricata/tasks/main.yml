@@ -208,6 +208,7 @@
       networks: "{{ dict(_nets.keys() | map('regex_replace', '^(\\d+\\.\\d+\\.\\d+)\\.\\d+/24$', '\\1.0/24') | zip(_nets.values())) }}"
       textfile_dir: /var/lib/prometheus/node-exporter
       rules_stamp: /var/lib/suricata/homenet-updated
+      expected: "{{ suricata_expected }}"
       recap_hours: "{{ (24 / ([suricata_recap_times | length, 1] | max)) | round | int }}"
       dashboard: http://grafana.home.arpa/d/homenet-ids
       ntfy: { url: "{{ ntfy_url }}", topic: "{{ ntfy_alert_topic }}", user: suricata, password_file: "$CREDENTIALS_DIRECTORY/ntfy-password" }

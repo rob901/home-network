@@ -616,9 +616,13 @@ keeps working.
 - **Findings** are on the *Intrusion detection* dashboard, and in a recap on
   the phone every six hours while it is being tuned. On the VM:
   `sudo homenet-ids show 24`.
-- **Tuning:** a false alarm's rule number goes in `suricata_disabled_rules`
-  (`roles/suricata/defaults/main.yml`), then `make suricata`. When it has
-  settled: `suricata_recap_times: []`, and `suricata_alert_serious: true`
+- **Tuning:** look into every new finding first; nothing is ignored
+  automatically. If it is our own traffic setting off a rule by mistake, add
+  the rule, sender and destination to `suricata_expected`
+  (`roles/suricata/defaults/main.yml`), then `make suricata`: it is then
+  counted as "expected", and the rule still reports every other device. Only a
+  rule that is no use here at all goes in `suricata_disabled_rules`. When it
+  has settled: `suricata_recap_times: []`, and `suricata_alert_serious: true`
   (`group_vars/all/monitoring.yml`) for an alert as soon as something serious
   is found.
 - **Updates:** Suricata with the VM's nightly Debian updates, rules every night

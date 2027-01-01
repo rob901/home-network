@@ -21,9 +21,25 @@ suricata_rules_time: "*-*-* 04:20"
 # suricata_alert_serious: true in group_vars/all/monitoring.yml.
 suricata_recap_times: ["00:00", "06:00", "12:00", "18:00"]
 
-# Rules switched off (suricata-update's disable.conf format). A false alarm
-# goes here as "<rule number>   # why" - the number is in the recap and on the
-# dashboard. This repo is public: no device or site names in the reasons.
+# Expected traffic: our own programs setting off a rule by mistake. The first
+# choice for a false alarm. Only added by hand, after looking into it: which
+# program it is, and why the rule reacts. Rule, sender and destination must all
+# match, so the rule still reports every other device and the other rules still
+# watch these machines. Counted as "expected", not as a finding.
+# This repo is public: addresses only as variables.
+suricata_expected:
+  # "Basic Auth Username NUL Byte Bypass" (a Nextcloud attack): reacts to
+  # ordinary logins. Checked 2027-01-01: 154 of our logins, none with a zero
+  # byte; the timing matches these programs.
+  - { rule: 2073073, from: "{{ hostvars['admin-services'].ansible_host }}", to: "{{ modem_url | urlsplit('hostname') }}", why: modem watchdog reads the modem, checked: 2027-01-01 }
+  - { rule: 2073073, from: "{{ hostvars['admin-services'].ansible_host }}", to: "{{ monitoring_host_ip }}", why: "modem watchdog asks ntfy for button presses; stats", checked: 2027-01-01 }
+  - { rule: 2073073, from: "{{ hostvars['server-services'].ansible_host }}", to: "{{ modem_url | urlsplit('hostname') }}", why: modem exporter reads the modem, checked: 2027-01-01 }
+  - { rule: 2073073, from: "{{ hostvars['pihole'].ansible_host }}", to: "{{ monitoring_host_ip }}", why: stats, checked: 2027-01-01 }
+  - { rule: 2073073, from: "{{ hostvars['suricata'].ansible_host }}", to: "{{ monitoring_host_ip }}", why: stats and recaps, checked: 2027-01-01 }
+
+# Rules switched off for every device (suricata-update's disable.conf format):
+# only for a rule that is no use here at all, otherwise suricata_expected. As
+# "<rule number>   # why". No device or site names in the reasons.
 suricata_disabled_rules:
   - 're:msg:"SURICATA '              # odd but harmless packets
   - group:emerging-info.rules        # FYI only, nothing bad

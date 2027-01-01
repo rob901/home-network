@@ -26,6 +26,10 @@ LOG = CFG["log_dir"]
 MAX_ROWS = 200                 # rows (label sets) handed to Prometheus
 MAX_LINES = 8                  # findings listed in a recap
 SEVERITY = {1: "serious", 2: "medium", 3: "low"}
+LEVELS = [*SEVERITY.values(), "expected"]
+# Known traffic that sets off a rule by mistake (suricata_expected): only this
+# rule, from this sender, to this destination. Counted apart, never as a finding.
+EXPECTED = {(str(x["rule"]), x["from"], x["to"]) for x in CFG.get("expected", [])}
 
 
 def lines(since):
@@ -66,8 +70,10 @@ def findings(since):
             continue           # a line still being written
         ours, other = (src, dst) if network(src) else (dst, src)
         site = ((e.get("tls") or {}).get("sni") or (e.get("http") or {}).get("hostname") or lookup_name(e))
-        out.append({"when": when, "severity": SEVERITY.get(a.get("severity"), "low"),
-                    "rule": str(a.get("signature_id", "")), "what": str(a.get("signature", "")),
+        rule = str(a.get("signature_id", ""))
+        known = (rule, src, dst) in EXPECTED
+        out.append({"when": when, "severity": "expected" if known else SEVERITY.get(a.get("severity"), "low"),
+                    "rule": rule, "what": str(a.get("signature", "")),
                     "device": ours, "network": network(ours) or "", "other": other, "site": "" if network(other) else str(site or "")})
     return out
 
@@ -116,11 +122,11 @@ def metrics():
     day = findings(now - 86400)
     out = ["# HELP homenet_ids_findings_1h Findings in the last hour.", "# TYPE homenet_ids_findings_1h gauge"]
     hour = Counter(f["severity"] for f in day if f["when"] >= now - 3600)
-    out += [f'homenet_ids_findings_1h{{severity="{s}"}} {hour[s]}' for s in SEVERITY.values()]
+    out += [f'homenet_ids_findings_1h{{severity="{s}"}} {hour[s]}' for s in LEVELS]
     out += ["# HELP homenet_ids_findings_24h Findings in the last 24 hours, per rule and device.",
             "# TYPE homenet_ids_findings_24h gauge"]
     rows = Counter((f["severity"], f["rule"], f["what"], f["device"], f["network"], f["site"] or f["other"]) for f in day)
-    ranked = sorted(rows.items(), key=lambda r: (list(SEVERITY.values()).index(r[0][0]), -r[1]))
+    ranked = sorted(rows.items(), key=lambda r: (LEVELS.index(r[0][0]), -r[1]))
     for (sev, rule, what, dev, net, other), n in ranked[:MAX_ROWS]:
         out.append(f'homenet_ids_findings_24h{{severity="{sev}",rule="{esc(rule)}",what="{esc(what)}",'
                    f'device="{esc(name(dev))}",network="{esc(net)}",other="{esc(other)}"}} {n}')
@@ -150,7 +156,8 @@ def metrics():
 
 def recap(hours):
     """(title, text) of what was found in the last `hours`."""
-    found = findings(time.time() - hours * 3600)
+    everything = findings(time.time() - hours * 3600)
+    found = [f for f in everything if f["severity"] != "expected"]
     n = Counter(f["severity"] for f in found)
     span = f"last {hours:g} h"
     if found:
@@ -162,7 +169,7 @@ def recap(hours):
         r = rows.setdefault((f["severity"], f["rule"], f["device"]), {**f, "n": 0, "others": set()})
         r["n"] += 1
         r["others"].add(f["site"] or f["other"])
-    ranked = sorted(rows.values(), key=lambda r: (list(SEVERITY.values()).index(r["severity"]), -r["n"]))
+    ranked = sorted(rows.values(), key=lambda r: (LEVELS.index(r["severity"]), -r["n"]))
     text = []
     for r in ranked[:MAX_LINES]:
         other = sorted(r["others"])
@@ -172,6 +179,8 @@ def recap(hours):
                     f"{name(r['device'])}{where} ↔ {name(other[0])}{more}: {r['what']} [{r['rule']}] ×{r['n']}")
     if len(ranked) > MAX_LINES:
         text.append(f"... and {len(ranked) - MAX_LINES} more kinds: see the Intrusion detection dashboard.")
+    if len(everything) > len(found):
+        text.append(f"Expected: {len(everything) - len(found):,} from known traffic, not counted above.")
     s = last_stats()
     text.append("Not watching: Suricata reports no traffic." if not s or not s[0] else
                 f"Watching: {100 * s[1] / s[0]:.1f}% of the traffic missed since the last restart.")
