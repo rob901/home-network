@@ -33,6 +33,14 @@ networks:
     ssid: true
     wifi: { isolate: true }          # guests can't see each other
 
+  # DMZ for software under test: one macOS VM on the Mac mini, on a wired
+  # adapter of its own (AP1 lan4). `aps`: only these APs carry it.
+  - name: lab
+    vlan: 50
+    subnet: 10.10.50
+    description: Lab - VM for testing untrusted software, internet only
+    aps: [ap1]
+
 # Wi-Fi settings per network (`wifi:` above) override these defaults.
 # SSID names: private.yml `wifi_ssids` (or `<ssid_secret>_ssid` in secrets);
 # passphrases: `<name>_wifi_password` in secrets.sops.yaml.

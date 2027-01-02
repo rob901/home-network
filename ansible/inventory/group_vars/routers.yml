@@ -9,6 +9,7 @@ firewall_zones:
   lan:      { input: ACCEPT }   # management - full admin access to the router
   servers:  { input: REJECT }
   guest:    { input: REJECT }
+  lab:      { input: REJECT }
 
 # NOTE: nothing forwards INTO `lan` (management) from any network listed here.
 # Access to management is granted only by the private admin network
@@ -24,6 +25,15 @@ firewall_forwardings:
   # Guests get only DHCP/DNS/ping from the router, and the APs isolate guest
   # clients from each other.
   - { src: guest,    dest: wan }
+  # lab: internet ONLY, like guest. The way in is the admin VPN.
+  - { src: lab,      dest: wan }
+
+# "Internet" also leads to the modem's own page, and to any other private
+# address on the WAN side: closed for the lab. Checked before the forwardings.
+firewall_rules:
+  - { name: Lab-no-private-10,  src: lab, dest: wan, dest_ip: 10.0.0.0/8,     proto: all, target: REJECT }
+  - { name: Lab-no-private-172, src: lab, dest: wan, dest_ip: 172.16.0.0/12,  proto: all, target: REJECT }
+  - { name: Lab-no-private-192, src: lab, dest: wan, dest_ip: 192.168.0.0/16, proto: all, target: REJECT }
 
 # Admin devices on other networks allowed into management (e.g. your laptop
 # on the guest Wi-Fi). Empty = management reachable only when wired into it.
@@ -48,6 +58,7 @@ router_metrics:
 router_wired_networks:
   - { name: servers, label: server-network }
   - { name: adminnet, label: admin-network }
+  - { name: lab, label: lab }
 
 # Security alerts (roles/openwrt_router: security.nft + homenet_security.lua;
 # rules in prometheus-alerts.yml on the Mac mini).
@@ -55,7 +66,7 @@ router_wired_networks:
 # to the router's own ports (beyond DHCP/DNS/NTP/ping) or into any other
 # network - are counted per device and alerted on. Nothing there does that
 # in normal use.
-router_tripwire_networks: [guest, servers]
+router_tripwire_networks: [guest, servers, lab]
 # New devices: every network except these is watched, and a device the
 # router hasn't heard on that network in 30 days raises an alert.
 router_unwatched_networks: [guest]
@@ -64,7 +75,7 @@ router_unwatched_networks: [guest]
 # dashboard): for these networks the router notes which device talked to which
 # internet address and port, and how much - not what was said. Counting only.
 # Infrastructure and servers; people's devices (guest, admin Wi-Fi) are left out.
-router_record_networks: [lan, servers, adminnet]
+router_record_networks: [lan, servers, adminnet, lab]
 router_record_max_entries: 4096   # per network and direction; when full, new addresses aren't recorded
 
 # Admin VPN (WireGuard on the router). Off unless private.yml has
@@ -75,7 +86,7 @@ router_record_max_entries: 4096   # per network and direction; when full, new ad
 #   make vpn-init                 router key, once
 #   make vpn-client NAME=<peer>   device key + its config file / QR code
 # The VPN may log in to the router (LuCI/SSH/DNS) and reach these networks:
-vpn_forwardings: [lan, servers, adminnet, guest]   # guest: troubleshooting; guests can't reach back
+vpn_forwardings: [lan, servers, adminnet, guest, lab]   # guest: troubleshooting; guest and lab can't reach back
 # Split tunnel: the only ranges a device sends through the tunnel (plus the
 # VPN subnet itself). Everything else uses the device's normal connection.
-vpn_client_networks: [lan, servers, adminnet]
+vpn_client_networks: [lan, servers, adminnet, lab]

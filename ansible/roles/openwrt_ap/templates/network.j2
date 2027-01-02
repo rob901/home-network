@@ -6,9 +6,10 @@
 {# Disabled ports (ap_ports_disabled) belong to no network, so they are never
    brought up: plugging in does nothing. #}
 {# Networks with `aps: false` (e.g. admin-network, VMs on the E5 only) never
-   reach the APs: no bridge VLAN, no mesh VLAN, no port can join them. #}
+   reach the APs: no bridge VLAN, no mesh VLAN, no port can join them.
+   `aps: [ap1]`: only those APs carry it. #}
 {% set ns = namespace(vlan_networks=[]) %}
-{% for n in all_networks if n.vlan is defined and n.aps | default(true) %}
+{% for n in all_networks if n.vlan is defined and n.aps | default(true) and (n.aps | default(true) is boolean or inventory_hostname in n.aps) %}
 {% set ns.vlan_networks = ns.vlan_networks + [n] %}
 {% endfor %}
 {% set vlan_networks = ns.vlan_networks %}
@@ -86,6 +87,12 @@ config interface '{{ mgmt.name }}'
 {% for n in vlan_networks %}
 
 # {{ n.name }}: layer 2 only - the AP has no address here (the router does)
+# ipv6 0: or it gives itself a link-local one, and its login page and SSH answer
+# there, past the router's firewall (found from the lab VM, 2027-01-01).
+config device
+	option name 'br-lan.{{ n.vlan }}'
+	option ipv6 '0'
+
 config interface '{{ n.name }}'
 	option device 'br-lan.{{ n.vlan }}'
 	option proto 'none'

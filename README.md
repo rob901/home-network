@@ -41,6 +41,7 @@ Convention: user networks are `10.10.N.0/24` with **VLAN ID = N**. The router is
 | Management (`lan`) | untagged | `192.168.109.0/24` | no (static) | none — wired | everything except guest |
 | server-network (`servers`) | 10 + vmbr2 | `10.10.10.0/24` | yes | none — wired AP ports | internet |
 | Guest | 30 | `10.10.30.0/24` | yes | yes | internet only — isolated |
+| Lab (`lab`) | 50 | `10.10.50.0/24` | yes | none — AP1 `lan4` only | internet only — isolated; for a macOS VM on the Mac mini that tests untrusted software |
 | *Private admin network* | *private* | *private* | yes | yes (WPA3 only) | management — see below |
 | *admin-network* (`adminnet`) | *private* | *private* | no (static) | none — E5 VMs only, not on the APs | admin VMs: Pi-hole, admin-services, suricata |
 
@@ -50,6 +51,9 @@ Only management (and the private admin network) can log in to the router;
 every other network gets DHCP, DNS and ping from it and nothing else. No public
 network can reach management. Guest is isolated: internet only, only the admin
 network can reach into it, and guest devices can't see each other on Wi-Fi.
+Lab is isolated the same way, and private addresses on the internet side (the
+modem's page) are closed to it too. Only the admin VPN can reach into it. The
+Mac mini has no address on it: its second network adapter only serves the VM.
 
 ## Private admin network
 
