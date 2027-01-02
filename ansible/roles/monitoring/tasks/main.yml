@@ -115,6 +115,7 @@
       [Service]
       Environment=SPEEDTEST_BIN=/opt/ookla/speedtest
       Environment=INTERVAL={{ (speedtest_interval_hours * 3600) | int }}
+      Environment="SERVERS={{ speedtest_servers | default([]) | map(attribute='id') | join(' ') }}"
       Environment=BIND=0.0.0.0
       Environment=PORT={{ speedtest_exporter_port }}
       Environment=RESULTS_FILE=/var/lib/speedtest-exporter/results.jsonl

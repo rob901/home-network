@@ -8,10 +8,14 @@ collector_ports: ["{{ modem_exporter_port }}", "{{ speedtest_exporter_port }}", 
 # ask for a test now. Its address is private (private.yml).
 speedtest_readers: ["{{ admin_services_vm.ip }}"]
 
-# Internet speed tests (Ookla). Each test moves ~1 GB at 600 Mbit/s, so every
-# 4 h is ~6 GB/day (~180 GB/month) - mind an ISP data cap before lowering it.
+# Internet speed tests (Ookla). Each test moves ~1.6 GB at 940 Mbit/s, so every
+# 4 h is ~9.5 GB/day (~285 GB/month) - mind an ISP data cap before lowering it.
 # Run one now: make speedtest-now
 speedtest_interval_hours: 4
+# Tests take turns between the servers in private.yml's `speedtest_servers`
+# (list of {id, name}; nearby ones show the area, so they stay out of this repo),
+# so a slow server doesn't look like a slow line (two slow tests in a row restart
+# the modem). Without that list, Ookla picks the server. Ids: speedtest -L
 speedtest_cli_url: https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-x86_64.tgz
 speedtest_cli_sha256: 5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
 

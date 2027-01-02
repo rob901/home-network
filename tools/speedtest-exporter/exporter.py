@@ -5,14 +5,20 @@ Runs `speedtest` every INTERVAL seconds (and on demand), keeps each result -
 including Ookla's shareable result link - in RESULTS_FILE (JSON lines, pruned
 after KEEP_DAYS), and serves the latest result at http://BIND:PORT/metrics.
 
+With SERVERS set, tests take turns between those servers, so one slow server
+doesn't look like a slow line: the test after a slow one (the modem watchdog
+asks for it) always uses another server. A server that fails is skipped for the
+next on the list. Without it, Ookla picks the server.
+
   POST http://BIND:PORT/run   start a test now (e.g. during a slowdown)
 
 Config (environment): SPEEDTEST_BIN, INTERVAL (s, default 14400 = 4 h),
-FIRST_DELAY (s), BIND/PORT (127.0.0.1:9106), RESULTS_FILE, KEEP_DAYS (30).
+FIRST_DELAY (s), SERVERS (Ookla server ids, space separated), BIND/PORT (127.0.0.1:9106), RESULTS_FILE, KEEP_DAYS (30).
 The public IP in Ookla's output is not stored. Stdlib only.
 """
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -23,6 +29,8 @@ from pathlib import Path
 BIN = os.environ.get("SPEEDTEST_BIN", "/opt/speedtest/speedtest")
 INTERVAL = int(os.environ.get("INTERVAL", "14400"))
 FIRST_DELAY = int(os.environ.get("FIRST_DELAY", "120"))
+SERVERS = os.environ.get("SERVERS", "").split()
+RETRY_WITHIN = 60  # s: try the next server only if the failure came this quickly
 BIND = os.environ.get("BIND", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "9106"))
 RESULTS = Path(os.environ.get("RESULTS_FILE", "/var/lib/speedtest-exporter/results.jsonl"))
@@ -33,9 +41,38 @@ run_now = threading.Event()
 state = {"last": None, "runs": 0, "failures": 0, "running": 0, "last_attempt": 0}
 
 
-def run_test():
+def turn(last_id):
+    """Servers to try, the next in turn first. Never the last one used (unless
+    it is the only one), so two tests in a row are always from two places."""
+    if not SERVERS:
+        return [None]
+    i = SERVERS.index(last_id) + 1 if last_id in SERVERS else 0
+    return (SERVERS[i:] + SERVERS[:i])[:max(1, len(SERVERS) - (last_id in SERVERS))]
+
+
+def server_id(result):
+    m = re.search(r"#(\d+)$", (result or {}).get("server", ""))
+    return m.group(1) if m else None
+
+
+def next_result():
+    """A test from the next server in turn; on a quick failure, the one after."""
+    t0, errors = time.time(), []
+    for sid in turn(server_id(state["last"])):
+        try:
+            return run_test(sid)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{sid or 'auto'}: {str(e)[-120:]}")
+            print(f"speedtest failed on server {sid or 'auto'}:", e, flush=True)
+        if time.time() - t0 > RETRY_WITHIN:
+            break
+    raise RuntimeError("; ".join(errors))
+
+
+def run_test(sid=None):
     """One Ookla test -> compact dict (no public IP)."""
-    p = subprocess.run([BIN, "--format=json", "--accept-license", "--accept-gdpr"],
+    p = subprocess.run([BIN, "--format=json", "--accept-license", "--accept-gdpr"]
+                       + ([f"--server-id={sid}"] if sid else []),
                        capture_output=True, text=True, timeout=180,
                        env={**os.environ, "HOME": os.environ.get("STATE_DIRECTORY", "/tmp")})
     data = None
@@ -104,7 +141,7 @@ def worker():
         with lock:
             state["running"], state["last_attempt"] = 1, time.time()
         try:
-            r = run_test()
+            r = next_result()
             save(r)
             with lock:
                 state["last"], state["runs"] = r, state["runs"] + 1
@@ -142,6 +179,12 @@ def metrics():
         m("speedtest_download_latency_ms", "Latency while downloading (bufferbloat)", "gauge", r.get("download_latency_ms"))
         m("speedtest_upload_latency_ms", "Latency while uploading (bufferbloat)", "gauge", r.get("upload_latency_ms"))
         m("speedtest_packet_loss_percent", "Latest packet loss reported by the test", "gauge", r.get("packet_loss_pct"))
+        # Same numbers by server, for the graphs; the plain ones above stay as they are.
+        name = re.sub(r" #\d+$", "", r.get("server", "")).replace("\\", "").replace('"', "")
+        for way in ("download", "upload"):
+            out.extend([f"# HELP speedtest_server_{way}_mbps Latest {way} speed, by test server",
+                        f"# TYPE speedtest_server_{way}_mbps gauge",
+                        f'speedtest_server_{way}_mbps{{server="{name}"}} {r[way + "_mbps"]}'])
     return "\n".join(out) + "\n"
 
 

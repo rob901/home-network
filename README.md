@@ -351,7 +351,7 @@ acts only on problems people would feel:
 - 20%+ ping loss to every internet target, averaged over 10 minutes (loss to
   the modem alone doesn't count);
 - 2 speed tests in a row below 400 Mbit/s (after one slow result it asks for
-  a confirmation test right away).
+  a confirmation test right away, which always uses another test server).
 
 Losing an OFDM channel by itself is only written down. When a problem lasts it
 saves a snapshot, runs a speed test (not for ping loss: it can't finish then)
@@ -426,7 +426,7 @@ installed by `make mac`, read-only in Grafana. To change one: edit `build.py`,
 run it, then `make mac`.
 
 - **Internet line**: status tiles (the modem ones open Cable modem signal),
-  then speed tests, ping latency, loss and jitter per target (10th-90th
+  then speed tests coloured by test server, ping latency, loss and jitter per target (10th-90th
   percentile spread over 5 min; the prober uses fine buckets,
   `smokeping_buckets`), and whole-house WAN traffic.
 - **Cable modem signal**: a "signal now" row (lowest/highest downstream
@@ -450,7 +450,9 @@ stay in their own pages.
   addresses stripped). Metrics on `:9105` for Prometheus. Password:
   `modem_password` in secrets, handed to the service as a systemd credential.
 - **Internet speed tests** (`tools/speedtest-exporter`, official Ookla CLI,
-  sha256-pinned): every 4 h (~1 GB per test at 600 Mbit/s - mind data caps),
+  sha256-pinned): every 4 h (~1.6 GB per test at 940 Mbit/s - mind data caps),
+  taking turns between a few servers (`speedtest_servers` in `private.yml`), so one slow server
+  doesn't look like a slow line; a server that fails is skipped for the next,
   results with Ookla's shareable link in `/var/lib/speedtest-exporter/results.jsonl`.
   Run one now (e.g. during a slowdown): `make speedtest-now`.
 - **Constant pings** (smokeping_prober, pinned): every second to the modem,

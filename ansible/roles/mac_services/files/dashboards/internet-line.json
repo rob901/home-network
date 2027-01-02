@@ -585,7 +585,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Download speed (speed tests)",
-      "description": "Ookla speed test every 4 h (plus confirmation tests the watchdog asks for). Dashed line: 400 Mbit/s, the watchdog's 'slow' limit.",
+      "description": "Ookla speed test every 4 h, coloured by test server (they take turns), plus confirmation tests the watchdog asks for. Slow on one server only: that server. Slow on all: the line. Dashed line: 400 Mbit/s, the watchdog's 'slow' limit.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -603,8 +603,17 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "speedtest_download_mbps",
-          "legendFormat": "Download"
+          "expr": "speedtest_server_download_mbps",
+          "legendFormat": "{{server}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "speedtest_download_mbps unless on() speedtest_server_download_mbps",
+          "legendFormat": "Before 2027-01-01 (server not recorded)"
         }
       ],
       "fieldConfig": {
@@ -614,7 +623,7 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": false,
             "lineInterpolation": "stepAfter",
             "axisSoftMin": 0,
             "thresholdsStyle": {
@@ -622,8 +631,7 @@
             }
           },
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
+            "mode": "palette-classic-by-name"
           },
           "thresholds": {
             "mode": "absolute",
@@ -639,7 +647,23 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Before 2027-01-01 (server not recorded)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -657,7 +681,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Upload speed (speed tests)",
-      "description": "Ookla speed test every 4 h.",
+      "description": "Ookla speed test every 4 h, coloured by test server (they take turns).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -675,8 +699,17 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "speedtest_upload_mbps",
-          "legendFormat": "Upload"
+          "expr": "speedtest_server_upload_mbps",
+          "legendFormat": "{{server}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "speedtest_upload_mbps unless on() speedtest_server_upload_mbps",
+          "legendFormat": "Before 2027-01-01 (server not recorded)"
         }
       ],
       "fieldConfig": {
@@ -686,16 +719,31 @@
             "lineWidth": 2,
             "fillOpacity": 0,
             "showPoints": "never",
-            "spanNulls": true,
+            "spanNulls": false,
             "lineInterpolation": "stepAfter",
             "axisSoftMin": 0
           },
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#9887ef"
+            "mode": "palette-classic-by-name"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Before 2027-01-01 (server not recorded)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {

@@ -18,6 +18,18 @@ GOOD, WARN, SERIOUS, CRIT, GRAY = "#0aac23", "#fbb315", "#f18a59", "#dc3c3d", "#
 BLUE_DARK, BLUE, BLUE_LIGHT = "#1b64be", "#338ced", "#84b9f3"
 SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05"]
 
+# Results from before the test server was recorded. The servers themselves are private
+# (private.yml, speedtest_servers), so Grafana picks their colours, by name.
+NO_SERVER = ("Before 2027-01-01 (server not recorded)", GRAY)
+def speed_by_server(way):
+    return [{"expr": f"speedtest_server_{way}_mbps", "legendFormat": "{{server}}"},
+            {"expr": f"speedtest_{way}_mbps unless on() speedtest_server_{way}_mbps", "legendFormat": NO_SERVER[0]}]
+def by_server(p):
+    """Each server's line only while its result is the latest: no joining across the others' turns."""
+    p["fieldConfig"]["defaults"]["custom"]["spanNulls"] = False
+    p["fieldConfig"]["defaults"]["color"] = {"mode": "palette-classic-by-name"}
+    return p
+
 pid = [0]
 def panel(kind, title, x, y, w, h, targets, desc="", defaults=None, overrides=(), options=None, **extra):
     pid[0] += 1
@@ -119,11 +131,12 @@ line = with_restarts(dashboard("homenet-line", "Internet line", "Is the internet
     stat("Ping loss to ISP (1 h)", 18, 0, 3, 4, loss('{name="comcast-hop"}', "1h"),
          "Lost pings to Comcast's first router over the last hour.", unit="percent", steps=[(None, GOOD), (1, WARN), (5, CRIT)], decimals=1),
     stat("Modem uptime", 21, 0, 3, 4, "modem_uptime_seconds", "Time since the modem last restarted.", unit="dtdurations"),
-    ts("Download speed (speed tests)", 0, 4, 12, 8, [{"expr": "speedtest_download_mbps", "legendFormat": "Download"}], "Mbits",
-       "Ookla speed test every 4 h (plus confirmation tests the watchdog asks for). Dashed line: 400 Mbit/s, the watchdog's 'slow' limit.",
-       fixed=DOWN, lines=[400], step=True, minv=0),
-    ts("Upload speed (speed tests)", 12, 4, 12, 8, [{"expr": "speedtest_upload_mbps", "legendFormat": "Upload"}], "Mbits",
-       "Ookla speed test every 4 h.", fixed=UP, step=True, minv=0),
+    by_server(ts("Download speed (speed tests)", 0, 4, 12, 8, speed_by_server("download"), "Mbits",
+       "Ookla speed test every 4 h, coloured by test server (they take turns), plus confirmation tests the watchdog asks for. "
+       "Slow on one server only: that server. Slow on all: the line. Dashed line: 400 Mbit/s, the watchdog's 'slow' limit.",
+       colors=[NO_SERVER], lines=[400], step=True, minv=0)),
+    by_server(ts("Upload speed (speed tests)", 12, 4, 12, 8, speed_by_server("upload"), "Mbits",
+       "Ookla speed test every 4 h, coloured by test server (they take turns).", colors=[NO_SERVER], step=True, minv=0)),
     ts("Ping latency (average)", 0, 12, 12, 8,
        [{"expr": "1000 * sum by (name) (rate(smokeping_response_duration_seconds_sum[5m])) / sum by (name) (rate(smokeping_response_duration_seconds_count[5m]))", "legendFormat": "{{name}}"}],
        "ms", "Pings every second from server-services. A jump at the modem points at the house side; a jump starting at the ISP hop points at the line or Comcast.",
