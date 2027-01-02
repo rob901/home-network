@@ -348,14 +348,16 @@ acts only on problems people would feel:
 
 - modem page unreachable, not Operational, or fewer than 32 down / 4 up
   channels locked - for 10 minutes;
-- 20%+ ping loss to the modem, or to every internet target - for 10 minutes;
+- 20%+ ping loss to every internet target, averaged over 10 minutes (loss to
+  the modem alone doesn't count);
 - 2 speed tests in a row below 400 Mbit/s (after one slow result it asks for
   a confirmation test right away).
 
 Losing an OFDM channel by itself is only written down. When a problem lasts it
-saves a snapshot, runs a speed test and notifies the phone (ntfy). In
+saves a snapshot, runs a speed test (not for ping loss: it can't finish then)
+and notifies the phone (ntfy). In
 `act` mode (on since 2026-12-17, after a week of `observe`) it says "rebooting
-in 5 min" (`watchdog_grace_minutes`), with **Cancel** / **Reboot now** buttons,
+in 2 min" (`watchdog_grace_minutes`), with **Cancel** / **Reboot now** buttons,
 and reboots unless you tap Cancel. In `observe` mode the notification only
 says it *would* reboot now, with a **Reboot now** button. After a reboot it sends a
 before/after summary. At most one reboot (or "would reboot") per 6 hours. The

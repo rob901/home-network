@@ -12,7 +12,7 @@ wifiweb_port: 8080
 # button); act = reboot after a warning with Cancel / Reboot now buttons.
 # act since 2026-12-17 (observe 12-13..12-17: no problem lasted 10 min).
 watchdog_mode: act
-watchdog_grace_minutes: 5    # act: time to tap Cancel before it reboots
+watchdog_grace_minutes: 2    # act: time to tap Cancel before it reboots
 watchdog_poll_seconds: 120
 watchdog_min_ds: 32          # downstream channels the modem normally locks
 watchdog_min_us: 4

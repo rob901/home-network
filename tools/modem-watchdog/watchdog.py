@@ -27,11 +27,14 @@ EVIDENCE_WINDOW_MIN (an average, so short clean gaps don't reset it), it opens
 an evidence bundle in STATE_DIR/evidence/<start>/: the readings + pings during
 the event, the modem's event log, an mtr to each internet target at the start
 and every EVIDENCE_MTR_MIN, and a speed test at the start; at the end a
-summary.json + summary.md. One notification when it starts (priority 4, no
+summary.json + summary.md. Readings go on while a reboot is being handled, with
+an mtr just before it and one after; the ones taken while the modem restarts are
+marked and left out of the loss averages. One notification when it starts (priority 4, no
 action needed) and one when it ends (FYI). `watchdog.py --backfill START END`
 builds a bundle afterwards from the readings files (no mtr then).
 
-When a problem lasts: snapshot (reading + modem log), a fresh speed test, then
+When a problem lasts: snapshot (reading + modem log), a fresh speed test (not
+for loss: it can't finish then, and waiting for it only makes the outage longer), then
   MODE=observe  a "would reboot now" notification, with a Reboot now button
   MODE=act      "rebooting in GRACE_SEC" with Cancel / Reboot now buttons
 After a reboot it waits for the line and sends a before/after summary. At most
@@ -104,6 +107,7 @@ REBOOT_BUTTON = "2"
 st = {}            # persisted: last_reboot, last_alert, slow_streak, last_speed_ts, ...
 since = {}         # problem name -> when it started (this run)
 prev = None        # previous reading (for change notes)
+last_kept = 0.0    # when the last reading was written down
 ctl_since = None   # ntfy control topic position
 codes = {}         # alert code -> (expires, allowed commands)
 
@@ -248,14 +252,17 @@ def speed_run():
     return False
 
 
-def speed_fresh(wait=300):
-    """Ask for a test and wait for its result: (down, up) or None."""
+def speed_fresh(wait=300, while_waiting=None):
+    """Ask for a test and wait for its result: (down, up) or None.
+    while_waiting() is called between looks (the main loop keeps its readings going)."""
     before = speed_last()
     if not speed_run():
         return None
     end = time.time() + wait
     while time.time() < end:
         time.sleep(15)
+        if while_waiting:
+            while_waiting()
         s = speed_last()
         if s and (not before or s[0] > before[0]):
             return s[1], s[2]
@@ -329,7 +336,7 @@ def commands():
             continue
         st["used_ids"] = (st["used_ids"] + [m["id"]])[-50:]
         parts = (m.get("message") or "").split()
-        if len(parts) == 2 and parts[1] in codes and codes[parts[1]][0] > time.time() and parts[0] in codes[parts[1]][1]:
+        if len(parts) == 2 and parts[1] in codes and codes[parts[1]][0] >= m.get("time", time.time()) and parts[0] in codes[parts[1]][1]:
             journal("command", f"{parts[0]} from the phone")
             out.append(parts[0])
         else:
@@ -431,7 +438,7 @@ def window_avg(samples, name):
 
 
 def lossy(x):
-    return any(x["ping"].get(n, {}).get("loss", 0) > 0 for n in internet())
+    return not x.get("restarting") and any(x["ping"].get(n, {}).get("loss", 0) > 0 for n in internet())
 
 
 def mtr(d, tag):
@@ -462,7 +469,10 @@ def background(fn, *args):
 
 
 def speed_evidence(d):
+    t0 = time.time()
     s = speed_fresh()
+    if st.get("last_reboot", 0) > t0:   # measured after the reboot, not during the loss
+        s = None
     (d / "speedtest.json").write_text(json.dumps(
         {"time": now(), "down_mbps": s[0], "up_mbps": s[1]} if s else {"time": now(), "result": None}))
 
@@ -471,10 +481,10 @@ def evidence_cycle(rec, r):
     t = datetime.fromisoformat(rec["time"])
     win = [x for x in recent if (t - datetime.fromisoformat(x["time"])).total_seconds() <= EV_WINDOW + 30]
     names = internet()
-    if not names or len(win) < 3:
+    ev = st.get("evidence")
+    if not names or (not ev and (len(win) < 3 or rec.get("restarting"))):   # a restart alone opens no bundle
         return
     avgs = {n: window_avg(win, n) for n in names}
-    ev = st.get("evidence")
     if not ev:
         if all(a >= EV_PCT for a in avgs.values()):
             first = next((x for x in win if lossy(x)), win[0])
@@ -503,9 +513,11 @@ def evidence_cycle(rec, r):
         f.write(json.dumps(rec) + "\n")
     if lossy(rec):
         ev["last_loss"] = rec["time"]
-    if all(a < EV_PCT / 2 for a in avgs.values()):
+    if rec.get("restarting"):
+        return
+    if len(win) >= 3 and all(a < EV_PCT / 2 for a in avgs.values()):
         (d / "modem-eventlog-end.json").write_text(json.dumps(r.get("events", []), indent=1))
-        summ = summarize(d, ev["start"], ev["last_loss"], note="")
+        summ = summarize(d, ev["start"], ev["last_loss"], note="", reboots=ev.get("reboots", ()))
         st.pop("evidence")
         save_state()
         journal("evidence", f"line loss ended after {summ['duration_min']:.0f} min", bundle=f"evidence/{ev['dir']}")
@@ -516,6 +528,14 @@ def evidence_cycle(rec, r):
         ev["last_mtr"] = time.time()
         background(mtr, d, datetime.now().strftime("%H%M"))
     captures[:] = [c for c in captures if c.is_alive()]
+
+
+def evidence_mtr(tag):
+    """An extra traceroute for the open bundle, if there is one."""
+    ev = st.get("evidence")
+    if ev:
+        ev["last_mtr"] = time.time()
+        background(mtr, EVIDENCE / ev["dir"], tag)
 
 
 # CM-STATUS event type codes (DOCSIS 3.1 MULPI spec, CM-STATUS message).
@@ -543,10 +563,12 @@ def modem_time(text):
         return None
 
 
-def summarize(d, start, end, note):
-    """summary.json + summary.md for the bundle in d, over start..end (ISO)."""
+def summarize(d, start, end, note, reboots=()):
+    """summary.json + summary.md for the bundle in d, over start..end (ISO).
+    reboots: when the watchdog rebooted the modem during it (ISO)."""
     recs = [json.loads(l) for l in (d / "readings.jsonl").read_text().splitlines() if l.strip()]
-    during = [x for x in recs if start <= x["time"] <= end] or recs
+    during = [x for x in recs if start <= x["time"] <= end and not x.get("restarting")] or recs
+    up = [x for x in recs if x.get("ok") and x["time"] >= start]   # to the end of the bundle: past a restart
     t0, t1 = datetime.fromisoformat(start), datetime.fromisoformat(end)
     names = [n for n, _ in TARGETS]
     loss = {}
@@ -564,7 +586,7 @@ def summarize(d, start, end, note):
         modem_info = {
             "page_reachable": f"{len(ok)}/{len(during)} readings",
             "operational": all(x.get("operational") for x in ok),
-            "restarted": any((b.get("uptime") or 0) < (a.get("uptime") or 0) for a, b in zip(ok, ok[1:])),
+            "restarted": bool(reboots) or any((b.get("uptime") or 0) < (a.get("uptime") or 0) for a, b in zip(up, up[1:])),
             "uptime_days_at_start": round((ok[0].get("uptime") or 0) / 86400, 1),
             "ds_channels": sorted({len(x["ds"]) for x in ok}), "us_channels": sorted({len(x["us"]) for x in ok}),
             "us_power_dbmv": [min(u["power"] for x in ok for u in x["us"]), max(u["power"] for x in ok for u in x["us"])]
@@ -598,9 +620,11 @@ def summarize(d, start, end, note):
     headline = (f"{t0:%Y-%m-%d %H:%M}-{t1:%H:%M} ({dur:.0f} min): "
                 + ", ".join(f"{n} {loss[n]['avg_pct']:.0f}% avg / {loss[n]['max_pct']:.0f}% max"
                             for n in names if n in loss)
-                + (". Loss starts beyond the modem (modem itself clean)." if beyond else "."))
+                + (". Loss starts beyond the modem (modem itself clean)." if beyond else ".")
+                + (f" Modem rebooted by the watchdog at {', '.join(t[11:16] for t in reboots)}." if reboots else ""))
     summ = {"start": start, "end": end, "duration_min": round(dur), "sample_every_s": POLL,
-            "pings_per_sample": 10, "isp_first_hop": hop, "loss_beyond_modem": beyond, "loss": loss,
+            "pings_per_sample": 10, "isp_first_hop": hop, "reboots": list(reboots),
+            "loss_beyond_modem": beyond, "loss": loss,
             "modem": modem_info, "modem_events": events, "speed_test": speed,
             "mtr_files": sorted(f.name for f in d.glob("mtr-*.txt")), "note": note, "headline": headline}
     groups = {}
@@ -680,6 +704,10 @@ def reboot_modem():
 
 def reboot(reason, before):
     st["last_reboot"] = time.time()
+    if st.get("evidence"):
+        st["evidence"].setdefault("reboots", []).append(now())
+        if recent and lossy(recent[-1]):
+            st["evidence"]["last_loss"] = now()   # still losing when it was rebooted
     save_state()
     journal("reboot", f"rebooting the modem: {reason}")
     t0 = time.time()
@@ -694,10 +722,15 @@ def reboot(reason, before):
     while time.time() - t0 < 20 * 60:
         after, pings = read_modem(), ping_all()
         if after["ok"] and after["operational"] and not problems(after, pings).get("loss"):
+            recent.clear()   # judge the line afresh, not on the loss from before the reboot
+            keep(after, pings)
+            evidence_mtr("after-reboot")
             break
+        # still loss with the modem up = the reboot didn't help: that counts as line loss
+        keep(after, pings, restarting=not (after["ok"] and after["operational"]))
         time.sleep(20)
     down_min = (time.time() - t0) / 60
-    speed = speed_fresh()
+    speed = speed_fresh(while_waiting=sample_if_due)
     msg = (f"Back after {down_min:.0f} min.\nBefore: {summary(before)}\nAfter: {summary(after or {})}\n"
            f"Speed after: {f'{speed[0]:.0f} down / {speed[1]:.0f} up Mbit/s' if speed else 'no result'}")
     journal("back", msg.replace("\n", " | "), after=summary(after or {}), speed=speed)
@@ -708,46 +741,80 @@ def reboot(reason, before):
 def incident(probs, r, pings):
     reason = "; ".join(probs.values())
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    speed = speed_fresh() if "slow" not in probs else (st.get("last_down"), None)
+    if "slow" in probs:
+        speed = (st.get("last_down"), None)
+    elif "loss" in probs:
+        speed = None   # can't finish with this much loss; waiting 5 min for it only delays the reboot
+    else:
+        speed = speed_fresh(while_waiting=sample_if_due)
     snap = {"time": now(), "mode": MODE, "problems": probs, "reading": r, "pings": pings, "speed": speed}
     append(STATE / "incidents" / f"{ts}.json", snap)
     journal("incident", reason, mode=MODE, speed=speed, snapshot=f"incidents/{ts}.json")
     sp = f"{speed[0]:.0f} Mbit/s down" if speed and speed[0] else "speed test: no result"
-    body = f"{reason}\n{summary(r)}\n{sp}"
+    body = f"{reason}\n{summary(r)}" + ("" if "loss" in probs and "slow" not in probs else f"\n{sp}")
     st["last_alert"] = time.time()
     save_state()
     if MODE != "act":
         notify("Watchdog would reboot the modem now", body + "\n(observe mode: not rebooting)",
                priority=4, tags=["eyes"], buttons=[("Reboot now", "reboot-now")])
         return
+    evidence_mtr("before-reboot")
     end = time.time() + GRACE
     notify(f"Rebooting the modem in {GRACE // 60} min", body, priority=5, tags=["warning"],
            buttons=[("Cancel", "cancel"), ("Reboot now", "reboot-now")], until=end)
-    while time.time() < end:
+    while True:
+        over = time.time() >= end   # before the look, so a tap in the last seconds still counts
         cmds = commands()
         if "cancel" in cmds:
             journal("cancelled", "reboot cancelled from the phone")
             notify("Modem reboot cancelled", reason, priority=2)
             return
-        if "reboot-now" in cmds:
+        if "reboot-now" in cmds or over:
             break
-        time.sleep(10)
+        sample_if_due()
+        time.sleep(max(1, min(10, end - time.time())))
     reboot(reason, r)
 
 
-def cycle():
-    global prev
-    r, pings = read_modem(), ping_all()
-    if r.get("events"):
-        record_events(r["events"])
+def keep(r, pings, restarting=False):
+    """Write a reading down and hand it to the evidence. restarting: taken while
+    the modem comes back from a reboot, so not counted as line loss. Never raises:
+    a full disk must not stop a reboot halfway or its "back online" message."""
+    global last_kept
+    last_kept = time.time()
     rec = {**compact(r), "ping": pings}
-    append(STATE / "readings" / f"{datetime.now():%Y-%m-%d}.jsonl", rec)
+    if restarting:
+        rec["restarting"] = True
+    try:
+        if r.get("events"):
+            record_events(r["events"])
+        append(STATE / "readings" / f"{datetime.now():%Y-%m-%d}.jsonl", rec)
+    except OSError as e:
+        print("reading not saved:", e, flush=True)
     recent.append(rec)
     del recent[:-max(3, max(EV_WINDOW, SUSTAIN) // POLL + 2)]
     try:
         evidence_cycle(rec, r)
     except Exception as e:  # noqa: BLE001 - never let evidence stop the watchdog
         print("evidence failed:", repr(e), flush=True)
+
+
+def sample_if_due():
+    """A reading every POLL seconds while the main loop waits inside an incident or reboot."""
+    if time.time() - last_kept < POLL:
+        return
+    try:
+        r, pings = read_modem(), ping_all()
+    except OSError as e:
+        print("reading failed:", e, flush=True)
+        return
+    keep(r, pings)
+
+
+def cycle():
+    global prev
+    r, pings = read_modem(), ping_all()
+    keep(r, pings)
     notes(r)
     check_speed()
     probs = problems(r, pings, loss_window())
