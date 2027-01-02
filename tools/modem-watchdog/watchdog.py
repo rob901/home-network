@@ -718,18 +718,29 @@ def reboot(reason, before):
         notify("Modem reboot failed", f"{e}\nReason: {reason}", priority=4, tags=["warning"])
         return
     time.sleep(90)
-    after, pings = None, {}
+    after, pings, loss, up_since = None, {}, None, None
     while time.time() - t0 < 20 * 60:
         after, pings = read_modem(), ping_all()
-        if after["ok"] and after["operational"] and not problems(after, pings).get("loss"):
+        up = after["ok"] and after["operational"]
+        loss = problems(after, pings).get("loss") if up else None
+        if up and not loss:
             recent.clear()   # judge the line afresh, not on the loss from before the reboot
             keep(after, pings)
             evidence_mtr("after-reboot")
             break
         # still loss with the modem up = the reboot didn't help: that counts as line loss
-        keep(after, pings, restarting=not (after["ok"] and after["operational"]))
+        keep(after, pings, restarting=not up)
+        up_since = (up_since or time.time()) if up else None
+        if up and time.time() - up_since >= 5 * 60:
+            break
         time.sleep(20)
     down_min = (time.time() - t0) / 60
+    if loss:   # the modem is up, the line is not: say so, and no speed test (it can't finish)
+        msg = (f"The modem is up again, but {loss}.\nProbably Comcast's line. The watchdog won't restart the modem "
+               f"again for {COOLDOWN / 3600:.0f} hours.\nModem: {summary(after)}")
+        journal("still-loss", msg.replace("\n", " | "), after=summary(after))
+        notify("Modem restart didn't fix the internet", msg, priority=5, tags=["warning"])
+        return
     speed = speed_fresh(while_waiting=sample_if_due)
     msg = (f"Back after {down_min:.0f} min.\nBefore: {summary(before)}\nAfter: {summary(after or {})}\n"
            f"Speed after: {f'{speed[0]:.0f} down / {speed[1]:.0f} up Mbit/s' if speed else 'no result'}")
